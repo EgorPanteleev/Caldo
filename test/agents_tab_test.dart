@@ -5852,6 +5852,26 @@ void main() {
             of: keys,
             matching: find.byType(InkWell),
           );
+          final caps = find.descendant(
+            of: keys,
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.actionBars,
+            ),
+          );
+          void checkKeys(int count, double minWidth) {
+            expect(taps, findsNWidgets(count));
+            expect(caps, findsNWidgets(count));
+            for (var i = 0; i < count; i++) {
+              final tap = tester.getRect(taps.at(i));
+              final cap = tester.getRect(caps.at(i));
+              expect(tap.width, greaterThanOrEqualTo(minWidth));
+              expect(tap.height, 48);
+              expect(cap.height, 38);
+              expect(cap.width, closeTo(tap.width - 8, 0.01));
+              expect(cap.center, tap.center);
+            }
+          }
+
           final more = find.byIcon(Icons.code_rounded);
           final back = find.byIcon(Icons.keyboard_alt_outlined);
           final left = find.byIcon(Icons.keyboard_arrow_left_rounded);
@@ -5863,12 +5883,7 @@ void main() {
           for (final width in [320, 360, 390, 720]) {
             tester.view.physicalSize = Size(width * 3.0, 1920);
             await tester.pump();
-            expect(taps, findsNWidgets(12));
-            for (final tap in taps.evaluate()) {
-              final size = tap.size!;
-              expect(size.width, greaterThanOrEqualTo(48));
-              expect(size.height, 48);
-            }
+            checkKeys(12, 48);
             final rows = terminal.viewHeight;
             final positions = fixed.map(tester.getCenter).toList();
             final centre = tester.getCenter(down);
@@ -5884,10 +5899,7 @@ void main() {
             expect(terminal.viewHeight, rows);
             expect(fixed.map(tester.getCenter), positions);
             expect(tester.getCenter(back), toggle);
-            expect(taps, findsNWidgets(13));
-            for (final tap in taps.evaluate()) {
-              expect(tap.size!.width, greaterThanOrEqualTo(44));
-            }
+            checkKeys(13, 44);
             await tester.tap(back);
             await tester.pump();
           }

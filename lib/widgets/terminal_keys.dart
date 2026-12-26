@@ -180,7 +180,7 @@ class _TerminalKeysState extends State<TerminalKeys> {
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: shell == null ? 520 : 480),
+          constraints: BoxConstraints(maxWidth: shell == null ? 520 : 432),
           child: keys,
         ),
       ),
@@ -201,7 +201,7 @@ class _TerminalKeysState extends State<TerminalKeys> {
       );
 
       return Padding(
-        padding: EdgeInsets.symmetric(horizontal: inset, vertical: 2),
+        padding: EdgeInsets.symmetric(horizontal: inset),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -267,13 +267,15 @@ class _TermKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final ink = shell ? p.text : p.muted;
-    final radius = BorderRadius.circular(shell ? 12 : 9);
+    final radius = BorderRadius.circular(shell ? 8 : 9);
     // Inset the painted caps, keeping the whole cell tappable.
     return Stack(
       fit: StackFit.expand,
       children: [
         Padding(
-          padding: EdgeInsets.all(shell ? 2 : 0),
+          padding: shell
+              ? const EdgeInsets.symmetric(horizontal: 4, vertical: 5)
+              : EdgeInsets.zero,
           child: SurfaceBox(
             surface: Surface.actionBars,
             opaqueBackdrop: true,
@@ -304,11 +306,11 @@ class _TermKey extends StatelessWidget {
       return Icon(
         icon,
         semanticLabel: label,
-        size: shell ? 24 : 20,
+        size: shell ? 22 : 20,
         color: ink,
       );
     }
-    final size = label.length == 1 ? 19.0 : 14.0;
+    final size = label.length == 1 ? 17.0 : 13.0;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: shell ? 6 : 0),
       child: FittedBox(
