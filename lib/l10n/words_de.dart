@@ -45,6 +45,8 @@ const Map<String, Object> de = {
   'allowInstall':
       "Erlaube Caldo, Apps zu installieren, und tippe erneut auf Aktualisieren",
   'downloadFailed': "Download fehlgeschlagen — zum Wiederholen tippen",
+  'updateRolledBack':
+      "Update fehlgeschlagen. Caldo hat die vorherige Version geöffnet.",
   'installRefused': "Android hat das Update abgelehnt",
   'update': "Aktualisieren",
   'updateInstalled': "Caldo {version} ist installiert",

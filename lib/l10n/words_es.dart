@@ -45,6 +45,8 @@ const Map<String, Object> es = {
   'allowInstall':
       "Permite que Caldo instale aplicaciones y vuelve a tocar Actualizar",
   'downloadFailed': "Error al descargar — toca para reintentar",
+  'updateRolledBack':
+      "No se pudo actualizar Caldo. Se volvió a abrir la versión anterior.",
   'installRefused': "Android rechazó la actualización",
   'update': "Actualizar",
   'updateInstalled': "Caldo {version} está instalado",

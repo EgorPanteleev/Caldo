@@ -7,6 +7,8 @@ import 'release_catalog.dart';
 abstract final class LinuxUpdateInstaller {
   static const _page = 'https://github.com/EgorPanteleev/Caldo/releases/tag';
 
+  static String releasePage(Update update) => '$_page/v${update.version}';
+
   /// Unpacks the program over the installed one if its directory can be
   /// updated. A package-managed copy opens the release page instead.
   static Future<void> install(
@@ -16,7 +18,7 @@ abstract final class LinuxUpdateInstaller {
   }) async {
     final linuxSha256 = update.linuxSha256;
     if (linuxSha256 == null || !await Desktop.canUpdate()) {
-      await Desktop.open('$_page/v${update.version}');
+      await Desktop.open(releasePage(update));
       return;
     }
     final dir = await directory();
@@ -78,7 +80,7 @@ abstract final class LinuxUpdateInstaller {
     try {
       // Ends this program; the new one opens in its place.
       if (!await Desktop.replaceWith(file.path, linuxSha256)) {
-        await Desktop.open('$_page/v${update.version}');
+        await Desktop.open(releasePage(update));
       }
     } on FileSystemException {
       // Not a download worth keeping: the next tap fetches it again.

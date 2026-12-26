@@ -45,6 +45,7 @@ const Map<String, Object> kk = {
   'allowInstall':
       "Caldo-ға қолданба орнатуға рұқсат беріп, «Жаңарту» түймесін қайта басыңыз",
   'downloadFailed': "Жүктеу сәтсіз — қайталау үшін басыңыз",
+  'updateRolledBack': "Caldo жаңартылмады. Алдыңғы нұсқасы қайта ашылды.",
   'installRefused': "Android жаңартуды қабылдамады",
   'update': "Жаңарту",
   'updateInstalled': "Caldo {version} орнатылды",

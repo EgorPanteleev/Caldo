@@ -822,6 +822,21 @@ void main() {
     expect(updates.offered.value, isNull);
   });
 
+  test('a Linux rollback warning follows only the failed archive', () {
+    final updates = Updates.forTesting();
+    final file = Uri.parse('https://example.com/Caldo-linux-x64.tar.gz');
+    final failed = Update('2.9.7', file, linuxSha256: 'a' * 64);
+    updates.hitch.value = InstallHitch.rolledBack;
+    updates.offer(failed);
+    expect(updates.hitch.value, InstallHitch.rolledBack);
+    updates.offer(Update('2.9.8', file, linuxSha256: 'b' * 64));
+    expect(updates.hitch.value, isNull);
+    updates.offer(failed);
+    expect(updates.hitch.value, InstallHitch.rolledBack);
+    updates.offer(null);
+    expect(updates.hitch.value, isNull);
+  });
+
   group('update prompt', () {
     final updates = Updates.instance;
     final file = Uri.parse('https://example.com/a.apk');
@@ -855,6 +870,56 @@ void main() {
     }
 
     for (final urgent in [false, true]) {
+      testWidgets(
+        '${urgent ? 'urgent' : 'regular'} rollback offers the matching release and retry',
+        (tester) async {
+          final update = Update('2.9.7', file, urgent: urgent);
+          updates.hitch.value = InstallHitch.rolledBack;
+          if (urgent) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: AppTheme.dark(AppAccent.presets.first),
+                home: UpdateWall(update: update),
+              ),
+            );
+          } else {
+            updates.offered.value = update;
+            await pump(tester, GlobalKey<NavigatorState>());
+          }
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Update failed. Caldo reopened the previous version.'),
+            findsOneWidget,
+          );
+          expect(find.text('Update').hitTestable(), findsOneWidget);
+          expect(find.text('Later'), urgent ? findsNothing : findsOneWidget);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          String? page;
+          messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+            expect(call.method, 'open');
+            page = (call.arguments as Map)['url'] as String;
+            return true;
+          });
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_updatesChannel, null),
+          );
+          await tester.tap(find.text('GitHub'));
+          await tester.pumpAndSettle();
+          expect(
+            page,
+            'https://github.com/EgorPanteleev/Caldo/releases/tag/v2.9.7',
+          );
+          updates.hitch.value = InstallHitch.failed;
+          await tester.pump();
+          expect(find.text('GitHub'), findsNothing);
+          expect(
+            find.text('Download failed — tap to try again'),
+            findsOneWidget,
+          );
+        },
+      );
+
       testWidgets(
         '${urgent ? 'urgent' : 'regular'} update keeps the unfilled track visible',
         (tester) async {
