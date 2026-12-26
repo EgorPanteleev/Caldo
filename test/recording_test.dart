@@ -112,7 +112,7 @@ void main() {
     recording.mark();
     PerfHud.shown.value = false;
     Look.current = Look.defaults;
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    await PerfReadings.log.first.timeout(const Duration(seconds: 10));
     await recording.stop();
     // The log stays open a moment for the last frame times.
     while (shared.isEmpty) {
