@@ -796,7 +796,7 @@ const Map<String, Object> it = {
       "Scegli un computer e un agente che possano ricevere file.",
   'chatFileTooBig': "Oltre 50 MB, non può andare in una chat: {name}",
   'chatFilesFailed':
-      "Non è stato possibile inviare i file. Non è stato inviato nulla; riprova.",
+      "Impossibile caricare «{name}». Il messaggio non è stato inviato.",
   'chatToTerminal': "Continua nel terminale",
   'chatToChat': "Torna alla chat",
   'chatInTerminalNow': "Questa chat ora è nel suo terminale.",

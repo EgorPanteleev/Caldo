@@ -769,7 +769,7 @@ const Map<String, Object> en = {
   'chatAttachFiles': "Attach",
   'chatFileDestination': "Choose a computer and agent that can receive files.",
   'chatFileTooBig': "Over 50 MB, can't go to a chat: {name}",
-  'chatFilesFailed': "The files couldn't be sent. Nothing was sent; try again.",
+  'chatFilesFailed': "Couldn’t upload “{name}”. The message wasn’t sent.",
   'chatToTerminal': "Continue in the terminal",
   'chatToChat': "Back to the chat",
   'chatInTerminalNow': "This chat is in its terminal now.",

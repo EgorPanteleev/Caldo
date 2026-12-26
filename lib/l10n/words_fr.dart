@@ -797,7 +797,7 @@ const Map<String, Object> fr = {
   'chatFileTooBig':
       "Plus de 50 Mo, impossible de l'envoyer dans un chat : {name}",
   'chatFilesFailed':
-      "Les fichiers n'ont pas pu être envoyés. Rien n'a été envoyé ; réessayez.",
+      "Impossible d’envoyer le fichier « {name} ». Le message n’a pas été envoyé.",
   'chatToTerminal': "Continuer dans le terminal",
   'chatToChat': "Retour au chat",
   'chatInTerminalNow': "Ce chat est dans son terminal.",

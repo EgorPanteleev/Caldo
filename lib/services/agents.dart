@@ -2105,7 +2105,7 @@ class Agents extends ChangeNotifier {
     return chat;
   }
 
-  final _uploads = appChatUploads();
+  late final _uploads = appChatUploads(() => _client);
   late final _openings = ChatOpenings(
     currentClient: () => _client,
     uploads: _uploads,

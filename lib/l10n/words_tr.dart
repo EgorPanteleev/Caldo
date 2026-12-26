@@ -772,8 +772,7 @@ const Map<String, Object> tr = {
   'chatAttachFiles': "Ekle",
   'chatFileDestination': "Dosya alabilen bir bilgisayar ve ajan seçin.",
   'chatFileTooBig': "50 MB'tan büyük, sohbete gönderilemez: {name}",
-  'chatFilesFailed':
-      "Dosyalar gönderilemedi. Hiçbir şey gönderilmedi; yeniden deneyin.",
+  'chatFilesFailed': "“{name}” yüklenemedi. Mesaj gönderilmedi.",
   'chatToTerminal': "Terminalde sürdür",
   'chatToChat': "Sohbete dön",
   'chatInTerminalNow': "Bu sohbet şu an terminalinde.",

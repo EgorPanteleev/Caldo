@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:http/http.dart' show ClientException;
 import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
@@ -9,12 +10,44 @@ import 'attachments.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_photos.dart';
 
+/// Only the upload can be repeated safely. A broken connection later,
+/// while submitting the message, can mean a lost receipt.
+bool chatConnectionLost(Object error) =>
+    error is ClientException ||
+    error is SocketException ||
+    error is HttpException ||
+    error is TimeoutException;
+
+class ChatUploadFailure implements Exception {
+  final String name;
+  final Exception cause;
+
+  ChatUploadFailure(this.name, this.cause);
+
+  bool get unreadable => cause is FileSystemException;
+
+  bool get temporary {
+    final error = cause;
+    if (error is StorageException) {
+      final status = int.tryParse(error.statusCode ?? '');
+      return status == 408 ||
+          status == 429 ||
+          (status != null && status >= 500 && status < 600);
+    }
+    return chatConnectionLost(error) || error is AuthRetryableFetchException;
+  }
+
+  @override
+  String toString() => 'Could not upload $name';
+}
+
 /// Stages local previews and uploads the references delivered with a command.
 class ChatUploads {
   final File? Function(Attachment) fileOf;
   final ChatPhotos photos;
+  final SupabaseClient? Function()? currentClient;
 
-  ChatUploads(this.fileOf, this.photos);
+  ChatUploads(this.fileOf, this.photos, {this.currentClient});
 
   String key(String chat, Attachment file) => '$chat/${p.dirname(file.file)}';
 
@@ -58,27 +91,50 @@ class ChatUploads {
       final uploaded = <Map<String, Object?>>[];
       for (final attachment in files) {
         final file = fileOf(attachment);
-        if (file == null) throw StateError('The attachment is unavailable.');
-        if (client.auth.currentUser?.id != user) {
-          throw StateError('The account changed.');
+        if (file == null) {
+          throw ChatUploadFailure(attachment.name, const FileSystemException());
         }
-        uploaded.add(
-          await ChatFiles.upload(
-            client,
-            key(chat, attachment),
-            file,
-            name: attachment.name,
-            mime: attachment.mime,
-            size: attachment.size,
-            upsert: true,
-          ),
-        );
+        uploaded.add(await _put(client, user, chat, attachment, file));
         onUploaded?.call(uploaded.length);
       }
       return uploaded;
     } finally {
       // The compose flow can delete its picked copies as soon as we return.
       await kept;
+    }
+  }
+
+  // The same picked copy always replaces the same object. Only repeat
+  // this write, never the inbox insert that hands it to the worker.
+  Future<Map<String, Object?>> _put(
+    SupabaseClient client,
+    String? user,
+    String chat,
+    Attachment attachment,
+    File file,
+  ) async {
+    const delays = [Duration(milliseconds: 400), Duration(seconds: 1)];
+    for (var attempt = 0; ; attempt++) {
+      if (user == null ||
+          client.auth.currentUser?.id != user ||
+          currentClient != null && !identical(currentClient!(), client)) {
+        throw StateError('The account changed.');
+      }
+      try {
+        return await ChatFiles.upload(
+          client,
+          key(chat, attachment),
+          file,
+          name: attachment.name,
+          mime: attachment.mime,
+          size: attachment.size,
+          upsert: true,
+        );
+      } on Exception catch (error) {
+        final failure = ChatUploadFailure(attachment.name, error);
+        if (attempt == delays.length || !failure.temporary) throw failure;
+        await Future<void>.delayed(delays[attempt]);
+      }
     }
   }
 
@@ -129,5 +185,9 @@ class ChatUploads {
   }
 }
 
-ChatUploads appChatUploads() =>
-    ChatUploads(Attachments.instance.fileOf, ChatPhotos.instance);
+ChatUploads appChatUploads(SupabaseClient? Function() currentClient) =>
+    ChatUploads(
+      Attachments.instance.fileOf,
+      ChatPhotos.instance,
+      currentClient: currentClient,
+    );

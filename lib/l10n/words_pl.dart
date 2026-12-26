@@ -838,7 +838,7 @@ const Map<String, Object> pl = {
       "Wybierz komputer i agenta, którzy mogą odbierać pliki.",
   'chatFileTooBig': "Ponad 50 MB, nie da się wysłać na czat: {name}",
   'chatFilesFailed':
-      "Nie udało się wysłać plików. Nic nie zostało wysłane; spróbuj ponownie.",
+      "Nie udało się przesłać pliku „{name}”. Wiadomość nie została wysłana.",
   'chatToTerminal': "Kontynuuj w terminalu",
   'chatToChat': "Wróć do czatu",
   'chatInTerminalNow': "Ten czat jest teraz w terminalu.",

@@ -823,8 +823,7 @@ const Map<String, Object> ru = {
   'chatFileDestination':
       "Выберите компьютер и агента, которые могут принимать файлы.",
   'chatFileTooBig': "Больше 50 МБ, в чат не отправить: {name}",
-  'chatFilesFailed':
-      "Файлы не отправились. Ничего не отправлено; попробуйте ещё раз.",
+  'chatFilesFailed': "Не удалось загрузить «{name}». Сообщение не отправлено.",
   'chatToTerminal': "Продолжить в терминале",
   'chatToChat': "Вернуться в чат",
   'chatInTerminalNow': "Сейчас этот чат в терминале.",
