@@ -16,10 +16,10 @@ import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
+import '../widgets/day_task_row.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/groups.dart';
-import '../widgets/put_off.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/reorderable_task_list.dart';
 import '../widgets/screen_header.dart';
@@ -114,38 +114,16 @@ class _TasksScreenState extends State<TasksScreen> {
     // A done task is not overdue, so ticking one in the backlog takes it out
     // of the run; ticked anywhere else it stays where it is, crossed out.
     final overdueIds = {for (final t in provider.overdue) t.id};
-    // In a desktop's wide window the run keeps to a column in the middle,
-    // and a right click opens the card's Put off menu.
-    final wide = Desk.wideOf(context);
-    Widget card(Task task) => AsShown(
-      task: task,
-      builder: (context, shown) => TaskCard(
-        task: shown,
-        list: provider.listById(task.listId),
-        schedule: true,
-        onTap: () => _openEditor(task),
-        onToggle: () => tickOff(context, shown),
-        ticking: provider.isTicking(task),
-        leaving: provider.isLeaving(
-          task,
-          fromOverdue: overdueIds.contains(task.id),
-        ),
-      ),
-    );
     Widget entry(Task task) => SlideIntoPlace(
       scope: 'schedule',
       id: task.id ?? task,
       trigger: provider.rearranging,
-      child: wide
-          ? card(task)
-          : ClipRect(
-              // A swiped row moves inside the edges of the shared panel.
-              child: PutOff(
-                task: task,
-                actionInset: const EdgeInsets.fromLTRB(0, 4, 4, 4),
-                child: card(task),
-              ),
-            ),
+      child: DayTaskRow(
+        task: task,
+        list: provider.listById(task.listId),
+        onOpen: _openEditor,
+        fromOverdue: overdueIds.contains(task.id),
+      ),
     );
 
     final field = DeskColumn(
@@ -402,7 +380,6 @@ class _RunOfDays extends StatefulWidget {
 
 class _RunOfDaysState extends State<_RunOfDays> {
   final _panelCopy = BackdropKey();
-  static const _desktopMargin = EdgeInsets.fromLTRB(4, 0, 4, 8);
 
   // A key on each heading, and on the footnote. They are how a card being
   // carried finds which run it is over, and they are the only rows that can
@@ -556,20 +533,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
       onReorderEnd: (_) => _carry.end(),
       // Held inside the schedule rather than inside its own run: every
       // other day on it is somewhere the card can be put down.
-      proxyDecorator: (child, _, animation) => liftedCard(
-        context,
-        widget.panel,
-        child,
-        animation,
-        margin: EdgeInsets.zero,
-        background: SurfaceBox(
-          surface: Surface.panel,
-          colour: widget.panel,
-          radius: BorderRadius.circular(TaskCard.radius),
-          child: const SizedBox.expand(),
-        ),
-        carry: _carry,
-      ),
+      proxyDecorator: (child, _, animation) =>
+          liftedCard(context, widget.panel, child, animation, carry: _carry),
       itemBuilder: (context, t) {
         final task = run.tasks[from + t];
         return pickUpListener(
@@ -585,7 +550,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
   Widget _build(BuildContext context) {
     _openCounts.clear();
     final copy = Look.current.glassOf(Surface.panel) ? _panelCopy : null;
-    final panelMargin = Desk.wideOf(context) ? _desktopMargin : TaskCard.margin;
+    final panelMargin = TaskCard.dayMarginOf(context);
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
       if (widget.head != null) SliverToBoxAdapter(child: widget.head),
@@ -624,14 +589,9 @@ class _RunOfDaysState extends State<_RunOfDays> {
                     SliverList.builder(
                       itemCount: fixedCount,
                       itemBuilder: (context, index) => index < run.events.length
-                          ? EventCard(
-                              event: run.events[index],
-                              day: run.day!,
-                              schedule: true,
-                            )
+                          ? EventCard(event: run.events[index], day: run.day!)
                           : HolidayCard(
                               holiday: run.holidays[index - run.events.length],
-                              schedule: true,
                             ),
                     ),
                   if (open > 0) _section(context, run, 0, open, run.id),

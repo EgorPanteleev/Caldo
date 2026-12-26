@@ -3025,6 +3025,27 @@ void main() {
     await drainDatabase(tester);
   });
 
+  void expectScheduleRow(WidgetTester tester, Finder parent) {
+    final row = find.descendant(
+      of: parent,
+      matching: find.widgetWithText(TaskCard, 'Ship'),
+    );
+    Finder inside(Finder child) => find.descendant(of: row, matching: child);
+    expect(inside(find.byType(CardGlass)), findsNothing);
+    final bounds = tester.getRect(row);
+    final panel = tester.getRect(parent);
+    expect(bounds.left, panel.left + 12);
+    expect(bounds.right, panel.right - 12);
+    final clock = inside(find.textContaining(RegExp(r'(3|15):00')));
+    expect(tester.getCenter(clock).dy, bounds.center.dy);
+    expect(tester.getTopRight(clock).dx, bounds.right - 14);
+    final tick = tester.getRect(inside(find.byKey(taskCardTickKey)));
+    expect(tick.size, const Size.square(44));
+    final fade = tester.getRect(inside(find.byKey(taskCardTintKey)));
+    expect(fade.centerLeft, tick.centerLeft);
+    expect(fade.right, lessThan(tester.getTopLeft(clock).dx));
+  }
+
   testWidgets('picking a day in the opened month opens it on top', (
     tester,
   ) async {
@@ -3040,8 +3061,17 @@ void main() {
 
     // The day comes forward as a card, with the month still behind it.
     expect(find.byKey(daySheetKey), findsOneWidget);
+    expectScheduleRow(tester, find.byKey(daySheetKey));
     expect(find.text(Dates.weekdayLong(today)), findsOneWidget);
     expect(find.text('Add task on ${Dates.shortDay(today)}'), findsWidgets);
+
+    final sheetRow = find.descendant(
+      of: find.byKey(daySheetKey),
+      matching: find.widgetWithText(TaskCard, 'Ship'),
+    );
+    await tester.drag(sheetRow, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick day'), findsOneWidget);
 
     // Dismissed, the month is as it was.
     await tester.tapAt(const Offset(10, 10));
@@ -3645,6 +3675,27 @@ void main() {
     await carry(tester, ship, ship + const Offset(0, 30));
     await tester.pumpAndSettle();
     expect(provider.moved, isNull);
+  });
+
+  testWidgets('Calendar uses Schedule rows and offers Undo on its own day', (
+    tester,
+  ) async {
+    final provider = await pumpCapturing(tester, const CalendarScreen());
+    final list = find.ancestor(
+      of: find.text('Ship'),
+      matching: find.byType(ReorderableTaskList),
+    );
+    expectScheduleRow(tester, list);
+    await tester.tap(
+      find.descendant(of: list, matching: find.byKey(taskCardTickKey)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(provider.toggled?.title, 'Ship');
+    await tester.tap(find.byType(UndoGlyph));
+    await tester.pumpAndSettle();
+    expect(provider.restored, provider.toggled);
+    await drainDatabase(tester);
   });
 
   testWidgets('a card held over the month shrinks to the size of a day', (

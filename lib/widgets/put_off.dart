@@ -34,7 +34,6 @@ import 'surface_box.dart';
 class PutOff extends StatefulWidget {
   final Task task;
   final Widget child;
-  final EdgeInsets actionInset;
 
   /// Whether a swipe rightwards is left to what is under the card.
   final bool leftOnly;
@@ -44,7 +43,6 @@ class PutOff extends StatefulWidget {
     required this.task,
     required this.child,
     this.leftOnly = false,
-    this.actionInset = TaskCard.margin,
   });
 
   /// The day "the next day" means for [task]: tomorrow for anything due by
@@ -217,9 +215,9 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
                   final gap = -offset - _gap;
                   if (gap <= 0) return const SizedBox.shrink();
                   return Positioned(
-                    top: widget.actionInset.top,
-                    bottom: widget.actionInset.bottom,
-                    right: widget.actionInset.right,
+                    top: 4,
+                    bottom: 4,
+                    right: 4,
                     width: gap,
                     child: SurfaceBox(
                       surface: Surface.actionBars,
@@ -263,13 +261,16 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
                   ),
                 ),
               ),
-              AnimatedBuilder(
-                animation: _offset,
-                builder: (context, card) => Transform.translate(
-                  offset: Offset(_offset.value, 0),
-                  child: card,
+              // Keep the swiped row inside the edges of its day panel.
+              ClipRect(
+                child: AnimatedBuilder(
+                  animation: _offset,
+                  builder: (context, card) => Transform.translate(
+                    offset: Offset(_offset.value, 0),
+                    child: card,
+                  ),
+                  child: widget.child,
                 ),
-                child: widget.child,
               ),
               // Open, a tap on the card closes it rather than opening the
               // task: the tap was most likely meant for that.

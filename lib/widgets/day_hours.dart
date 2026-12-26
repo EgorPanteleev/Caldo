@@ -8,9 +8,10 @@ import '../services/device_calendars.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import 'bar_room.dart' show BarRoom;
+import 'day_task_row.dart';
 import 'task_card.dart';
 
-/// A day as hours: what has no time across the top, as dense cards, and
+/// A day as hours: what has no time across the top, as Schedule rows, and
 /// under it the day from midnight to midnight with each timed task and
 /// event a block from its start to its end. The calendar's day panel shows
 /// this in place of the list when its bar is switched to hours.
@@ -31,9 +32,6 @@ class DayHours extends StatefulWidget {
   final List<CalendarEvent> events;
   final List<TaskList> lists;
   final ValueChanged<Task> onOpen;
-  final ValueChanged<Task> onToggle;
-  final bool Function(Task) isTicking;
-  final bool Function(Task) isLeaving;
 
   const DayHours({
     super.key,
@@ -43,9 +41,6 @@ class DayHours extends StatefulWidget {
     required this.events,
     required this.lists,
     required this.onOpen,
-    required this.onToggle,
-    required this.isTicking,
-    required this.isLeaving,
   });
 
   /// How tall an hour is drawn.
@@ -233,19 +228,25 @@ class _DayHoursState extends State<DayHours> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final holiday in widget.holidays)
-              HolidayCard(holiday: holiday, dense: true),
-            for (final event in allDayEvents)
-              EventCard(event: event, day: widget.date, dense: true),
-            for (final task in untimed)
-              TaskCard(
-                task: task,
-                list: _listOf(task),
-                dense: true,
-                onTap: () => widget.onOpen(task),
-                onToggle: () => widget.onToggle(task),
-                ticking: widget.isTicking(task),
-                leaving: widget.isLeaving(task),
+            if (widget.holidays.isNotEmpty ||
+                allDayEvents.isNotEmpty ||
+                untimed.isNotEmpty)
+              Padding(
+                padding: TaskCard.dayMarginOf(context),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...fixedCards(widget.date, widget.holidays, allDayEvents),
+                    for (final task in untimed)
+                      DayTaskRow(
+                        key: ValueKey(task.id ?? task),
+                        inPager: true,
+                        task: task,
+                        list: _listOf(task),
+                        onOpen: widget.onOpen,
+                      ),
+                  ],
+                ),
               ),
             SizedBox(
               key: _timeline,
@@ -253,7 +254,7 @@ class _DayHoursState extends State<DayHours> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final left = DayHours._labels;
-                  final right = TaskCard.margin.right;
+                  final right = TaskCard.dayMarginOf(context).right;
                   final width = box.maxWidth - left - right;
                   return Stack(
                     clipBehavior: Clip.none,

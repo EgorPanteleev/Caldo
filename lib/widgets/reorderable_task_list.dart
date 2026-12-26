@@ -12,13 +12,14 @@ import '../models/task_list.dart';
 import '../providers/task_provider.dart' show dayOf;
 import '../services/device_calendars.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import 'carry.dart';
+import 'day_task_row.dart';
 import 'desk.dart';
-import 'put_off.dart';
 import 'selection.dart';
 import 'slide_into_place.dart';
 import 'task_card.dart';
-import 'tick_off.dart';
+import 'surface_box.dart';
 
 /// One day's holidays and tasks, with the tasks draggable into an order of
 /// the user's own.
@@ -182,25 +183,12 @@ class _RenderKeepInside extends RenderProxyBox {
   }
 }
 
-/// What a card looks like while it is being carried: the card, and nothing
-/// else — no slab behind it and no square corners anywhere.
-///
-/// Left to itself a reorderable list wraps the card in a `Material` of the
-/// theme's canvas colour, which here is the true black the app is grounded on,
-/// so a card picked up off the calendar's grey day panel dragged a black box
-/// around with it. Painting the ground instead fixed the colour but kept the
-/// box. What is painted now is the card's own rectangle, in its own corners,
-/// in the colour it is standing on — which is to say nothing you can see. The
-/// ink in a task card is translucent and has to land on something, or it
-/// turns muddy over whatever it is passing across; this gives it the same
-/// something it has at rest.
+/// Lift the row with its own piece of the shared day panel.
 Widget liftedCard(
   BuildContext context,
   Color ground,
   Widget child,
   Animation<double> animation, {
-  EdgeInsets margin = TaskCard.margin,
-  Widget? background,
   GlobalKey? under,
   GlobalKey? over,
   Carry<Object>? carry,
@@ -215,16 +203,11 @@ Widget liftedCard(
         child: Stack(
           children: [
             Positioned.fill(
-              child: Padding(
-                padding: margin,
-                child:
-                    background ??
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: ground,
-                        borderRadius: BorderRadius.circular(TaskCard.radius),
-                      ),
-                    ),
+              child: SurfaceBox(
+                surface: Surface.panel,
+                colour: ground,
+                radius: BorderRadius.circular(TaskCard.radius),
+                child: const SizedBox.expand(),
               ),
             ),
             inner!,
@@ -485,8 +468,6 @@ class _RenderAtFinger extends RenderProxyBox {
   Rect tile;
   double t;
 
-  Rect get _from => TaskCard.margin.deflateRect(Offset.zero & size);
-
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
@@ -502,15 +483,14 @@ class _RenderAtFinger extends RenderProxyBox {
   @override
   void performLayout() {
     size = constraints.biggest;
-    child?.layout(BoxConstraints.tight(Size.lerp(_from.size, tile.size, t)!));
+    child?.layout(BoxConstraints.tight(Size.lerp(size, tile.size, t)!));
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final from = _from;
-    _at = Offset.lerp(from.topLeft, globalToLocal(tile.topLeft), t)!;
+    _at = Offset.lerp(Offset.zero, globalToLocal(tile.topLeft), t)!;
     context.paintChild(child, offset + _at);
   }
 
@@ -545,15 +525,6 @@ class ReorderableTaskList extends StatefulWidget {
   final bool shrinkWrap;
   final TaskList? Function(Task) listOf;
   final ValueChanged<Task> onOpen;
-  final ValueChanged<Task> onToggle;
-
-  /// Whether a ticked task's card is fading out of the list
-  /// (`TaskProvider.isLeaving`).
-  final bool Function(Task)? isLeaving;
-
-  /// Whether a ticked task's tick is drawn but its card not yet crossed out
-  /// (`TaskProvider.isTicking`).
-  final bool Function(Task)? isTicking;
 
   /// Fires just before the list is read back in a new order, so its cards
   /// can slide to their new places (`TaskProvider.rearranging`).
@@ -573,13 +544,6 @@ class ReorderableTaskList extends StatefulWidget {
   /// Hands back the day's tasks in the order they were dragged into.
   final ValueChanged<List<Task>> onReorder;
 
-  /// Draws every card on one line (`TaskCard.dense`).
-  final bool dense;
-
-  /// Whether a card swipes leftwards to be put off or sent to an agent
-  /// ([PutOff]), a swipe rightwards left to the pager under the list.
-  final bool swipes;
-
   const ReorderableTaskList({
     super.key,
     required this.holidays,
@@ -589,9 +553,6 @@ class ReorderableTaskList extends StatefulWidget {
     required this.ground,
     required this.listOf,
     required this.onOpen,
-    required this.onToggle,
-    this.isLeaving,
-    this.isTicking,
     this.rearranging,
     this.scope = 'tasks',
     this.carry,
@@ -601,8 +562,6 @@ class ReorderableTaskList extends StatefulWidget {
     this.controller,
     this.physics,
     this.shrinkWrap = false,
-    this.dense = false,
-    this.swipes = false,
   });
 
   @override
@@ -619,9 +578,6 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
   final _doneList = GlobalKey<SliverReorderableListState>();
 
   ReorderableTaskList get w => widget;
-
-  Widget _swipeable(Task task, Widget card) =>
-      w.swipes ? PutOff(task: task, leftOnly: true, child: card) : card;
 
   void _reorder(int oldIndex, int newIndex) {
     final ordered = reorderTaskRun(w.tasks, oldIndex, newIndex);
@@ -648,36 +604,41 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
       w.day ?? dayOf(DateTime.now()),
       w.holidays,
       w.events,
-      dense: w.dense,
     );
     // Done tasks come after the open ones (`TaskProvider._compare`), under a
     // line of their own where there are open ones to tell them from. Read
     // from the list as given, not as shown: a card being ticked stays above
     // the line until its tick is over and it slides down.
     final open = openTaskCount(w.tasks);
+    final margin = TaskCard.dayMarginOf(context);
     return CustomScrollView(
       controller: w.controller,
       shrinkWrap: w.shrinkWrap,
       physics:
           w.physics ?? (w.shrinkWrap ? const ClampingScrollPhysics() : null),
       slivers: [
-        SliverToBoxAdapter(child: SizedBox(height: w.padding.top)),
-        SliverList.builder(
-          itemCount: fixed.length,
-          itemBuilder: (context, i) => KeyedSubtree(
-            key: i == fixed.length - 1 ? _lastHoliday : null,
-            child: fixed[i],
+        SliverPadding(
+          padding: w.padding.copyWith(left: margin.left, right: margin.right),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverList.builder(
+                itemCount: fixed.length,
+                itemBuilder: (context, i) => KeyedSubtree(
+                  key: i == fixed.length - 1 ? _lastHoliday : null,
+                  child: fixed[i],
+                ),
+              ),
+              _section(context, fixed, 0, open, _list),
+              if (open < w.tasks.length) ...[
+                if (open > 0)
+                  SliverToBoxAdapter(
+                    child: DoneDivider(count: w.tasks.length - open),
+                  ),
+                _section(context, fixed, open, w.tasks.length, _doneList),
+              ],
+            ],
           ),
         ),
-        _section(context, fixed, 0, open, _list),
-        if (open < w.tasks.length) ...[
-          if (open > 0)
-            SliverToBoxAdapter(
-              child: DoneDivider(count: w.tasks.length - open, dense: w.dense),
-            ),
-          _section(context, fixed, open, w.tasks.length, _doneList),
-        ],
-        SliverToBoxAdapter(child: SizedBox(height: w.padding.bottom)),
       ],
     );
   }
@@ -734,20 +695,11 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
             scope: w.scope,
             id: task.id ?? task,
             trigger: w.rearranging ?? const _Never(),
-            child: _swipeable(
-              task,
-              AsShown(
-                task: task,
-                builder: (context, shown) => TaskCard(
-                  task: shown,
-                  list: w.listOf(task),
-                  onTap: () => w.onOpen(task),
-                  onToggle: () => w.onToggle(shown),
-                  ticking: w.isTicking?.call(task) ?? false,
-                  leaving: w.isLeaving?.call(task) ?? false,
-                  dense: w.dense,
-                ),
-              ),
+            child: DayTaskRow(
+              task: task,
+              list: w.listOf(task),
+              onOpen: w.onOpen,
+              inPager: !w.penned,
             ),
           ),
         );

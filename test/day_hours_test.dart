@@ -1,10 +1,12 @@
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   final day = DateTime(2026, 11, 4);
@@ -25,19 +27,19 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark(AppAccent.presets.first),
-        home: Scaffold(
-          body: DayHours(
-            date: day,
-            tasks: tasks,
-            holidays: const [],
-            events: const [],
-            lists: [TaskList(id: 1, name: 'Personal', createdAt: 0)],
-            onOpen: (_) {},
-            onToggle: (_) {},
-            isTicking: (_) => false,
-            isLeaving: (_) => false,
+      ChangeNotifierProvider(
+        create: (_) => TaskProvider(),
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: Scaffold(
+            body: DayHours(
+              date: day,
+              tasks: tasks,
+              holidays: const [],
+              events: const [],
+              lists: [TaskList(id: 1, name: 'Personal', createdAt: 0)],
+              onOpen: (_) {},
+            ),
           ),
         ),
       ),
@@ -76,7 +78,9 @@ void main() {
     expect(lunch.width, greaterThan(standup.width * 1.8));
   });
 
-  testWidgets('what has no time goes across the top as cards', (tester) async {
+  testWidgets('all-day tasks use Schedule rows above the timeline', (
+    tester,
+  ) async {
     await pump(tester, [
       Task(
         id: 1,
@@ -89,7 +93,10 @@ void main() {
     ]);
     expect(find.widgetWithText(TaskCard, 'Pay rent'), findsOneWidget);
     expect(find.widgetWithText(TaskCard, 'Gym'), findsNothing);
-    final card = tester.getRect(find.byType(CardGlass));
+    expect(find.byType(CardGlass), findsNothing);
+    expect(find.byKey(taskCardTintKey), findsOneWidget);
+    expect(find.text('All day'), findsNothing);
+    final card = tester.getRect(find.byType(TaskCard));
     final block = tester.getRect(
       find
           .ancestor(of: find.text('Gym'), matching: find.byType(Material))
@@ -102,6 +109,11 @@ void main() {
       tester.getTopLeft(find.text('Pay rent')).dy,
       lessThan(tester.getTopLeft(find.text('Gym')).dy),
     );
+    await tester.ensureVisible(find.text('Pay rent'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(TaskCard), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick day'), findsOneWidget);
   });
 
   testWidgets('it opens a little above the first thing on the day', (
