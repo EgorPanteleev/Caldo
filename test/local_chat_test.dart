@@ -171,6 +171,106 @@ void main() {
     addTearDown(local.close);
   });
 
+  LocalChat shell() {
+    final chat = LocalChat(
+      active: () => active,
+      request: (n) => nonce = n,
+      shell: true,
+    )..joining();
+    addTearDown(chat.close);
+    return chat;
+  }
+
+  testWidgets('a missing shell offer is bounded by both deadlines', (
+    tester,
+  ) async {
+    for (final (age, wait) in [(0, 350), (500, 150), (700, 0)]) {
+      final chat = shell()..subscribed(true);
+      await tester.pump(Duration(milliseconds: age));
+      var queued = 0;
+      Future<void> enqueue() async {
+        queued++;
+      }
+
+      final first = chat.deliver(_key, enqueue);
+      if (wait > 0) {
+        await tester.pump(Duration(milliseconds: wait - 1));
+        expect(queued, 0);
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(queued, 1);
+      expect(await first, isFalse);
+      expect(await chat.deliver(_key, enqueue), isFalse);
+      expect(queued, 2);
+      chat.close();
+    }
+  });
+
+  test('early shell resize and typing share the first connection', () async {
+    local = shell();
+    final size = send(_size);
+    await Future<void>.delayed(Duration.zero);
+    local.subscribed(true);
+    final first = send(_key);
+    final second = send(_key);
+    await Future<void>.delayed(Duration.zero);
+    expect(inbox, isEmpty);
+    await local.offer({...server.offer(nonce), 'resize': true});
+    await Future.wait([size, first, second]);
+    expect(server.frames.map((f) => f['kind']), ['size', 'keys']);
+    expect(server.frames.last['data'], 'λλ');
+    expect(inbox, isEmpty);
+    expect(broadcasts, isEmpty);
+  });
+
+  test(
+    'no offer holds only the first shell write and late offers expire',
+    () async {
+      local = shell()..subscribed(true);
+      final missed = nonce;
+      final sent = send(_key);
+      await Future<void>.delayed(Duration.zero);
+      expect(inbox, isEmpty);
+      await sent;
+      await local.offer(server.offer(missed));
+      expect(server.tickets, isEmpty);
+      final next = send(_line);
+      await Future<void>.delayed(Duration.zero);
+      expect(inbox, [_key.key, _line.key]);
+      await next;
+      expect(broadcasts, inbox);
+    },
+  );
+
+  test(
+    'a disconnect releases waiting input without accepting an old offer',
+    () async {
+      local = shell()..subscribed(true);
+      final missed = nonce;
+      final sent = send(_line);
+      await Future<void>.delayed(Duration.zero);
+      expect(inbox, isEmpty);
+      local.subscribed(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(inbox, [_line.key]);
+      await sent;
+      local.subscribed(true);
+      await local.offer(server.offer(missed));
+      expect(server.tickets, isEmpty);
+    },
+  );
+
+  test('shell controls skip discovery and invalidate its offer', () async {
+    local = shell()..subscribed(true);
+    const stop = ChatInput(chat: 'a', kind: 'stop', key: '123456789end');
+    final sent = send(stop);
+    await Future<void>.delayed(Duration.zero);
+    expect(inbox, [stop.key]);
+    await sent;
+    await local.offer(server.offer(nonce));
+    expect(server.tickets, isEmpty);
+  });
+
   test(
     'live input skips the queue insert and terminal echo draws once',
     () async {

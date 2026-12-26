@@ -3166,6 +3166,7 @@ class Agents extends ChangeNotifier {
     final line = _lines[chat] ??= ChatLine(
       client,
       chat,
+      shell: this.chat(chat)?.agent == 'shell',
       current: () => identical(_client, client),
     );
     // A chat begun here joins once its row is on the server ([_send]):

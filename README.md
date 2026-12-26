@@ -150,6 +150,8 @@ With a compatible Linux worker and OpenSSL, Caldo can send shell keys and plain 
 
 While the Agents tab is visible, the list prepares private connections for up to two live shells on online workers. Opening a prepared shell reuses its connection. The list does not fetch terminal history. If a shell or agent starts after the channel joins, Caldo asks for a fresh connection as soon as the worker reports it running.
 
+During the first 650 ms of joining a shell or discovering a newly running shell, its first key, plain line or resize can wait up to 350 ms for the direct connection. This keeps early typing from cancelling setup. If setup fails or the window expires, the inbox takes over in order. Later keys do not extend the wait.
+
 A worker advertising `resize: true` accepts shell dimensions over the same connection in order with keystrokes. It acknowledges the change after resizing tmux and saves the dimensions in the background. Older workers still receive sizes through the inbox.
 
 Caldo orders local input with queued sends. The terminal merges local output with the same positioned pieces from Realtime and saved history. Live replies use the first copy of each text fragment from the local connection or Realtime. The saved transcript supplies the complete message. If a local acknowledgement is lost, check what reached the program before resending. Caldo never automatically submits that input a second time.
@@ -160,7 +162,7 @@ Update the worker and app independently. The local route needs both versions and
 
 Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
 
-Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app sends the first key immediately and combines only adjacent keys still waiting to go out.
+Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app combines only adjacent keys still waiting to go out.
 
 ### Scoped worker API
 

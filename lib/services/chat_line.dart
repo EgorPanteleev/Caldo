@@ -14,13 +14,18 @@ class ChatLine {
   int holders = 0;
   bool joined = false;
 
-  ChatLine(this.client, String chat, {bool Function()? current})
-    : channel = client.channel(
-        'chat:$chat',
-        opts: const RealtimeChannelConfig(private: true),
-      ) {
+  ChatLine(
+    this.client,
+    String chat, {
+    bool Function()? current,
+    bool shell = false,
+  }) : channel = client.channel(
+         'chat:$chat',
+         opts: const RealtimeChannelConfig(private: true),
+       ) {
     _owner = client.auth.currentUser?.id;
     local = LocalChat(
+      shell: shell,
       active: () =>
           (current?.call() ?? true) &&
           sameAccount &&
@@ -80,6 +85,7 @@ class ChatLine {
   void join() {
     if (joined) return;
     joined = true;
+    local.joining();
     channel.subscribe((status, _) {
       local.subscribed(status == RealtimeSubscribeStatus.subscribed);
     });
