@@ -10,13 +10,22 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final list = TaskList(id: 1, name: 'Work', createdAt: 0);
 
-  Future<void> pumpCard(WidgetTester tester, {required bool done}) {
+  Future<void> pumpCard(
+    WidgetTester tester, {
+    required bool done,
+    bool schedule = false,
+    Color? color,
+    bool light = false,
+  }) {
+    final accent = AppAccent.presets.first;
     return tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.dark(AppAccent.presets.first),
+        theme: light ? AppTheme.light(accent) : AppTheme.dark(accent),
         home: Scaffold(
           body: TaskCard(
+            schedule: schedule,
             task: Task(
+              styleId: color == null ? null : ListStyle.idOf(color),
               id: 1,
               listId: 1,
               title: 'Ship',
@@ -56,6 +65,105 @@ void main() {
     );
     return (box.decoration as CardPane).ink;
   }
+
+  BoxDecoration square(WidgetTester tester) {
+    final box = find
+        .ancestor(
+          of: find.byKey(taskCardMarkKey),
+          matching: find.byType(DecoratedBox),
+        )
+        .first;
+    return tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+  }
+
+  testWidgets(
+    'Schedule fades the task tint away on completion and back on reopen',
+    (tester) async {
+      const color = Color(0xFF80C8FF);
+      for (final done in [false, true, false]) {
+        await pumpCard(tester, done: done, schedule: true, color: color);
+        await tester.pumpAndSettle();
+        final box = tester.widget<AnimatedContainer>(
+          find.byKey(taskCardTintKey),
+        );
+        final tint = (box.decoration as BoxDecoration).gradient;
+        if (done) {
+          expect(tint, isNull);
+          expect(square(tester).color, AppPalette.dark.faint);
+          expect(markDrawn(tester), 1);
+        } else {
+          expect(
+            (tint as RadialGradient).colors.first,
+            color.withValues(alpha: 0.10),
+          );
+          expect((square(tester).border as Border).top.color, color);
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'a custom task colour matching the day panel still shows a checkbox',
+    (tester) async {
+      for (final light in [false, true]) {
+        final panel = light ? AppColors.lightPanel : AppColors.darkPanel;
+        await pumpCard(
+          tester,
+          done: false,
+          schedule: true,
+          color: panel,
+          light: light,
+        );
+        await tester.pumpAndSettle();
+        final outline = (square(tester).border as Border).top.color;
+        final ratio =
+            (outline.computeLuminance() + 0.05) /
+            (panel.computeLuminance() + 0.05);
+        expect(light ? 1 / ratio : ratio, greaterThanOrEqualTo(3));
+      }
+    },
+  );
+
+  testWidgets('Schedule keeps time ranges and large clocks below the title', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (duration, scale) in [(45, 1.0), (null, 2.0)]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              alwaysUse24HourFormat: true,
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: Scaffold(
+              body: TaskCard(
+                schedule: true,
+                task: Task(
+                  listId: 1,
+                  title: 'Ship',
+                  dueAt: DateTime(2026, 12, 26, 10).millisecondsSinceEpoch,
+                  hasTime: true,
+                  duration: duration,
+                  createdAt: 0,
+                ),
+                onTap: () {},
+                onToggle: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final clock = find.text(duration == null ? '10:00' : '10:00 – 10:45');
+      expect(
+        tester.getTopLeft(clock).dy,
+        greaterThan(tester.getBottomLeft(find.text('Ship')).dy),
+      );
+    }
+  });
 
   testWidgets('the mark is drawn into the tick rather than switched on', (
     tester,

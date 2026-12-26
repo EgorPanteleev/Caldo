@@ -185,14 +185,21 @@ void main() {
     expect(tester.getSize(row).width, tester.getSize(taskRow).width);
     expect(tester.getTopLeft(holidayTitle).dx, tester.getTopLeft(taskTitle).dx);
     expect(find.text('All day · Holidays in Russia'), findsOneWidget);
+    final icon = find.descendant(
+      of: row,
+      matching: find.byIcon(Icons.event_outlined),
+    );
+    final tint = find.descendant(
+      of: row,
+      matching: find.byKey(taskCardTintKey),
+    );
+    expect(tester.getCenter(tint), tester.getCenter(icon));
+    final box =
+        tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
     expect(
-      find.descendant(of: row, matching: find.byIcon(Icons.event_outlined)),
-      findsOneWidget,
+      (box.gradient as RadialGradient).colors.first,
+      holiday.color.withValues(alpha: 0.10),
     );
-    final stripe = tester.widget<AnimatedContainer>(
-      find.descendant(of: row, matching: find.byKey(taskCardStripeKey)),
-    );
-    expect((stripe.decoration as BoxDecoration).color, holiday.color);
 
     const channel = MethodChannel('caldo/calendars');
     final messenger =
