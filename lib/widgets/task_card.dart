@@ -999,10 +999,10 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final outline = widget.schedule
-        ? _scheduleOutline(widget.color, p.panel)
-        : TaskCard.rimOf(widget.color);
+    final color = widget.schedule
+        ? _scheduleTickColor(widget.color, AppTheme.of(context).panel)
+        : widget.color;
+    final outline = widget.schedule ? color : TaskCard.rimOf(color);
     final size = widget.schedule ? 21.0 : 24.0;
     final tick = AnimatedBuilder(
       animation: Listenable.merge([_draw, _shake]),
@@ -1014,9 +1014,6 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
         // read as one movement rather than a fill with a mark dropped on
         // top of it.
         final fill = Curves.easeOut.transform(_draw.value);
-        final color = widget.schedule
-            ? Color.lerp(outline, p.faint, fill)!
-            : widget.color;
         final mark = Curves.easeOutCubic.transform(
           ((_draw.value - 0.25) / 0.75).clamp(0.0, 1.0),
         );
@@ -1029,7 +1026,7 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
               color: color.withValues(alpha: fill),
               borderRadius: BorderRadius.circular(widget.schedule ? 5 : 7),
               border: Border.all(
-                color: widget.schedule ? color : outline,
+                color: outline,
                 width: widget.schedule ? 2 : 1.5,
               ),
             ),
@@ -1061,9 +1058,9 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
   }
 }
 
-// A custom colour may be the panel's own. Keep it in the tint and
-// give just the outline enough contrast to find the checkbox.
-Color _scheduleOutline(Color color, Color panel) {
+// A custom colour may match the panel. Keep the row tint as chosen
+// and adjust the checkbox outline and fill together for contrast.
+Color _scheduleTickColor(Color color, Color panel) {
   final background = panel.computeLuminance();
   final ratio = (color.computeLuminance() + 0.05) / (background + 0.05);
   if (ratio >= 3 || ratio <= 1 / 3) return color;
