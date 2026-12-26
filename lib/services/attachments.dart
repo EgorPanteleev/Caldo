@@ -288,14 +288,20 @@ class Attachments {
   /// Deletes every copy no task refers to.
   Future<void> sweep() async {
     if (dir == null) return;
-    await AppDatabase.instance.withTaskSnapshot(sweepAgainst);
+    await AppDatabase.instance.withAttachmentSnapshot(
+      (tasks, queued) => sweepAgainst(tasks, queued: queued),
+    );
   }
 
   /// Deletes the copies in [dir] that none of [tasks] refers to, unless
   /// made within the last hour: one picked into a form still open — or
   /// open when Android put the app away to show the picker or the camera —
   /// belongs to no task yet.
-  Future<void> sweepAgainst(Iterable<Task> tasks, {DateTime? now}) async {
+  Future<void> sweepAgainst(
+    Iterable<Task> tasks, {
+    DateTime? now,
+    Set<String> queued = const {},
+  }) async {
     final d = dir;
     if (d == null) return;
     final folder = Directory(d);
@@ -304,6 +310,7 @@ class Attachments {
       return;
     }
     final kept = {
+      ...queued,
       for (final t in tasks)
         for (final a in t.attachments) a.file,
     };

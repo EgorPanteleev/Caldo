@@ -322,6 +322,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _agents.signedIn,
       _agents.loaded,
       _agents.canStartAgain(widget.chat),
+      _agents.canLaunch(widget.chat),
       _agents.workers.length > 1 ? worker?.name : null,
       (
         chat != null && _agents.away(chat) != null,
@@ -563,9 +564,7 @@ class _ChatScreenState extends State<ChatScreen> {
       files: files,
       onLocalMessage: onLocalMessage,
     );
-    if (sent) {
-      files.forEach(Attachments.instance.discardChatCopy);
-    } else {
+    if (!sent) {
       _restoreFailedLine(text, quote, files: files);
     }
   }
@@ -600,24 +599,36 @@ class _ChatScreenState extends State<ChatScreen> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
     final chat = _chat;
-    if (chat != null && !chat.live && !_startingChat) {
-      // The worker leaves a new chat's messages in its inbox until Start.
-      // A scheduled task chat can still be brought forward by sending.
+    final wake =
+        chat != null &&
+        !chat.live &&
+        !_startingChat &&
+        _agents.canLaunch(widget.chat);
+    final afterDelivery =
+        chat != null &&
+        _agents.queuesMessages(chat) &&
+        chat.state != ChatState.failed;
+    void wakeChat() {
+      if (!mounted || !wake || !_agents.canLaunch(widget.chat)) return;
       if (chat.state != ChatState.waiting) {
         unawaited(_requestChat(_ChatRequest.restart));
       } else if (chat.taskUuid != null) {
         unawaited(_requestChat(_ChatRequest.start));
       }
     }
+
+    if (!afterDelivery) wakeChat();
     try {
       await _agents.line(
         widget.chat,
         _withQuote(chat?.agent == 'shell' ? text : text.trimRight(), quote),
         replyTo: quote?.target,
+        releaseFiles: true,
         over: over,
         files: files,
         onLocalMessage: onLocalMessage,
       );
+      if (afterDelivery) wakeChat();
     } catch (error) {
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(
@@ -677,9 +688,7 @@ class _ChatScreenState extends State<ChatScreen> {
             files: reply.files,
           )
         : await _saveLater(reply.text.trim(), reply.quote, at);
-    if (sent) {
-      reply.files.forEach(Attachments.instance.discardChatCopy);
-    } else {
+    if (!sent) {
       _failedReplies.value = [reply, ..._failedReplies.value];
     }
   }
@@ -1091,6 +1100,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _requestChat(_ChatRequest request) async {
     if (_deleting && request == _ChatRequest.start) return;
+    if (request.startsChat && !_agents.canLaunch(widget.chat)) return;
     final stopStarting = request == _ChatRequest.stop && _startingChat;
     final previous = _request;
     if ((previous != null && !(stopStarting && previous.startsChat)) ||
@@ -1764,7 +1774,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final again =
         chat != null &&
             !live &&
-            (starting || stopping || _agents.canStartAgain(widget.chat))
+            (starting || stopping || _agents.canLaunch(widget.chat))
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
@@ -1866,8 +1876,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   !heldTalk
               ? _sendLater
               : null,
-          onStart:
-              _request == null && !live && _agents.canStartAgain(widget.chat)
+          onStart: _request == null && !live && _agents.canLaunch(widget.chat)
               ? () => _requestChat(
                   waits ? _ChatRequest.start : _ChatRequest.restart,
                 )
@@ -2037,7 +2046,7 @@ class _ChatScreenState extends State<ChatScreen> {
         compactComposer()
       // A tap on the card above edits it until the worker claims it.
       else if (canEditFirst) ...[
-        if (waits || starting)
+        if (waits && _agents.canLaunch(widget.chat) || starting)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Center(
@@ -2343,7 +2352,7 @@ class _ChatScreenState extends State<ChatScreen> {
         else if (chat != null &&
             chat.state != ChatState.asked &&
             chat.state != ChatState.waiting &&
-            _agents.canStartAgain(widget.chat))
+            _agents.canLaunch(widget.chat))
           item(
             Icons.replay_rounded,
             s.chatAgain,

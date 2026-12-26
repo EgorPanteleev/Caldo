@@ -66,6 +66,8 @@ class LocalChat {
     _check();
   }
 
+  bool get connected => _enabled && _peer?.alive == true;
+
   bool get _enabled => !_closed && _online && !_queued && active();
 
   void _again(Duration delay) {

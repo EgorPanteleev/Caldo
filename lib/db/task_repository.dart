@@ -116,11 +116,13 @@ class TaskRepository {
 
   /// Holds the task references stable while the attachment sweep deletes
   /// unreferenced files. Restore publishes new files under the same lock.
-  Future<void> withTaskSnapshot(Future<void> Function(List<Task>) read) async {
+  Future<void> withTaskSnapshot(
+    Future<void> Function(List<Task>, Transaction) read,
+  ) async {
     final db = await _database();
     await db.transaction((txn) async {
       final rows = await txn.query(_tasks);
-      await read(rows.map(Task.fromMap).toList());
+      await read(rows.map(Task.fromMap).toList(), txn);
     });
   }
 

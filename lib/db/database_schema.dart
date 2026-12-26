@@ -8,7 +8,7 @@ import 'sync_columns.dart';
 /// The on-disk schema shared by fresh installs and upgrades. Sqflite runs
 /// both callbacks in its database-opening transaction.
 abstract final class DatabaseSchema {
-  static const version = 25;
+  static const version = 26;
   static const lists = 'lists';
   static const tasks = 'tasks';
   static const completions = 'completions';
@@ -77,6 +77,7 @@ abstract final class DatabaseSchema {
     await _addTaskDispatches(db);
     await _addSyncWindows(db);
     await _addAgentDrafts(db);
+    await _addChatOutbox(db);
     await db.insert(lists, {
       'name': 'Personal',
       'style_id': 'violet',
@@ -199,6 +200,20 @@ abstract final class DatabaseSchema {
     if (oldVersion < 23) await _addTaskDispatches(db);
     if (oldVersion < 24) await _addSyncWindows(db);
     if (oldVersion < 25) await _addAgentDrafts(db);
+    if (oldVersion < 26) await _addChatOutbox(db);
+  }
+
+  static Future<void> _addChatOutbox(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE chat_outbox (
+        owner TEXT NOT NULL, chat TEXT NOT NULL, key TEXT NOT NULL,
+        at INTEGER NOT NULL, message TEXT NOT NULL, files TEXT NOT NULL,
+        PRIMARY KEY (owner, chat, key)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE chat_workers (owner TEXT PRIMARY KEY, workers TEXT NOT NULL)
+    ''');
   }
 
   // Neither task sync nor a worker consumes drafts or their launch choices.

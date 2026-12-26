@@ -163,7 +163,23 @@ class AppDatabase implements VaultStore {
   Future<List<Task>> getBoard() => _taskRows.getBoard();
 
   Future<void> withTaskSnapshot(Future<void> Function(List<Task>) read) =>
-      _taskRows.withTaskSnapshot(read);
+      _taskRows.withTaskSnapshot((tasks, _) => read(tasks));
+
+  Future<void> withAttachmentSnapshot(
+    Future<void> Function(List<Task>, Set<String>) read,
+  ) => _taskRows.withTaskSnapshot((tasks, txn) async {
+    final rows = await txn.query(
+      'chat_outbox',
+      columns: ['files'],
+      where: "files != '[]'",
+    );
+    final queued = {
+      for (final row in rows)
+        for (final file in jsonDecode(row['files'] as String) as List)
+          (file as Map)['file'] as String,
+    };
+    await read(tasks, queued);
+  });
 
   Future<List<Task>> getOverdue(DateTime before) =>
       _taskRows.getOverdue(before);

@@ -31,6 +31,8 @@ void main() {
     'upgrading v24 stores drafts across restarts outside backups and sync',
     () async {
       final old = await db.database;
+      await old.execute('DROP TABLE chat_outbox');
+      await old.execute('DROP TABLE chat_workers');
       await old.execute('DROP TABLE agent_task_drafts');
       await old.execute('PRAGMA user_version = 24');
       await db.close();
@@ -227,7 +229,7 @@ void main() {
   }
 
   testWidgets(
-    'Offline save and a lost Create keep Read only until a separate chat is confirmed',
+    'An existing offline draft survives a lost Create and keeps Read only until a separate chat is confirmed',
     (tester) async {
       var online = false;
       final writes = <String>[];
@@ -292,7 +294,10 @@ void main() {
             }
           }),
         );
-        await db.database;
+        await agents.taskDrafts.save(
+          agents.taskDrafts.create()!,
+          'Review the report',
+        );
       });
       final s = S.forCode('en');
       final foot = BarFoot();
@@ -308,13 +313,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
-      foot.open!();
       await tester.pumpAndSettle();
-      await tester.tap(find.text(s.offlineTask));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip(s.chatStartNow), findsNothing);
-      await tester.enterText(find.byType(TextField), 'Review the report');
-      await tester.pump();
       Future<void> tapAndSave(String label, bool Function() saved) async {
         await tester.tap(find.text(label));
         for (var i = 0; i < 100 && !saved(); i++) {
@@ -327,7 +326,6 @@ void main() {
         expect(saved(), isTrue);
       }
 
-      await tapAndSave(s.save, () => agents.taskDrafts.rows.isNotEmpty);
       expect(agents.taskDrafts.rows.single.message, 'Review the report');
       await tester.tap(find.text('Review the report'));
       await tester.pumpAndSettle();

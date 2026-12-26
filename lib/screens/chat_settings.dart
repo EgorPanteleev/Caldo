@@ -640,7 +640,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           s.chatStop,
           () => unawaited(tried(() => _agents.stop(chat.id))),
         )
-      else if (chat.state != ChatState.asked && chat.state != ChatState.waiting)
+      else if (chat.state != ChatState.asked &&
+          chat.state != ChatState.waiting &&
+          _agents.canLaunch(chat.id))
         (
           Icons.replay_rounded,
           s.chatAgain,

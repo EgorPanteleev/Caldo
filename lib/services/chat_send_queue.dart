@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
 import 'package:caldo_worker/services/supabase_chats.dart';
+import 'chat_outbox.dart';
 import 'talk_feed.dart';
 
 enum ChatSendStatus { sending, queued }
@@ -33,14 +34,15 @@ class _Outgoing {
   final _Owner owner;
   String text;
   int editVersion = 0;
-  final at = DateTime.now();
+  final DateTime at;
   _Files files;
   bool queued = false;
   // Only the active attachment needs to repaint as files finish.
   final ValueNotifier<int?>? uploaded;
 
-  _Outgoing(this.owner, this.text, this.files)
-    : uploaded = files.isEmpty ? null : ValueNotifier<int?>(null);
+  _Outgoing(this.owner, this.text, this.files, [DateTime? time])
+    : at = time ?? DateTime.now(),
+      uploaded = files.isEmpty ? null : ValueNotifier<int?>(null);
 
   void show(TalkFeed feed, String key) {
     feed.said(text, key, files: files, at: at, editVersion: editVersion);
@@ -74,6 +76,7 @@ class ChatSendQueue {
   });
 
   final _sends = <String, Future<void>>{};
+  final _direct = <_Owner, Future<void>>{};
   final _starts = <_Owner, Future<bool>>{};
   // At most three UTF-8 bytes per UTF-16 unit, within the worker's 2 KiB
   // grouping limit. Leave a single larger paste intact.
@@ -180,6 +183,28 @@ class ChatSendQueue {
       (_, before) => mark.updatedAt.isAfter(before.updatedAt) ? mark : before,
     );
     if (waiting.isEmpty) _awaitingTurn.remove(owner);
+  }
+
+  void restore(
+    ChatPost post,
+    List<Map<String, Object?>> files,
+    String? firstTitle,
+  ) {
+    final client = currentClient()!;
+    final owner = (client, client.auth.currentUser?.id, post.chat);
+    final line = (_unheard[post.chat] ??= {})[post.key] = _Outgoing(
+      owner,
+      post.message,
+      files,
+      post.at,
+    );
+    for (final feed in openFeeds(post.chat)) {
+      line.show(feed, post.key);
+    }
+    if (firstTitle != null) {
+      final title = _firstTitles.putIfAbsent(owner, _FirstMessageTitle.new);
+      title.pending[post.key] = firstTitle;
+    }
   }
 
   void replay(String chat, TalkFeed feed) {
@@ -376,6 +401,7 @@ class ChatSendQueue {
   Future<void> send(
     ChatInput input, {
     ChatStatusMark? before,
+    ChatSubmission? submission,
     String? firstTitle,
     TalkFeed? over,
     void Function(String)? onLocalMessage,
@@ -404,13 +430,17 @@ class ChatSendQueue {
     final kept = kind == 'line';
     final showStatus =
         kept &&
+        submission?.retry != true &&
         before != null &&
         (data?.trim().isNotEmpty == true || files.isNotEmpty);
     bool active() =>
         identical(client, currentClient()) &&
         client.auth.currentUser?.id == user;
 
-    final line = kept ? _Outgoing(owner, data ?? '', files) : null;
+    final line = kept
+        ? _Outgoing(owner, data ?? '', files, submission?.post.at)
+        : null;
+    submission?.stage(_direct[owner]);
     if (line != null) (_unheard[chat] ??= {})[key] = line;
     final notify = showStatus || kept && files.isNotEmpty;
     if (showStatus) {
@@ -439,7 +469,18 @@ class ChatSendQueue {
       final payload = keys?.toString() ?? data;
       _Files sentFiles;
       var local = false;
+      var accepted = true;
+      void defer() {
+        if (showStatus) _retireTurn(owner, key);
+        submission!.post.deferred = true;
+        submission.box.later();
+      }
+
       try {
+        if (submission != null && !await submission.ready()) {
+          defer();
+          return;
+        }
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
         line?.uploaded?.value = 0;
@@ -461,7 +502,11 @@ class ChatSendQueue {
         );
         Future<void> enqueue() async {
           if (!active()) throw StateError('The account changed.');
-          await SupabaseChats(client).enqueue(command);
+          if (submission == null) {
+            await SupabaseChats(client).enqueue(command);
+          } else {
+            accepted = await submission.submit(command);
+          }
         }
 
         if (deliver == null) {
@@ -469,7 +514,11 @@ class ChatSendQueue {
         } else {
           local = await deliver(command, enqueue);
         }
-      } catch (_) {
+      } catch (error) {
+        if (submission != null && await submission.deferOn(error)) {
+          defer();
+          return;
+        }
         if (showStatus) _retireTurn(owner, key);
         if (line != null) {
           acknowledge(chat, key);
@@ -484,6 +533,15 @@ class ChatSendQueue {
           if (previous != title.text && active()) firstTitleChanged(chat);
         }
         rethrow;
+      }
+      if (submission != null && !local) {
+        // A dropped local acknowledgement can be recovered by the receipt.
+        try {
+          await submission.box.remove(submission.post);
+        } catch (_) {
+          defer();
+          return;
+        }
       }
       // A committed message should not be retried if the account changed
       // while the reply was in flight. Its echoes belong to the old client.
@@ -513,7 +571,14 @@ class ChatSendQueue {
           }
         }
       }
-      if (local) return;
+      if (!accepted) {
+        if (showStatus) _retireTurn(owner, key);
+        acknowledge(chat, key);
+        for (final feed in openFeeds(chat)) {
+          unawaited(feed.readQueued(held: false));
+        }
+      }
+      if (local || !accepted) return;
       broadcast?.call({
         'kind': kind,
         'data': payload,
@@ -532,6 +597,14 @@ class ChatSendQueue {
           })
         : saved;
     _track(chat, sent);
+    if (submission?.direct == true) {
+      final settled = _direct[owner] = _sends[chat]!;
+      unawaited(
+        settled.then((_) {
+          if (_direct[owner] == settled) _direct.remove(owner);
+        }),
+      );
+    }
     if (keys != null) _keys[chat] = (owner: owner, text: keys, sent: sent);
     if (titleChanged) firstTitleChanged(chat);
     return sent;

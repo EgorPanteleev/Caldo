@@ -31,6 +31,7 @@ import 'chat_line.dart';
 import 'chat_list_history.dart';
 import 'chat_list_source.dart';
 import 'chat_openings.dart';
+import 'chat_outbox.dart';
 import 'chat_send_queue.dart';
 import 'chat_uploads.dart';
 import 'chat_unread.dart';
@@ -749,6 +750,142 @@ class Agents extends ChangeNotifier {
     },
   );
 
+  ChatOutbox? _box;
+  ChatOutbox? get _outbox => _box?.active == true ? _box : null;
+  bool _keepMessages = false;
+  Future<void>? _restoringBox;
+
+  void enableChatOutbox() {
+    if (_keepMessages) return;
+    _keepMessages = true;
+    Account.instance.email.addListener(_bindMessages);
+    Account.instance.server.addListener(_bindMessages);
+    _bindMessages();
+  }
+
+  void _bindMessages() {
+    if (_outbox == null && _client != null) unawaited(load());
+    if (_client == null) _retireMessages();
+  }
+
+  void _retireMessages() {
+    _box?.close();
+    _box = null;
+    _restoringBox = null;
+    _unmade.removeWhere(
+      (_, opening) => opening.client != null && !_openings.owns(opening),
+    );
+  }
+
+  @visibleForTesting
+  void disableChatOutbox() {
+    Account.instance.email.removeListener(_bindMessages);
+    Account.instance.server.removeListener(_bindMessages);
+    _keepMessages = false;
+    _retireMessages();
+  }
+
+  Future<void> _restoreMessages(SupabaseClient client) async {
+    final box = _box = ChatOutbox(
+      client,
+      () => _client,
+      _retryPost,
+      notifyListeners,
+    );
+    final savedWorkers = await box.restore();
+    if (!box.active) return;
+    if (workers.isEmpty && savedWorkers.isNotEmpty) {
+      box.offline = true;
+      _workerRows.addAll({
+        for (final row in savedWorkers) row['id'] as String: row,
+      });
+      _workersFromRows();
+    }
+    for (final post in box.posts) {
+      final id = post.chat;
+      if (post.opening) {
+        final made = jsonDecode(post.message) as Map<String, dynamic>;
+        _showOpening(made, const []);
+      } else {
+        final title = chatTitleFromMessage(post.message);
+        _sendQueue.restore(
+          post,
+          _uploads.references(id, post.files),
+          title.isEmpty ? null : title,
+        );
+        final row = _chatRows[id];
+        if (row != null) _replaceChat(id, _chatFromRow(row));
+      }
+    }
+    if (chats.isNotEmpty) loaded = true;
+    notifyListeners();
+    box.flush();
+  }
+
+  Future<void> _retryPost(ChatPost post) async {
+    final box = _outbox;
+    final id = post.chat;
+    if (box == null) return;
+    if (_sendQueue.pending(id) case final pending?) {
+      await pending;
+      if (!box.active || box.first(id) != post) return;
+    }
+    if (post.opening) {
+      final opening = _unmade[id];
+      if (opening == null || !_openings.owns(opening)) return;
+      Future<void> publish() async {
+        try {
+          final result = await _openings.publishDraft(opening.made);
+          if (!box.active || box.first(id) != post) return;
+          box.offline = false;
+          if (result.conflict) throw const DraftChatConflict();
+          await box.remove(post);
+          if (!box.active) return;
+          _unmade.remove(id);
+          _lines[id]?.join();
+          _shown(id, result.row);
+          _rememberChat(id);
+        } catch (error) {
+          if (!box.active) return;
+          if (temporaryChatError(error)) {
+            box.offline = true;
+            return;
+          }
+          final failed = {...opening.row, 'state': 'failed', 'note': '$error'};
+          _openings.replaceRow(id, failed);
+          _shown(id, failed);
+          await box.remove(post);
+        }
+      }
+
+      _openings.launch(id, publish, retryable: true);
+      return _openings.ready(id);
+    }
+    try {
+      await _sendLine(id, post.message, files: post.files, retry: post);
+    } catch (_) {
+      if (!box.active || box.first(id) == post) return;
+      final failed = failedRepliesOf(id);
+      failed.value = [
+        ...failed.value,
+        (text: post.message, quote: null, at: null, files: post.files),
+      ];
+    }
+  }
+
+  /// A stopped agent can wake only after the original send succeeds. A
+  /// locally staged line never asks for a future Start on reconnect.
+  bool queuesMessages(Chat chat) =>
+      _outbox != null &&
+      chat.inChat &&
+      chat.talks &&
+      !_taskRequests.containsKey(chat.id);
+
+  bool canLaunch(String chat) =>
+      canStartAgain(chat) &&
+      _outbox?.waiting(chat) != true &&
+      !(_outbox?.offline ?? false);
+
   /// The list read once ahead of being looked at, as the app opens: the
   /// tab, first opened, then shows it at once rather than a spinner.
   void readAhead() {
@@ -775,6 +912,11 @@ class Agents extends ChangeNotifier {
     Map<String, Map<String, dynamic>> rows,
     PostgresChangePayload change,
   ) {
+    if (_outbox case final box? when box.offline) {
+      box.offline = false;
+      box.flush();
+      _announceRows();
+    }
     final isChat = identical(rows, _chatRows);
     final deleted = change.eventType == PostgresChangeEvent.delete;
     final row = deleted ? change.oldRecord : change.newRecord;
@@ -991,6 +1133,7 @@ class Agents extends ChangeNotifier {
     if (_prepared.remove(id) case final line?) _release(id, line);
     _lines[id]?.local.close();
     _sendQueue.forget(id);
+    if (_outbox case final box? when box.has(id)) unawaited(box.forget(id));
     _history.forget(id);
     if (ChatHistoryCache.instance.enabled && !_cacheListLoaded) {
       _forgotWhileRestoring.add(id);
@@ -1067,6 +1210,8 @@ class Agents extends ChangeNotifier {
     if (!_isListClient(client)) {
       prepareShells(const []);
       _sendQueue.retireOtherAccounts();
+      _retireMessages();
+      error = null;
       for (final line in _lines.values) {
         if (!identical(line.client, client) || !line.sameAccount) {
           line.local.close();
@@ -1111,6 +1256,20 @@ class Agents extends ChangeNotifier {
       });
     }
     bool current() => revision == _loadRevision && _isListClient(_client);
+    if (_keepMessages && account != null) {
+      try {
+        await (_restoringBox ??= _restoreMessages(client));
+      } catch (failure) {
+        if (!current()) return;
+        _retireMessages();
+        error = failure;
+        _checkingWorkers = false;
+        loaded = true;
+        notifyListeners();
+        return;
+      }
+      if (!current()) return;
+    }
     // Begun here and not on the server as the read begins: it may answer
     // from before their rows went up, though they are there by the time it
     // does.
@@ -1118,12 +1277,20 @@ class Agents extends ChangeNotifier {
     // The workers are a row or two: whether each chat's computer is there
     // is said as soon as they are read, not once every chat is.
     Future<void> readWorkers() async {
-      final rows = await AgentCatalogSource(client).readWorkerRows();
+      late final List<Map<String, dynamic>> rows;
+      try {
+        rows = await AgentCatalogSource(client).readWorkerRows();
+      } catch (error) {
+        if (current() && temporaryChatError(error)) _outbox?.offline = true;
+        rethrow;
+      }
       if (!current()) return;
+      _outbox?.offline = false;
       _workerRows
         ..clear()
         ..addAll({for (final r in rows) r['id'] as String: r});
       _workersFromRows();
+      _outbox?.rememberWorkers(rows).ignore();
       if (_checkingWorkers) {
         _checkingWorkers = false;
         notifyListeners();
@@ -1163,7 +1330,9 @@ class Agents extends ChangeNotifier {
       if (history != null) {
         final found = {for (final row in history) row['id'] as String: row};
         for (final MapEntry(key: id, value: was) in checked.entries) {
-          if (!identical(_chatRows[id], was)) continue;
+          if (!identical(_chatRows[id], was) || _unmade.containsKey(id)) {
+            continue;
+          }
           if (found[id] case final row?) {
             _chatRows[id] = row;
             _history.revisit(id);
@@ -1194,6 +1363,7 @@ class Agents extends ChangeNotifier {
       _publishWidgetChats();
       unawaited(unread.update(client, chats, live: true));
       error = null;
+      _outbox?.flush();
     } catch (e) {
       if (!current()) return;
       error = e;
@@ -2134,6 +2304,21 @@ class Agents extends ChangeNotifier {
       if (!_openings.writing(request.id)) _make(request.id);
       return shown;
     }
+    final box = _outbox;
+    if (box != null &&
+        waiting &&
+        inChat &&
+        (agent == 'codex' || agent == 'claude') &&
+        task == null &&
+        files.isEmpty) {
+      await box.save(
+        ChatPost(id, '', jsonEncode(made), const [], DateTime.now()),
+      );
+      if (!box.active) throw StateError('The account changed.');
+      final shown = _showOpening(made, files);
+      box.flush();
+      return shown;
+    }
     final shown = _showOpening(made, files);
     _make(id);
     return shown;
@@ -2269,6 +2454,10 @@ class Agents extends ChangeNotifier {
   /// kept it from going.
   Future<void> _madeFirst(String chat) async {
     await _openings.ready(chat);
+    if (_outbox?.first(chat)?.opening == true ||
+        (_outbox != null && _unmade[chat]?.row['state'] == 'failed')) {
+      throw StateError('The chat is waiting for a connection.');
+    }
     if (_taskRequests[chat]?.failure case final reason?) {
       throw StateError(reason);
     }
@@ -2291,13 +2480,50 @@ class Agents extends ChangeNotifier {
     ReplyTarget? replyTo,
     List<Attachment> files = const [],
     ValueChanged<String>? onLocalMessage,
+    bool releaseFiles = false,
   }) async {
+    await _sendLine(
+      chat,
+      text,
+      over: over,
+      replyTo: replyTo,
+      files: files,
+      releaseFiles: releaseFiles,
+      onLocalMessage: onLocalMessage,
+    );
+  }
+
+  Future<void> _sendLine(
+    String chat,
+    String text, {
+    TalkFeed? over,
+    ReplyTarget? replyTo,
+    required List<Attachment> files,
+    ValueChanged<String>? onLocalMessage,
+    ChatPost? retry,
+    bool releaseFiles = true,
+  }) async {
+    final current = this.chat(chat);
+    final box = _outbox;
+    final post =
+        retry ??
+        (current != null && queuesMessages(current)
+            ? ChatPost(
+                chat,
+                replyTo?.key(_key()) ?? _key(),
+                text,
+                files,
+                DateTime.now(),
+              )
+            : null);
     final client = _client!;
     final copies = _uploads.remember(client, chat, files);
     final sent = _in(
       chat,
       'line',
-      key: replyTo?.key(_key()),
+      key: post?.key ?? replyTo?.key(_key()),
+      post: post,
+      retry: retry != null,
       data: text,
       over: over,
       onLocalMessage: onLocalMessage,
@@ -2314,6 +2540,10 @@ class Agents extends ChangeNotifier {
     );
     _uploads.sending(client, chat, files, sent);
     await sent;
+    if (releaseFiles && (post == null || !box!.contains(post))) {
+      _uploads.release(files);
+    }
+    if (post != null && box!.active && box.has(chat)) notifyListeners();
   }
 
   Future<void> deleteQueued(Chat chat, List<ChatItem> messages, TalkFeed over) {
@@ -2650,7 +2880,7 @@ class Agents extends ChangeNotifier {
 
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat, {String? key}) async {
-    if (!canStartAgain(chat)) return;
+    if (!canLaunch(chat)) return;
     final unmade = _unmade[chat];
     if (unmade == null) return _in(chat, 'start', key: key);
     if (_openings.writing(chat) &&
@@ -2684,8 +2914,10 @@ class Agents extends ChangeNotifier {
 
     // Let the worker find the messages already sent when it claims the chat.
     final pending = _sendQueue.pending(chat);
+    if (!canLaunch(chat)) return false;
     await _madeFirst(chat);
     if (pending != null) await pending;
+    if (!canLaunch(chat) || _outbox?.has(chat) == true) return false;
     if (!active()) throw StateError('The account changed.');
     final rows = await client
         .from('chats')
@@ -3025,8 +3257,17 @@ class Agents extends ChangeNotifier {
     ValueChanged<String>? onLocalMessage,
     List<Map<String, Object?>> files = const [],
     PrepareChatFiles? prepare,
+    ChatPost? post,
+    bool retry = false,
   }) {
     final line = _lines[chat];
+    final box = _outbox;
+    final direct =
+        post != null &&
+        !retry &&
+        files.isEmpty &&
+        box?.has(chat) == false &&
+        line?.local.connected == true;
     final before = kind == 'line' ? this.chat(chat) : null;
     final row = _chatRows[chat];
     final firstTitle =
@@ -3046,6 +3287,9 @@ class Agents extends ChangeNotifier {
         rows: rows,
         files: files,
       ),
+      submission: post == null
+          ? null
+          : ChatSubmission(box!, post, retry: retry, direct: direct),
       before: before?.inChat == true ? before!._statusMark : null,
       firstTitle: firstTitle.isEmpty ? null : firstTitle,
       over: over,
@@ -3053,7 +3297,8 @@ class Agents extends ChangeNotifier {
       prepare: prepare,
       deliver: (input, enqueue) async {
         final held = _lines[chat];
-        if (held != null &&
+        if ((post == null || direct) &&
+            held != null &&
             identical(held.client, _client) &&
             held.sameAccount &&
             this.chat(chat)?.live == true) {
