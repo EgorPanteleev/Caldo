@@ -1997,169 +1997,160 @@ class _ChatScreenState extends State<ChatScreen> {
             // The talk scrolls under the islands and keeps them clear at
             // rest. The fade reaches the status icons above them.
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, pane) {
-                  // The pane includes the header in both layouts, so the
-                  // difference is only the room reserved below the pane.
-                  final bottomOverlap = composerFloats
-                      ? layout.maxHeight - pane.maxHeight + gestureInset
-                      : 0.0;
-                  return GlassTop(
-                    underlay: !flush && (asChat || heldTalk) && talk != null
-                        ? const EdgeFade(
-                            surface: Surface.chatIslands,
-                            atTop: true,
-                          )
-                        : null,
-                    // The family pills and header share the first backdrop.
-                    below: flush ? controls : BackdropGroup(child: controls),
-                    body: Builder(
-                      builder: (context) {
-                        final room = HeadRoom.of(context);
-                        final talking =
-                            !(chat == null &&
-                                _agents.signedIn &&
-                                !_agents.loaded) &&
-                            !(canEditFirst && talk == null) &&
-                            (asChat || heldTalk) &&
-                            talk != null;
-                        final transcript = Padding(
-                          padding: EdgeInsets.only(top: talking ? 0 : room),
-                          child:
-                              chat == null &&
-                                  _agents.signedIn &&
-                                  !_agents.loaded
-                              ? const Center(child: CircularProgressIndicator())
-                              // Not begun, and no feed to show it in: the task it was
-                              // made as.
-                              : canEditFirst && talk == null
-                              ? _HeldTask(
-                                  chat: chat,
-                                  onEdit: () => _editHeld(chat),
-                                )
-                              : (asChat || heldTalk) && talk != null
-                              ? ValueListenableBuilder(
-                                  valueListenable: talk.state,
-                                  builder: (context, heard, _) => TalkView(
-                                    key: _transcript,
-                                    feed: talk,
-                                    sentFrom: _sentFrom,
-                                    wrapScroll: _withBackSwipe,
-                                    selected: _selected,
-                                    onToggle: _toggleMessage,
-                                    selectQueued: heldTalk,
-                                    padding: EdgeInsets.only(top: room),
-                                    unread: _agents.unread,
-                                    marks: [
-                                      for (final sub in _agents.childrenOf(
-                                        chat.id,
-                                      ))
-                                        if (sub.createdAt case final at?)
-                                          (
-                                            id: sub.id,
-                                            at: at,
-                                            line: ChatBegunLine(
-                                              chat: sub,
-                                              onOpen: () =>
-                                                  openChat(context, sub.id),
-                                            ),
+              child: TalkOverlap.behind(
+                height: composerFloats ? layout.maxHeight + gestureInset : null,
+                child: GlassTop(
+                  underlay: !flush && (asChat || heldTalk) && talk != null
+                      ? const EdgeFade(
+                          surface: Surface.chatIslands,
+                          atTop: true,
+                        )
+                      : null,
+                  // The family pills and header share the first backdrop.
+                  below: flush ? controls : BackdropGroup(child: controls),
+                  body: Builder(
+                    builder: (context) {
+                      final room = HeadRoom.of(context);
+                      final talking =
+                          !(chat == null &&
+                              _agents.signedIn &&
+                              !_agents.loaded) &&
+                          !(canEditFirst && talk == null) &&
+                          (asChat || heldTalk) &&
+                          talk != null;
+                      final transcript = Padding(
+                        padding: EdgeInsets.only(top: talking ? 0 : room),
+                        child:
+                            chat == null && _agents.signedIn && !_agents.loaded
+                            ? const Center(child: CircularProgressIndicator())
+                            // Not begun, and no feed to show it in: the task it was
+                            // made as.
+                            : canEditFirst && talk == null
+                            ? _HeldTask(
+                                chat: chat,
+                                onEdit: () => _editHeld(chat),
+                              )
+                            : (asChat || heldTalk) && talk != null
+                            ? ValueListenableBuilder(
+                                valueListenable: talk.state,
+                                builder: (context, heard, _) => TalkView(
+                                  key: _transcript,
+                                  feed: talk,
+                                  sentFrom: _sentFrom,
+                                  wrapScroll: _withBackSwipe,
+                                  selected: _selected,
+                                  onToggle: _toggleMessage,
+                                  selectQueued: heldTalk,
+                                  padding: EdgeInsets.only(top: room),
+                                  unread: _agents.unread,
+                                  marks: [
+                                    for (final sub in _agents.childrenOf(
+                                      chat.id,
+                                    ))
+                                      if (sub.createdAt case final at?)
+                                        (
+                                          id: sub.id,
+                                          at: at,
+                                          line: ChatBegunLine(
+                                            chat: sub,
+                                            onOpen: () =>
+                                                openChat(context, sub.id),
                                           ),
-                                    ],
-                                    bottomOverlap: bottomOverlap,
-                                    // Nobody is working on a computer that is away.
-                                    working:
-                                        away == null &&
-                                        !checkingWorker &&
-                                        chat.inChat &&
-                                        (heard ?? chat.state.name) == 'running',
-                                    onAnswer: (item, choice, answers) =>
-                                        _agents.answer(
-                                          widget.chat,
-                                          item,
-                                          choice,
-                                          answers: answers,
                                         ),
-                                    carryOnAt: _later
-                                        .where((line) => line.carriesOn)
-                                        .firstOrNull
-                                        ?.at,
-                                    savingCarryOn: _savingCarryOn,
-                                    onCarry: chat.inChat && live && _canLater
-                                        ? _carry
-                                        : null,
-                                    onAllow: chat.agent == 'claude' && live
-                                        ? (item) => _allow(item, talk)
-                                        : null,
-                                    // The chat's own: the account's, newer, would
-                                    // no longer show the limit spent once it resets.
-                                    usage: talk.usage.value ?? chat.usage,
-                                    replyAction: canReply
-                                        ? (item, run) {
-                                            if (run != null) {
-                                              return () => _replyTo(
-                                                item,
-                                                ToolSummary(s, run).text,
-                                              );
-                                            }
-                                            if (heldTalk &&
-                                                item.id ==
-                                                    'u${Wire.openingKey}') {
-                                              return null;
-                                            }
-                                            final excerpt = replyExcerpt(item);
-                                            return excerpt.isEmpty
-                                                ? null
-                                                : () => _replyTo(item, excerpt);
+                                  ],
+                                  // Nobody is working on a computer that is away.
+                                  working:
+                                      away == null &&
+                                      !checkingWorker &&
+                                      chat.inChat &&
+                                      (heard ?? chat.state.name) == 'running',
+                                  onAnswer: (item, choice, answers) =>
+                                      _agents.answer(
+                                        widget.chat,
+                                        item,
+                                        choice,
+                                        answers: answers,
+                                      ),
+                                  carryOnAt: _later
+                                      .where((line) => line.carriesOn)
+                                      .firstOrNull
+                                      ?.at,
+                                  savingCarryOn: _savingCarryOn,
+                                  onCarry: chat.inChat && live && _canLater
+                                      ? _carry
+                                      : null,
+                                  onAllow: chat.agent == 'claude' && live
+                                      ? (item) => _allow(item, talk)
+                                      : null,
+                                  // The chat's own: the account's, newer, would
+                                  // no longer show the limit spent once it resets.
+                                  usage: talk.usage.value ?? chat.usage,
+                                  replyAction: canReply
+                                      ? (item, run) {
+                                          if (run != null) {
+                                            return () => _replyTo(
+                                              item,
+                                              ToolSummary(s, run).text,
+                                            );
                                           }
-                                        : null,
-                                    onMessage: (item, tap, read) =>
-                                        _messageTapped(
-                                          item,
-                                          tap,
-                                          talk: talk,
-                                          read: read,
-                                          held: heldTalk,
-                                          canReply: canReply,
-                                          canEdit:
-                                              canCompose &&
-                                              !_savingEdit &&
-                                              (!heldTalk ||
-                                                  TalkFeed.pending(item)),
-                                        ),
-                                  ),
-                                )
-                              : talks && chat.inChat
-                              ? _Elsewhere(
-                                  text: s.chatInChatNow(_agentName(chat)),
-                                  action: live ? s.chatToTerminal : null,
-                                  onTap: _toTerminal,
-                                )
-                              : asChat
-                              ? const SizedBox.shrink()
-                              : _terminalView(chat, live, p),
-                        );
-                        if (!flush) {
-                          return talking
-                              ? transcript
-                              : GlassBody(onGround: true, child: transcript);
-                        }
-                        // Tint the app's themed ground in place so the list
-                        // and transcript remain distinct with custom looks.
-                        final ground = SurfaceBox.groundColourOf(context);
-                        final dark =
-                            Theme.of(context).brightness == Brightness.dark;
-                        final tint = ground.computeLuminance() < 0.003
-                            ? Colors.white.withValues(alpha: 0.04)
-                            : Colors.black.withValues(alpha: dark ? 0.4 : 0.04);
-                        return ColoredBox(
-                          key: const Key('split-chat-transcript-ground'),
-                          color: tint,
-                          child: transcript,
-                        );
-                      },
-                    ),
-                  );
-                },
+                                          if (heldTalk &&
+                                              item.id ==
+                                                  'u${Wire.openingKey}') {
+                                            return null;
+                                          }
+                                          final excerpt = replyExcerpt(item);
+                                          return excerpt.isEmpty
+                                              ? null
+                                              : () => _replyTo(item, excerpt);
+                                        }
+                                      : null,
+                                  onMessage: (item, tap, read) =>
+                                      _messageTapped(
+                                        item,
+                                        tap,
+                                        talk: talk,
+                                        read: read,
+                                        held: heldTalk,
+                                        canReply: canReply,
+                                        canEdit:
+                                            canCompose &&
+                                            !_savingEdit &&
+                                            (!heldTalk ||
+                                                TalkFeed.pending(item)),
+                                      ),
+                                ),
+                              )
+                            : talks && chat.inChat
+                            ? _Elsewhere(
+                                text: s.chatInChatNow(_agentName(chat)),
+                                action: live ? s.chatToTerminal : null,
+                                onTap: _toTerminal,
+                              )
+                            : asChat
+                            ? const SizedBox.shrink()
+                            : _terminalView(chat, live, p),
+                      );
+                      if (!flush) {
+                        return talking
+                            ? transcript
+                            : GlassBody(onGround: true, child: transcript);
+                      }
+                      // Tint the app's themed ground in place so the list
+                      // and transcript remain distinct with custom looks.
+                      final ground = SurfaceBox.groundColourOf(context);
+                      final dark =
+                          Theme.of(context).brightness == Brightness.dark;
+                      final tint = ground.computeLuminance() < 0.003
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.black.withValues(alpha: dark ? 0.4 : 0.04);
+                      return ColoredBox(
+                        key: const Key('split-chat-transcript-ground'),
+                        color: tint,
+                        child: transcript,
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
             if (flush)
