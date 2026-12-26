@@ -1,3 +1,5 @@
+import 'dart:math' show max, min;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -81,35 +83,45 @@ class _TerminalKeysState extends State<TerminalKeys> {
       Icons.keyboard_arrow_left_rounded,
       () => onKey(TerminalKey.arrowLeft),
     );
-    final navigation = _row([
-      if (shell == null) esc,
-      ('tab', null, () => onKey(TerminalKey.tab)),
-      if (shell == null) backTab else left,
-      ('↑', Icons.keyboard_arrow_up_rounded, () => onKey(TerminalKey.arrowUp)),
-      (
-        '↓',
-        Icons.keyboard_arrow_down_rounded,
-        () => onKey(TerminalKey.arrowDown),
-      ),
-      if (shell == null) left,
-      (
-        '→',
-        Icons.keyboard_arrow_right_rounded,
-        () => onKey(TerminalKey.arrowRight),
-      ),
-      if (shell == null) interrupt,
-      if (input == null)
-        ('↵', Icons.keyboard_return_rounded, () => onKey(TerminalKey.enter))
-      else
-        (
-          labels.keyboardKeyBackspace,
-          Icons.backspace_outlined,
-          () => _edit(input, ''),
-        ),
-    ]);
+    final up = (
+      '↑',
+      Icons.keyboard_arrow_up_rounded,
+      () => onKey(TerminalKey.arrowUp),
+    );
+    final down = (
+      '↓',
+      Icons.keyboard_arrow_down_rounded,
+      () => onKey(TerminalKey.arrowDown),
+    );
+    final right = (
+      '→',
+      Icons.keyboard_arrow_right_rounded,
+      () => onKey(TerminalKey.arrowRight),
+    );
+    final tab = ('tab', null, () => onKey(TerminalKey.tab));
+    final enter = (
+      '↵',
+      Icons.keyboard_return_rounded,
+      () => onKey(TerminalKey.enter),
+    );
 
-    Widget? shortcuts;
-    if (shell != null) {
+    final Widget keys;
+    if (shell == null) {
+      keys = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: _row([
+          esc,
+          tab,
+          backTab,
+          up,
+          down,
+          left,
+          right,
+          interrupt,
+          enter,
+        ]),
+      );
+    } else {
       _Key symbol(String text) => (
         text,
         null,
@@ -123,79 +135,117 @@ class _TerminalKeysState extends State<TerminalKeys> {
         },
       );
 
-      shortcuts = _row([
-        if (_symbols) ...[
-          backTab,
-          for (final text in const ['_', '~', '|', '&', r'$']) symbol(text),
-          (labels.backButtonTooltip, Icons.keyboard_alt_outlined, _toggle),
-        ] else ...[
-          esc,
-          interrupt,
-          symbol('/'),
-          symbol('-'),
-          input == null
-              ? (Surface.messageBar.label(s), Icons.edit_outlined, shell.toggle)
-              : (s.chatAsTerminal, Icons.terminal_rounded, shell.toggle),
-          (labels.moreButtonTooltip, Icons.code_rounded, _toggle),
+      keys = _shellRows(
+        [
+          if (_symbols) ...[
+            backTab,
+            symbol('_'),
+            symbol('~'),
+            symbol('|'),
+          ] else ...[
+            esc,
+            interrupt,
+            symbol('/'),
+          ],
+          up,
+          if (_symbols) ...[
+            symbol('&'),
+            symbol(r'$'),
+          ] else ...[
+            symbol('-'),
+            input == null
+                ? (
+                    Surface.messageBar.label(s),
+                    Icons.edit_outlined,
+                    shell.toggle,
+                  )
+                : (s.chatAsTerminal, Icons.terminal_rounded, shell.toggle),
+          ],
         ],
-      ]);
+        [
+          tab,
+          _symbols
+              ? (labels.backButtonTooltip, Icons.keyboard_alt_outlined, _toggle)
+              : (labels.moreButtonTooltip, Icons.code_rounded, _toggle),
+          left,
+          down,
+          right,
+          input == null
+              ? enter
+              : (
+                  labels.keyboardKeyBackspace,
+                  Icons.backspace_outlined,
+                  () => _edit(input, ''),
+                ),
+        ],
+      );
     }
 
     return TextFieldTapRegion(
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: shell == null ? 520 : 800),
-          child: Padding(
-            padding: shell == null
-                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
-                : const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            child: shortcuts == null
-                ? navigation
-                : _shellRows(shortcuts, navigation),
-          ),
+          constraints: BoxConstraints(maxWidth: shell == null ? 520 : 480),
+          child: keys,
         ),
       ),
     );
   }
 
-  // Reserve room for the longer symbols row even when hidden. Switching
-  // keys must not move the arrows or resize the running terminal.
-  Widget _shellRows(Widget shortcuts, Widget navigation) => LayoutBuilder(
-    builder: (context, box) => box.maxWidth >= 13 * kMinInteractiveDimension
-        ? Row(
-            children: [
-              Expanded(flex: 7, child: shortcuts),
-              Expanded(flex: 6, child: navigation),
-            ],
-          )
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [shortcuts, navigation],
-          ),
+  Widget _shellRows(List<_Key> top, List<_Key> bottom) => LayoutBuilder(
+    builder: (context, box) {
+      // Anchor the inverted T from the right. Even on a 320pt phone
+      // leave four 44pt symbols to the left of Up without moving Down.
+      const symbols = 4 * 44.0;
+      const minimum = symbols + 3 * kMinInteractiveDimension;
+      final inset = ((box.maxWidth - minimum) / 2).clamp(0.0, 6.0);
+      final width = box.maxWidth - inset * 2;
+      final cell = min(
+        width / 6,
+        max(kMinInteractiveDimension, (width - symbols) / 3),
+      );
+
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: inset, vertical: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _row(top, trailing: 3, cell: cell),
+            _row(bottom, trailing: 4, cell: cell),
+          ],
+        ),
+      );
+    },
   );
 
-  Widget _row(List<_Key> keys) {
+  Widget _row(List<_Key> keys, {int trailing = 0, double? cell}) {
     final shell = widget.shell != null;
+    Widget button(_Key key) {
+      final (label, icon, tap) = key;
+      return Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: _TermKey(
+          label: label,
+          icon: icon,
+          onTap: tap,
+          floating: widget.floating,
+          shell: shell,
+        ),
+      );
+    }
+
     return SizedBox(
       height: shell ? kMinInteractiveDimension : 34,
       child: Row(
+        textDirection: shell ? TextDirection.ltr : null,
         children: [
-          for (final (i, (label, icon, tap)) in keys.indexed) ...[
+          for (final (i, key) in keys.indexed) ...[
             if (!shell && i > 0) const SizedBox(width: 5),
-            Expanded(
-              child: Tooltip(
-                message: label,
-                excludeFromSemantics: true,
-                child: _TermKey(
-                  label: label,
-                  icon: icon,
-                  onTap: tap,
-                  floating: widget.floating,
-                  shell: shell,
-                ),
-              ),
-            ),
+            if (i < keys.length - trailing)
+              Expanded(child: button(key))
+            else
+              SizedBox(width: cell, child: button(key)),
           ],
         ],
       ),
