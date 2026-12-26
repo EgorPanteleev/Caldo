@@ -10,7 +10,6 @@ import '../theme/app_theme.dart';
 import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
-import 'chat_glass_motion.dart';
 import 'desk.dart';
 import 'surface_box.dart';
 
@@ -31,7 +30,16 @@ class EdgeFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, surface, colour: colour);
-    final tint = SurfaceBox.sample(context, drawn);
+    final ground = SurfaceBox.groundColourOf(context);
+    // Sample the surface over the screen colour. Blur leaves a flat colour
+    // uniform, and spatial effects have no single colour for the fade.
+    final fill = Effects.fillOf([
+      for (final effect in drawn.effects)
+        if (effect.kind.shader == null) effect,
+    ], drawn.glass ? ground : drawn.colour)!;
+    final tint = drawn.glass
+        ? Color.alphaBlend(drawn.colour, fill)
+        : Color.alphaBlend(fill, ground);
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -557,9 +565,6 @@ class _Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     if (!Look.current.glassOf(Surface.head)) return _solid(context);
-    if (ChatGlassMotion.of(context)) {
-      return _solid(context, moving: true);
-    }
     final set = Look.current.effectsOf(Surface.head);
     return IgnorePointer(
       child: LayoutBuilder(
@@ -641,17 +646,18 @@ class _Glass extends StatelessWidget {
   /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
   /// a gradient of it; effects that can't be drawn from a tile
   /// ([EffectComposition.tiled]), by a mask.
-  Widget _solid(BuildContext context, {bool moving = false}) {
+  Widget _solid(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, Surface.head);
-    if (moving || drawn.effects.isEmpty) {
-      final tint = moving ? SurfaceBox.sample(context, drawn) : drawn.colour;
+    if (drawn.effects.isEmpty) {
       return IgnorePointer(
         child: LayoutBuilder(
           builder: (context, box) {
             final height = box.maxHeight;
             final lead = math.min(height, fade ?? GlassTop.leadOf(height));
             final full = height > 0 ? (height - lead) / height : 0.0;
-            final colour = tint.withValues(alpha: tint.a * strength);
+            final colour = drawn.colour.withValues(
+              alpha: drawn.colour.a * strength,
+            );
             return DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -1112,14 +1118,12 @@ class _RenderPainted extends RenderProxyBox {
 class Staged extends StatelessWidget {
   final List<ImageFilter> stages;
   final bool shared;
-  final bool enabled;
   final Widget child;
 
   const Staged({
     super.key,
     required this.stages,
     this.shared = true,
-    this.enabled = true,
     required this.child,
   });
 
@@ -1139,7 +1143,6 @@ class Staged extends StatelessWidget {
             Positioned.fill(
               child: BackdropFilter(
                 filter: filter,
-                enabled: enabled,
                 backdropGroupKey: i == 0 ? key : null,
                 child: const SizedBox.expand(),
               ),
@@ -1152,7 +1155,6 @@ class Staged extends StatelessWidget {
     for (final (i, filter) in stages.indexed.toList().reversed) {
       built = BackdropFilter(
         filter: filter,
-        enabled: enabled,
         backdropGroupKey: i == 0 ? key : null,
         child: built,
       );

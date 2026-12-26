@@ -325,8 +325,41 @@ void main() {
     });
   }
 
+  // Send timed events so the list really coasts after the finger lifts.
+  Future<void> dragAndFling(
+    WidgetTester tester,
+    Finder list, {
+    required Offset start,
+    required double step,
+    required int moves,
+    required VoidCallback check,
+  }) async {
+    final scroll = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    const frame = Duration(milliseconds: 16);
+    final gesture = await tester.startGesture(start);
+    for (var i = 1; i <= moves; i++) {
+      await gesture.moveBy(Offset(0, step), timeStamp: frame * i);
+      await tester.pump(frame);
+    }
+    check();
+    final released = scroll.pixels;
+    await gesture.up(
+      timeStamp: frame * moves + const Duration(milliseconds: 1),
+    );
+    await tester.pump();
+    await tester.pump(frame * 3);
+    expect(scroll.pixels, isNot(released));
+    check();
+    await tester.pumpAndSettle();
+    check();
+  }
+
   for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) {
-    testWidgets('$name limits backdrop copies while scrolling Agents', (
+    testWidgets('$name keeps effects on Agents and chat flings', (
       tester,
     ) async {
       Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
@@ -335,42 +368,76 @@ void main() {
       await open(tester, 'Agents');
       await tester.pumpAndSettle();
       expect(find.text('Caldo'), findsWidgets);
-      final [moving, still] = await scrolled(tester);
-      expect(moving.backdrops, isEmpty);
-      if (name == 'Dark') {
-        expect(still.backdrops, isEmpty);
-      } else {
-        expect(still.backdrops, hasLength(4));
-        final copies = still.backdrops.map((b) => b.backdropKey).toSet();
-        expect(copies, hasLength(1));
-        expect(copies.single, isNotNull);
-      }
+      await dragAndFling(
+        tester,
+        find
+            .descendant(
+              of: find.byType(AgentsScreen),
+              matching: find.byType(ListView),
+            )
+            .first,
+        start: const Offset(190, 600),
+        step: -20,
+        moves: 5,
+        check: () {
+          final layers = _costOf(tester).backdrops;
+          if (name == 'Dark') {
+            expect(layers, isEmpty);
+            return;
+          }
+          // Header, projects, pill and plus share one copy while moving.
+          expect(layers, hasLength(4));
+          final copies = layers.map((b) => b.backdropKey).toSet();
+          expect(copies, hasLength(1));
+          expect(copies.single, isNotNull);
+        },
+      );
       await tester.tapAt(const Offset(195, 384));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(_costOf(tester).backdrops, isEmpty, reason: 'Opening chat');
+      expect(
+        _costOf(tester).backdrops,
+        name == 'Dark' ? isEmpty : isNotEmpty,
+        reason: 'Opening chat',
+      );
       await tester.pump(const Duration(milliseconds: 200));
-      await tester.pump();
-      expect(_costOf(tester).backdrops, name == 'Dark' ? isEmpty : isNotEmpty);
+      await tester.pumpAndSettle();
+      void checkChatGlass() {
+        final layers = _costOf(tester).backdrops;
+        if (name == 'Dark') {
+          expect(layers, isEmpty);
+          return;
+        }
+        // Three header islands. Midnight also frosts the composer and
+        // applies a separate refraction shader on each header island.
+        final midnight = name == 'Midnight Glass';
+        final lenses = layers
+            .where((layer) => Effects.placedStage(layer.filter!))
+            .length;
+        expect(lenses, midnight && Effects.shaders ? 3 : 0);
+        expect(layers.length - lenses, midnight ? 4 : 3);
+      }
+
+      checkChatGlass();
 
       final transcript = find.descendant(
         of: find.byType(ChatScreen),
         matching: find.byType(CustomScrollView),
       );
       final before = tester.widget<CustomScrollView>(transcript);
-      final gesture = await tester.startGesture(const Offset(195, 155));
-      for (var i = 0; i < 12; i++) {
-        await gesture.moveBy(const Offset(0, 40));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsWidgets);
-      expect(tester.widget<CustomScrollView>(transcript), same(before));
-      expect(_costOf(tester).backdrops, isEmpty, reason: 'Moving transcript');
-      await gesture.up();
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(_costOf(tester).backdrops, name == 'Dark' ? isEmpty : isNotEmpty);
+      await dragAndFling(
+        tester,
+        transcript,
+        start: const Offset(195, 155),
+        step: 40,
+        moves: 12,
+        check: () {
+          expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsWidgets);
+          expect(tester.widget<CustomScrollView>(transcript), same(before));
+          checkChatGlass();
+        },
+      );
       await drain(tester);
     });
   }

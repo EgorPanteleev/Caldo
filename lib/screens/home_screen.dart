@@ -17,9 +17,7 @@ import '../services/today_widget.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
-import '../widgets/chat_glass_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/navigation_icon.dart';
@@ -769,10 +767,6 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
 
-    final content = ChatGlassMotion(
-      enabled: !onDesktop && _index == _agentsPage,
-      child: screen,
-    );
     return PopScope(
       canPop: _index == home,
       onPopInvokedWithResult: (didPop, _) {
@@ -787,12 +781,12 @@ class _HomeScreenState extends State<HomeScreen>
           ? AppScaffold(
               backgroundColor: p.bg,
               resizeToAvoidBottomInset: false,
-              body: content,
+              body: screen,
             )
           : Scaffold(
               backgroundColor: Colors.transparent,
               resizeToAvoidBottomInset: false,
-              body: content,
+              body: screen,
             ),
     );
   }
