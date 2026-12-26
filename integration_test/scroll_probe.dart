@@ -1,0 +1,262 @@
+// Standalone profile run with -P caldoBenchmark=true, next to the installed app.
+// Uses synthetic rows and Flutter scroll animations. No capture, account or HUD.
+import 'dart:async';
+import 'dart:developer' show Timeline;
+import 'dart:ui' show FramePhase;
+import 'dart:math' as math;
+
+import 'package:caldo/providers/settings_provider.dart';
+import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/screens/agents_screen.dart';
+import 'package:caldo/screens/home_screen.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/widgets/perf_hud.dart';
+import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Effects.load();
+  seedScrollProbe();
+  runApp(const ScrollProbe());
+}
+
+void seedScrollProbe() {
+  final now = DateTime.now();
+  Agents.instance
+    ..signedInForTest = true
+    ..loaded = true
+    ..projects = const [AgentProject(id: 'project', name: 'Caldo')]
+    ..workers = [
+      AgentWorker(
+        id: 'desk',
+        name: 'Desk',
+        seenAt: now,
+        dirs: const [],
+        agents: const [AgentKind(id: 'codex', label: 'Codex')],
+      ),
+    ]
+    ..chats = [
+      for (var i = 0; i < 50; i++)
+        Chat(
+          id: 'chat-$i',
+          title: 'Sample conversation $i',
+          agent: 'codex',
+          workerId: 'desk',
+          inChat: true,
+          state: ChatState.finished,
+          usage: const ChatUsage(context: 7400, turns: 2),
+          updatedAt: now.subtract(Duration(minutes: i)),
+        ),
+    ]
+    ..talksForTest = (id) => TalkFeed.held(id, [
+      for (var i = 0; i < 80; i++)
+        ChatItem(
+          id: 'item-$i',
+          seq: i + 1,
+          kind: i % 5 == 0 ? 'user' : 'text',
+          body: {
+            'text':
+                'Sample message $i. A few lines of **formatted text** to scroll behind the header and composer.',
+          },
+          at: now,
+        ),
+    ]);
+}
+
+enum _Page { plain, list, chat }
+
+class ScrollProbe extends StatefulWidget {
+  const ScrollProbe({super.key});
+  @override
+  State<ScrollProbe> createState() => _ProbeState();
+}
+
+class _ProbeState extends State<ScrollProbe> {
+  final _page = GlobalKey();
+  final _report = StringBuffer();
+  _Page? _showing;
+  var _preset = LookPreset.builtIn.first;
+  bool _running = false;
+
+  ScrollPosition _scroll() {
+    ScrollPosition? found;
+    void visit(Element e) {
+      if (found != null) return;
+      if (e is StatefulElement && e.state is ScrollableState) {
+        final pos = (e.state as ScrollableState).position;
+        if (pos.axis == Axis.vertical &&
+            pos.hasContentDimensions &&
+            pos.maxScrollExtent - pos.minScrollExtent > 300) {
+          found = pos;
+          return;
+        }
+      }
+      e.visitChildren(visit);
+    }
+
+    visit(_page.currentContext! as Element);
+    return found ?? (throw StateError('No scrollable content'));
+  }
+
+  Future<void> _run() async {
+    if (_running) return;
+    _running = true;
+    final hz = View.of(context).display.refreshRate;
+    _report
+      ..clear()
+      ..writeln('Caldo profile · ${hz.round()} Hz')
+      ..writeln('CPU GPU FPS UI Raster Slow/frames');
+    final timings = <FrameTiming>[];
+    void collect(List<FrameTiming> batch) => timings.addAll(batch);
+    SchedulerBinding.instance.addTimingsCallback(collect);
+    final samples = <Map<String, Object?>>[];
+    final probe = PerfReadings.log.listen(samples.add);
+    try {
+      final cases = [
+        ('Dark', _Page.plain),
+        for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) ...[
+          (name, _Page.list),
+          (name, _Page.chat),
+        ],
+      ];
+      final windows = <(String, int, int, List<Map<String, Object?>>)>[];
+      for (final (name, page) in cases) {
+        if (!mounted) return;
+        setState(() {
+          _preset = LookPreset.builtIn.singleWhere((p) => p.name == name);
+          Look.current = _preset.look;
+          _showing = page;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        if (!mounted) return;
+        final scroll = _scroll();
+        final start = scroll.pixels;
+        final end = page == _Page.chat
+            ? math.max(scroll.minScrollExtent, start - 550)
+            : math.min(scroll.maxScrollExtent, start + 550);
+        if ((end - start).abs() < 200) throw StateError('Too little travel');
+        final data = <Map<String, Object?>>[];
+        final time = Timeline.now;
+        final first = samples.length;
+        var forward = true;
+        while (samples.length < first + 4) {
+          if (!mounted) return;
+          if (Timeline.now - time > 8000000 ||
+              WidgetsBinding.instance.lifecycleState !=
+                  AppLifecycleState.resumed) {
+            throw StateError('Run interrupted');
+          }
+          await scroll.animateTo(
+            forward ? end : start,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.linear,
+          );
+          forward = !forward;
+        }
+        data.addAll(samples.getRange(first + 2, first + 4));
+        windows.add(('$name ${page.name}', time + 800000, Timeline.now, data));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1150));
+      for (final (label, from, to, data) in windows) {
+        final frames = timings.where((t) {
+          final t0 = t.timestampInMicroseconds(FramePhase.vsyncStart);
+          return t0 >= from && t0 < to;
+        }).toList();
+        final slow = frames
+            .where(
+              (t) =>
+                  math.max(
+                    t.buildDuration.inMicroseconds,
+                    t.rasterDuration.inMicroseconds,
+                  ) >
+                  1000000 / hz,
+            )
+            .length;
+        String avg(String key) {
+          final values = data.map((s) => s[key]).whereType<num>();
+          if (values.isEmpty) return '—';
+          return (values.reduce((a, b) => a + b) / values.length)
+              .toStringAsFixed(1);
+        }
+
+        _report
+          ..writeln(label)
+          ..writeln(
+            "${['cpu', 'gpu', 'fps', 'ui', 'raster'].map(avg).join('  ')}  $slow/${frames.length}",
+          );
+      }
+    } catch (error) {
+      _report.writeln('Stopped — $error');
+    } finally {
+      unawaited(probe.cancel());
+      SchedulerBinding.instance.removeTimingsCallback(collect);
+      _running = false;
+      if (mounted) setState(() => _showing = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MultiProvider(
+    providers: [
+      ChangeNotifierProvider(create: (_) => TaskProvider()),
+      ChangeNotifierProvider(create: (_) => SettingsProvider()),
+    ],
+    child: MaterialApp(
+      theme: AppTheme.dark(_preset.accent, look: _preset.look),
+      themeAnimationDuration: Duration.zero,
+      home: _showing == null
+          ? Scaffold(
+              body: SafeArea(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const Text(
+                      'Caldo scroll test',
+                      style: TextStyle(fontSize: 24),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _report.isEmpty
+                          ? 'Keep this screen open for 30 seconds. The test scrolls sample data without recording video.'
+                          : _report.toString(),
+                    ),
+                    FilledButton(
+                      onPressed: _run,
+                      child: const Text('Run test'),
+                    ),
+                    if (_report.isNotEmpty)
+                      OutlinedButton(
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: _report.toString()),
+                        ),
+                        child: const Text('Copy results'),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          : AbsorbPointer(
+              key: _page,
+              child: switch (_showing) {
+                _Page.plain => ListView.builder(
+                  itemCount: 100,
+                  itemExtent: 76,
+                  itemBuilder: (_, i) => ColoredBox(
+                    color: i.isEven ? Colors.black : Colors.blueGrey,
+                  ),
+                ),
+                _Page.list => const HomeScreen(start: AppScreen.agents),
+                _ => const ChatScreen(chat: 'chat-0'),
+              },
+            ),
+    ),
+  );
+}

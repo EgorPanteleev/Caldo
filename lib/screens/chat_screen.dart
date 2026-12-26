@@ -32,6 +32,7 @@ import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
+import '../widgets/chat_header_glass.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_tool_rows.dart' show ToolSummary;
 import '../widgets/chat_usage.dart';
@@ -1826,7 +1827,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _selected.contains('u${Wire.openingKey}');
     // In split view leave the scaffold's Screens texture visible behind
     // both bars, just as it is behind the chat list.
-    final controls = Column(
+    final header = Column(
       key: flush ? const Key('split-chat-header') : null,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: flush
@@ -1883,6 +1884,15 @@ class _ChatScreenState extends State<ChatScreen> {
         // On either side, and once it has stopped: what a chat spent
         // is still worth reading in its terminal, or after it ended.
         if (chat != null) _usage(chat, talk, flush: flush),
+      ],
+    );
+    final controls = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: flush
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
+      children: [
+        if (flush) header else ChatHeaderGlass(child: header),
         if (chat != null && !flush)
           ChatFamilyStrip(
             parent: _agents.chat(chat.parentId ?? ''),
@@ -1987,8 +1997,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             atTop: true,
                           )
                         : null,
-                    // The header islands are disjoint. Share the transcript
-                    // for their initial blurs, keeping each lens separate.
+                    // The family pills and header share the first backdrop.
                     below: flush ? controls : BackdropGroup(child: controls),
                     body: Builder(
                       builder: (context) {

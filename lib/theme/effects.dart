@@ -494,7 +494,31 @@ abstract final class Effects {
     return ColorFilter.matrix(EffectComposition.plusDarker(colour));
   }
 
-  static ui.ImageFilter? _shaded(Effect e, double ratio, Placing? at) {
+  static bool get lensReady =>
+      shaders && _programs.containsKey(EffectKind.refraction.shader);
+
+  /// A single refraction pass for up to four disjoint rounded controls.
+  static ui.ImageFilter sharedLens(
+    Effect lens,
+    double ratio,
+    List<Rect> bounds,
+  ) {
+    assert(bounds.isNotEmpty && bounds.length <= 4);
+    final filter = _shaded(lens, ratio, (
+      rect: bounds.first,
+      radius: 99 * ratio,
+    ), bounds)!;
+    _withShaders[filter] = true;
+    _withLenses[filter] = true;
+    return filter;
+  }
+
+  static ui.ImageFilter? _shaded(
+    Effect e,
+    double ratio,
+    Placing? at, [
+    List<Rect> bounds = const [],
+  ]) {
     if (!shaders || !EffectComposition.hasShaderWork(e)) return null;
     final program = _programs[e.kind.shader];
     if (program == null) return null;
@@ -546,6 +570,13 @@ abstract final class Effects {
         put(e.number('shadow'));
         put(e.number('tint'));
         colour(e['tintColour'] as int);
+        for (var index = 1; index < 4; index++) {
+          final rect = index < bounds.length ? bounds[index] : Rect.zero;
+          put(rect.left);
+          put(rect.top);
+          put(rect.width);
+          put(rect.height);
+        }
       default:
         return null;
     }

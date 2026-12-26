@@ -29,6 +29,10 @@ uniform float uBorder;
 uniform float uShadow;
 uniform float uTint;
 uniform vec4 uTintColour;
+// Disjoint chat controls can share the same frost and lens pass.
+uniform vec4 uSecond;
+uniform vec4 uThird;
+uniform vec4 uFourth;
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
@@ -69,10 +73,21 @@ float outlineArea(float depth) {
   return x * (2.0 - x * x * (2.0 - x));
 }
 
+bool covers(vec4 rect, vec2 p) {
+  return rect.z > 0.0 && all(greaterThanEqual(p, rect.xy - 0.75)) &&
+      all(lessThanEqual(p, rect.xy + rect.zw + 0.75));
+}
+
 void main() {
   vec2 p = FlutterFragCoord().xy;
-  vec2 half_ = uRect.zw * 0.5;
-  vec2 centre = uRect.xy + half_;
+  vec4 rect = uRect;
+  if (uSecond.z > 0.0) {
+    if (covers(uSecond, p)) rect = uSecond;
+    else if (covers(uThird, p)) rect = uThird;
+    else if (covers(uFourth, p)) rect = uFourth;
+  }
+  vec2 half_ = rect.zw * 0.5;
+  vec2 centre = rect.xy + half_;
   float r = min(uRadius, min(half_.x, half_.y));
   vec2 local = p - centre;
   float inside = -box(local, half_, r);
