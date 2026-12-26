@@ -2185,7 +2185,12 @@ class _ChatScreenState extends State<ChatScreen> {
           if (!didPop && selecting) _clearSelection();
         },
         child: ScrollGlass(
-          enabled: !flush && !ProbeRows.enabled,
+          enabled:
+              !flush &&
+              !ProbeRows.enabled &&
+              (ScrollGlass.needsPixels(context, Surface.chatIslands) ||
+                  composerFloats &&
+                      ScrollGlass.needsPixels(context, Surface.messageBar)),
           child: _withBackSwipe(body),
         ),
       ),

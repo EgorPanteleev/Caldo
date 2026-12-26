@@ -551,12 +551,12 @@ class AgentsScreenState extends State<AgentsScreen> {
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
-      final list = ProbeRows.enabled ? ProbeList.builder : ListView.builder;
+      final list = ProbeRows.enabled ? ProbeList.builder : GlassList.builder;
       final chats = DeskGutter(
         maxWidth: Desk.column + listInset.horizontal,
         builder: (context, gutter) => list(
           controller: wide ? _chatListScroll : null,
-          cacheExtent: ProbeRows.enabled ? 720 : null,
+          cacheExtent: ProbeRows.enabled ? 720 : GlassSliver.extentOf(context),
           padding: EdgeInsets.only(
             top: HeadRoom.of(context),
             bottom: BarRoom.of(context) + 16,
@@ -624,6 +624,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             return KeyedSubtree(
               key: ValueKey(chat.id),
               child: GlassRow(
+                replay: true,
                 child: !lines.draws
                     ? row
                     : Stack(

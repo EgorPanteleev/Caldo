@@ -56,6 +56,9 @@ class SurfaceBox extends StatefulWidget {
   /// paint time because a sliver can scroll without rebuilding the surface.
   final Rect Function()? grainBounds;
 
+  /// A custom outline can paint the fill directly for flat content.
+  /// Otherwise it receives the decorated surface to clip as usual.
+  final Widget Function(Widget, Color?)? frame;
   final Widget child;
 
   const SurfaceBox({
@@ -71,6 +74,7 @@ class SurfaceBox extends StatefulWidget {
     this.opaqueBackdrop = false,
     this.frostOnGround = false,
     this.grainBounds,
+    this.frame,
     required this.child,
   });
 
@@ -194,6 +198,13 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       previewLook: widget.previewLook,
       frostOnGround: widget.frostOnGround,
     );
+    final frame = widget.frame;
+    if (frame != null &&
+        drawn.effects.isEmpty &&
+        widget.rim == null &&
+        widget.surface != Surface.ground) {
+      return frame(child, drawn.colour);
+    }
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)
         : _solid(context, drawn.colour, drawn.effects);
@@ -221,7 +232,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
         child: built,
       );
     }
-    return built;
+    return frame?.call(built, null) ?? built;
   }
 
   Widget _glass(BuildContext context, Color colour, List<Effect> effects) {

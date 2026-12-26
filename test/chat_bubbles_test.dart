@@ -166,7 +166,13 @@ void main() {
     }) {
       final bubble = frame(label);
       final size = tester.getSize(bubble);
-      final path = tester.widget<ChatBubbleFrame>(bubble).outline(size);
+      final widget = tester.widget<ChatBubbleFrame>(bubble);
+      expect(widget.fill, isNotNull, reason: label);
+      expect(
+        tester.renderObject<RenderClipPath>(bubble).clipBehavior,
+        Clip.none,
+      );
+      final path = widget.outline(size);
       bool inside(double x, double y) =>
           path.contains(Offset(right ? size.width - x : x, y));
       expect(inside(9, 3), !first, reason: label);
@@ -463,7 +469,7 @@ void main() {
     }
 
     int rowCount() => tester
-        .widgetList<SliverList>(find.byType(SliverList))
+        .widgetList<SliverList>(find.byWidgetPredicate((w) => w is SliverList))
         .fold(0, (total, list) => total + list.delegate.estimatedChildCount!);
 
     checkShape();

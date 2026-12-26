@@ -366,6 +366,9 @@ void main() {
     testWidgets('$name keeps effects on Agents and chat flings', (
       tester,
     ) async {
+      final profile = GlassProfile();
+      GlassProfile.current = profile;
+      addTearDown(() => GlassProfile.current = null);
       Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
       seedAgents();
       await pumpHome(tester);
@@ -377,7 +380,7 @@ void main() {
         find
             .descendant(
               of: find.byType(AgentsScreen),
-              matching: find.byType(ListView),
+              matching: find.byType(GlassList),
             )
             .first,
         start: const Offset(190, 600),
@@ -391,6 +394,9 @@ void main() {
             expect(cost.samples, isEmpty);
             return;
           }
+          expect(profile.activations, 1);
+          expect(profile.pictures, greaterThan(0));
+          expect(profile.captures, 0);
           // Header, projects, pill and plus sample one page's moving rows.
           expect(layers, isEmpty);
           expect(cost.samples, hasLength(4));
@@ -417,6 +423,9 @@ void main() {
         expect(cost.backdrops, hasLength(fallback ? 3 : 0));
         final samples = cost.samples;
         if (name == 'Dark') {
+          expect(profile.activations, 0);
+          expect(profile.captures, 0);
+          expect(profile.pictures, 0);
           expect(samples, isEmpty);
           return;
         }

@@ -198,6 +198,14 @@ class OutgoingChatBubble extends StatelessWidget {
     if (from is! Map) {
       final right = alignment == Alignment.centerRight;
       final bubble = SurfaceBox(
+        frame: (child, fill) => ChatBubbleFrame(
+          group: group,
+          right: right,
+          fill: fill,
+          child: onTap == null
+              ? child
+              : _MessageActions(onActions: onTap!, child: child),
+        ),
         surface: Surface.bubble,
         colour: p.panelHi,
         child: Padding(
@@ -214,16 +222,7 @@ class OutgoingChatBubble extends StatelessWidget {
       );
       return _bubble(
         alignment: alignment,
-        child: ChatMessageLift(
-          lift: lift,
-          child: ChatBubbleFrame(
-            group: group,
-            right: right,
-            child: onTap == null
-                ? bubble
-                : _MessageActions(onActions: onTap!, child: bubble),
-          ),
-        ),
+        child: ChatMessageLift(lift: lift, child: bubble),
       );
     }
 
@@ -971,7 +970,16 @@ class IncomingChatBubble extends StatelessWidget {
             ),
           );
     final files = this.files;
+    final actions = onActions;
     final bubble = SurfaceBox(
+      frame: (child, fill) => ChatBubbleFrame(
+        group: group,
+        right: false,
+        fill: fill,
+        child: actions == null
+            ? child
+            : _MessageActions(onActions: actions, child: child),
+      ),
       surface: Surface.chatCards,
       colour: p.panel,
       child: Padding(
@@ -994,20 +1002,10 @@ class IncomingChatBubble extends StatelessWidget {
         ),
       ),
     );
-    final actions = onActions;
     return FractionallySizedBox(
       alignment: Alignment.centerLeft,
       widthFactor: 0.94,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: ChatBubbleFrame(
-          right: false,
-          group: group,
-          child: actions == null
-              ? bubble
-              : _MessageActions(onActions: actions, child: bubble),
-        ),
-      ),
+      child: Align(alignment: Alignment.centerLeft, child: bubble),
     );
   }
 }

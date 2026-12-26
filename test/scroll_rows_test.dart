@@ -7,10 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 
 void main() {
-  for (final grouped in [false, true]) {
+  for (final mode in ['Picture', 'Cached', 'Reverse', 'Composite', 'Group']) {
+    final grouped = mode == 'Group';
+    final reverse = mode == 'Reverse';
     testWidgets(
-      '${grouped ? 'Group' : 'Page'}: a message can change under live blur without any scroll',
+      '$mode keeps the blur live when a message changes without scrolling',
       (tester) async {
+        final profile = GlassProfile();
+        GlassProfile.current = profile;
+        addTearDown(() => GlassProfile.current = null);
         if (grouped) ProbeRows.begin();
         addTearDown(ProbeRows.end);
         tester.view.devicePixelRatio = 2;
@@ -19,26 +24,30 @@ void main() {
         final capture = GlobalKey();
         final color = ValueNotifier(Colors.red);
         final scroll = ScrollController();
+        void jump(double offset) => scroll.jumpTo(reverse ? -offset : offset);
         final firstHeight = ValueNotifier(120.0);
-        Widget row(BuildContext context, int i) =>
-            ValueListenableBuilder<double>(
-              valueListenable: firstHeight,
-              builder: (context, h, child) => SizedBox(
-                height: i == 0
-                    ? h
-                    : i == 1
-                    ? 240 - h
-                    : 120,
-                child: child,
-              ),
-              child: RepaintBoundary(
-                child: ValueListenableBuilder(
-                  valueListenable: color,
-                  builder: (context, c, child) =>
-                      ColoredBox(color: i.isEven ? c : Colors.green),
-                ),
-              ),
-            );
+        Widget row(BuildContext context, int i) {
+          final fill = ValueListenableBuilder(
+            valueListenable: color,
+            builder: (context, c, child) =>
+                ColoredBox(color: i.isEven ? c : Colors.green),
+          );
+          return ValueListenableBuilder<double>(
+            valueListenable: firstHeight,
+            builder: (context, h, child) => SizedBox(
+              height: i == 0
+                  ? h
+                  : i == 1
+                  ? 240 - h
+                  : 120,
+              child: child,
+            ),
+            child: mode == 'Composite' || grouped
+                ? RepaintBoundary(child: fill)
+                : fill,
+          );
+        }
+
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.dark(AppAccent.presets.first),
@@ -56,20 +65,38 @@ void main() {
                           itemCount: 40,
                           itemBuilder: row,
                         )
+                      else if (reverse)
+                        GlassBody(
+                          child: CustomScrollView(
+                            controller: scroll,
+                            anchor: 1,
+                            center: const ValueKey('end'),
+                            slivers: [
+                              GlassSliver.builder(
+                                itemCount: 40,
+                                itemBuilder: (context, i) =>
+                                    GlassRow(child: row(context, i)),
+                              ),
+                              const SliverToBoxAdapter(key: ValueKey('end')),
+                            ],
+                          ),
+                        )
                       else
                         GlassBody(
-                          child: ListView.builder(
+                          child: GlassList.builder(
                             controller: scroll,
                             itemCount: 40,
-                            itemBuilder: (context, i) =>
-                                GlassRow(child: row(context, i)),
+                            itemBuilder: (context, i) => GlassRow(
+                              replay: mode == 'Picture',
+                              child: row(context, i),
+                            ),
                           ),
                         ),
                       Positioned(
                         left: 0,
                         right: 0,
                         height: 100,
-                        top: 0,
+                        top: reverse ? 500 : 0,
                         child: Builder(
                           builder: (context) => grouped
                               ? probeGlass(context, 12, const SizedBox.expand())
@@ -105,7 +132,7 @@ void main() {
           return (await tester.runAsync(() async {
             final img = await box.toImage();
             final data = (await img.toByteData())!;
-            final index = (50 * img.width + 154) * 4;
+            final index = ((reverse ? 550 : 50) * img.width + 154) * 4;
             final c = Color.fromARGB(
               255,
               data.getUint8(index),
@@ -118,20 +145,41 @@ void main() {
         }
 
         expect((await sample()).r, greaterThan(.8));
-        // A small scroll reuses the full-resolution image and its blur.
+        if (mode == 'Picture') {
+          expect(profile.pictures, greaterThan(0));
+          expect(profile.captures, 0);
+        } else if (!grouped) {
+          expect(profile.captures, greaterThan(0));
+          expect(profile.pixels, greaterThan(0));
+        }
+        // A small scroll reuses the previous blur.
         ProbeRows.clearStats();
-        scroll.jumpTo(5);
+        final captures = profile.captures;
+        jump(5);
         expect((await sample()).r, greaterThan(.8));
+        if (mode == 'Cached') {
+          expect(profile.captures - captures, lessThanOrEqualTo(1));
+        }
         if (grouped) {
           expect(ProbeRows.captures, 0);
           expect(ProbeRows.strips.misses, 0);
         }
+        if (mode == 'Picture') {
+          // Crossing a row boundary within a strip reuses the already
+          // painted neighbour, including when reversing direction.
+          final strips = profile.strips;
+          jump(125);
+          expect((await sample()).g, greaterThan(.6));
+          jump(5);
+          expect((await sample()).r, greaterThan(.8));
+          expect(profile.strips, strips);
+        }
         // At the boundary the glass must mix both rows, even in motion.
-        scroll.jumpTo(70);
+        jump(70);
         final mixed = await sample();
         expect(mixed.r, greaterThan(.25));
         expect(mixed.g, greaterThan(.25));
-        scroll.jumpTo(5);
+        jump(5);
         // Swap space inside one image without changing its total height.
         firstHeight.value = 10;
         expect((await sample()).g, greaterThan(.6));
@@ -139,17 +187,22 @@ void main() {
         expect((await sample()).r, greaterThan(.8));
         color.value = Colors.blue;
         expect((await sample()).b, greaterThan(.8));
-        scroll.jumpTo(120);
+        jump(120);
         expect((await sample()).g, greaterThan(.6));
         // Replace the visible rows, then go back through an evicted strip.
         for (final row in [10, 23, 34, 11]) {
-          scroll.jumpTo(row * 120.0);
+          jump(row * 120.0);
           final tint = await sample();
           expect(row.isEven ? tint.b : tint.g, greaterThan(.6));
           if (grouped) expect(ProbeRows.tiles.length, lessThanOrEqualTo(12));
         }
-        scroll.jumpTo(0);
+        jump(0);
         expect((await sample()).b, greaterThan(.8));
+        if (mode == 'Picture') {
+          expect(profile.captures, 0);
+          expect(profile.pixels, 0);
+          expect(profile.activations, 1);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
 
         firstHeight.dispose();

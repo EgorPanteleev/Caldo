@@ -4522,7 +4522,7 @@ void main() {
     await pumpScreen(tester, const HomeScreen(start: AppScreen.agents));
     final list = find.descendant(
       of: find.byType(AgentsScreen),
-      matching: find.byType(ListView),
+      matching: find.byWidgetPredicate((w) => w is ListView),
     );
     final bottom = tester.getRect(find.byType(HomeScreen)).bottom;
     expect(tester.getRect(list).bottom, bottom);
