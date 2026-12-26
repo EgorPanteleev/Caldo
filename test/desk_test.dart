@@ -1569,7 +1569,7 @@ void main() {
       final scrollbar = find.byType(Scrollbar);
       final list = find.descendant(
         of: scrollbar,
-        matching: find.byType(ListView),
+        matching: find.byWidgetPredicate((w) => w is ListView),
       );
       final paint = find.descendant(
         of: scrollbar,
