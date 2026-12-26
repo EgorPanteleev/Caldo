@@ -45,6 +45,8 @@ const Map<String, Object> nl = {
   'allowInstall':
       "Sta Caldo toe apps te installeren en tik daarna opnieuw op Bijwerken",
   'downloadFailed': "Downloaden mislukt — tik om het opnieuw te proberen",
+  'updateRolledBack':
+      "Bijwerken mislukt. Caldo heeft de vorige versie opnieuw geopend.",
   'installRefused': "Android heeft de update geweigerd",
   'update': "Bijwerken",
   'updateInstalled': "Caldo {version} is geïnstalleerd",

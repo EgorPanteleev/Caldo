@@ -18,6 +18,7 @@ OLD = """#!/usr/bin/env python3
 import os
 from pathlib import Path
 root = Path(os.environ["CALDO_FIXTURE"])
+(root / "failed-digest").write_text(os.environ.get("CALDO_UPDATE_FAILED_DIGEST", ""))
 (root / "old-started").write_text(os.environ.get("CALDO_UPDATE_ROLLED_BACK", "0"))
 """
 TRIAL = """#!/usr/bin/env python3
@@ -155,13 +156,15 @@ class LinuxUpdateTest(unittest.TestCase):
         self.assertFalse(list(self.root.glob(".caldo-cleanup-*")))
 
     def test_failed_launch_rolls_back_bundle_and_database(self):
-        child = self.start_install(self.make_archive())
+        digest = self.make_archive()
+        child = self.start_install(digest)
         self.ready(child)
         self.commit(child)
         self.wait_for("trial-started")
         (self.root / "outcome").write_text("fail")
         self.assertEqual(child.wait(timeout=5), 0)
         self.assertEqual(self.wait_for("old-started").read_text(), "1")
+        self.assertEqual(self.wait_for("failed-digest").read_text(), digest)
         self.assert_old()
 
     def test_hung_candidate_is_stopped_and_rolled_back_at_timeout(self):

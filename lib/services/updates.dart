@@ -23,9 +23,8 @@ export 'release_catalog.dart' show ReleaseNotes, Update;
 /// nothing is being downloaded.
 typedef DownloadProgress = double?;
 
-/// What kept an update from being installed: Caldo isn't allowed to install
-/// apps yet, the download failed, or Android's installer turned it down.
-enum InstallHitch { allow, failed, refused }
+/// A Linux rollback happens after the download has already succeeded.
+enum InstallHitch { allow, failed, refused, rolledBack }
 
 /// What a GitHub check requested from Settings could establish.
 enum UpdateCheck { available, current, failed, busy }
@@ -64,6 +63,7 @@ class Updates with WidgetsBindingObserver {
   DateTime? _looked;
   Future<Update?>? _looking;
 
+  String? _failedDigest;
   bool _enabled = false;
   String? _putOff;
   bool _starting = false;
@@ -100,7 +100,8 @@ class Updates with WidgetsBindingObserver {
       });
     }
     if (onDesktop && Platform.environment['CALDO_UPDATE_ROLLED_BACK'] == '1') {
-      hitch.value = InstallHitch.failed;
+      _failedDigest = Platform.environment['CALDO_UPDATE_FAILED_DIGEST'];
+      if (_failedDigest == null) hitch.value = InstallHitch.rolledBack;
     }
     // The installer answers the activity long after `install` has returned.
     // Unheard, a refusal (a lower version code, a broken file) left the
@@ -309,7 +310,7 @@ class Updates with WidgetsBindingObserver {
     final update = _select(await _getReleases(), info, installed, onDesktop);
     if (_starting) return update;
     await _saveUrgent(prefs, update);
-    _offer(update);
+    offer(update);
     await _notify(update);
     return update;
   }
@@ -322,7 +323,7 @@ class Updates with WidgetsBindingObserver {
         installed != null &&
         kept != null &&
         ReleaseCatalog.isNewer(kept.version, than: installed)) {
-      available.value = offered.value = kept;
+      offer(kept);
     }
     return prefs;
   }
@@ -345,7 +346,7 @@ class Updates with WidgetsBindingObserver {
     _announced = update;
     _announcementRevision = catalog.revision;
     // Keep an active download's prompt until its install flow settles.
-    if (!_starting) _offer(update);
+    if (!_starting) offer(update);
     await saved;
     if (connection != _connection) return;
     await _notify(update, revision: catalog.revision);
@@ -370,7 +371,16 @@ class Updates with WidgetsBindingObserver {
     return ReleaseCatalog.pick(rows, installed: installed, names: names);
   }
 
-  void _offer(Update? update) {
+  @visibleForTesting
+  void offer(Update? update) {
+    // The catalog can move on while the previous version is restarting.
+    if (_failedDigest != null || hitch.value == InstallHitch.rolledBack) {
+      // Older launchers report the rollback without identifying the archive.
+      _failedDigest ??= update?.linuxSha256;
+      hitch.value = update != null && update.linuxSha256 == _failedDigest
+          ? InstallHitch.rolledBack
+          : null;
+    }
     available.value = update;
     final promptOpen = offered.value?.urgent == false;
     offered.value = update != null && isPutOff(update) && !promptOpen
@@ -492,6 +502,7 @@ class Updates with WidgetsBindingObserver {
     if (_starting || progress.value != null) return;
     _starting = true;
     final before = _announced;
+    _failedDigest = null;
     hitch.value = null;
     try {
       if (onDesktop) {
@@ -516,7 +527,7 @@ class Updates with WidgetsBindingObserver {
       progress.value = null;
       _starting = false;
       if (_announcementRevision != null && !identical(before, _announced)) {
-        _offer(_announced);
+        offer(_announced);
       }
     }
   }

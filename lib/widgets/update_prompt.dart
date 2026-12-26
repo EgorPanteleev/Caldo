@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../services/agents.dart' show openPage;
+import '../services/linux_update_installer.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -131,13 +134,6 @@ class _UpdateDialog extends StatelessWidget {
       builder: (context, _) {
         final progress = updates.progress.value;
         final hitch = updates.hitch.value;
-        final line = switch ((progress, hitch)) {
-          (final double done, _) => s.downloading((done * 100).round()),
-          (_, InstallHitch.allow) => s.allowInstall,
-          (_, InstallHitch.failed) => s.downloadFailed,
-          (_, InstallHitch.refused) => s.installRefused,
-          _ => s.updateReady,
-        };
         return PopupDialog(
           constraints: const BoxConstraints(maxWidth: 520),
           insetPadding: const EdgeInsets.symmetric(
@@ -152,8 +148,8 @@ class _UpdateDialog extends StatelessWidget {
               Expanded(
                 child: _Heading(
                   update: update,
-                  line: line,
-                  warn: hitch != null && progress == null,
+                  progress: progress,
+                  hitch: hitch,
                 ),
               ),
             ],
@@ -213,7 +209,6 @@ class UpdateWall extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final accent = AppTheme.accentOf(context).color;
-    final s = S.of(context);
     final updates = Updates.instance;
     return AppScaffold(
       body: SafeArea(
@@ -225,13 +220,6 @@ class UpdateWall extends StatelessWidget {
               builder: (context, _) {
                 final progress = updates.progress.value;
                 final hitch = updates.hitch.value;
-                final line = switch ((progress, hitch)) {
-                  (final double done, _) => s.downloading((done * 100).round()),
-                  (_, InstallHitch.allow) => s.allowInstall,
-                  (_, InstallHitch.failed) => s.downloadFailed,
-                  (_, InstallHitch.refused) => s.installRefused,
-                  _ => s.updateRequired,
-                };
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -244,8 +232,8 @@ class UpdateWall extends StatelessWidget {
                           Expanded(
                             child: _Heading(
                               update: update,
-                              line: line,
-                              warn: hitch != null && progress == null,
+                              progress: progress,
+                              hitch: hitch,
                             ),
                           ),
                         ],
@@ -405,14 +393,28 @@ class _Notes extends StatelessWidget {
 /// it.
 class _Heading extends StatelessWidget {
   final Update update;
-  final String line;
-  final bool warn;
+  final double? progress;
+  final InstallHitch? hitch;
 
-  const _Heading({required this.update, required this.line, this.warn = false});
+  const _Heading({
+    required this.update,
+    required this.progress,
+    required this.hitch,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final s = S.of(context);
+    final line = switch ((progress, hitch)) {
+      (final double done, _) => s.downloading((done * 100).round()),
+      (_, InstallHitch.allow) => s.allowInstall,
+      (_, InstallHitch.failed) => s.downloadFailed,
+      (_, InstallHitch.rolledBack) => s.updateRolledBack,
+      (_, InstallHitch.refused) => s.installRefused,
+      (_, null) => update.urgent ? s.updateRequired : s.updateReady,
+    };
+    final warn = hitch != null && progress == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -440,6 +442,20 @@ class _Heading extends StatelessWidget {
             fontSize: 13,
           ),
         ),
+        if (progress == null && hitch == InstallHitch.rolledBack)
+          TextButton.icon(
+            onPressed: () async {
+              final url = LinuxUpdateInstaller.releasePage(update);
+              if (await openPage(url)) return;
+              await Clipboard.setData(ClipboardData(text: url));
+              if (!context.mounted) return;
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                Notice(s.chatLinkCopied, icon: Icons.link_rounded),
+              );
+            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: const Text('GitHub'),
+          ),
       ],
     );
   }

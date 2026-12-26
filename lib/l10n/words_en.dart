@@ -44,6 +44,7 @@ const Map<String, Object> en = {
   'later': "Later",
   'allowInstall': "Allow Caldo to install apps, then tap Update again",
   'downloadFailed': "Download failed — tap to try again",
+  'updateRolledBack': "Update failed. Caldo reopened the previous version.",
   'installRefused': "Android refused this update",
   'update': "Update",
   'updateInstalled': "Caldo {version} is installed",

@@ -295,6 +295,7 @@ def install(installed, archive, digest, database_dir, timeout=60):
                         **os.environ,
                         "CALDO_UPDATE_TRIAL": "0",
                         "CALDO_UPDATE_ROLLED_BACK": "1",
+                        "CALDO_UPDATE_FAILED_DIGEST": digest,
                     },
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
