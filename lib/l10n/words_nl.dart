@@ -1091,6 +1091,7 @@ const Map<String, Object> nl = {
   'fx_surface_islandSelection': "Selectiemarkering",
   'fx_surface_buttons': "Knoppen",
   'fx_surface_pills': "Pillen",
+  'fx_surface_dayViewSelection': "Markering Lijst/Uren",
   'fx_surface_actionBars': "Actiebalken en meldingen",
   'fx_surface_messageBar': "Berichtenbalk",
   'fx_surface_usageLimit': "Kaart voor gebruikslimiet",

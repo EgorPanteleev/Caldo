@@ -1140,6 +1140,7 @@ const Map<String, Object> pl = {
   'fx_surface_islandSelection': "Wskaźnik wyboru",
   'fx_surface_buttons': "Przyciski",
   'fx_surface_pills': "Pigułki",
+  'fx_surface_dayViewSelection': "Wyróżnienie Lista/Godziny",
   'fx_surface_actionBars': "Paski działań i powiadomienia",
   'fx_surface_messageBar': "Pasek wiadomości",
   'fx_surface_usageLimit': "Karta limitu użycia",

@@ -1074,6 +1074,7 @@ const Map<String, Object> kk = {
   'fx_surface_islandSelection': "Таңдау белгісі",
   'fx_surface_buttons': "Түймелер",
   'fx_surface_pills': "Белгілер",
+  'fx_surface_dayViewSelection': "Тізім/Сағат бойынша таңдау түсі",
   'fx_surface_actionBars': "Әрекет жолақтары мен хабарламалар",
   'fx_surface_messageBar': "Хабар жолағы",
   'fx_surface_usageLimit': "Пайдалану лимитінің карточкасы",

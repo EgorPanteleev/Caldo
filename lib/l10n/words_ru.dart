@@ -1122,6 +1122,7 @@ const Map<String, Object> ru = {
   'fx_surface_islandSelection': "Плашка выбора",
   'fx_surface_buttons': "Кнопки",
   'fx_surface_pills': "Плашки",
+  'fx_surface_dayViewSelection': "Выделение «Список / По часам»",
   'fx_surface_actionBars': "Панели действий и уведомления",
   'fx_surface_messageBar': "Строка сообщения",
   'fx_surface_usageLimit': "Карточка лимита использования",

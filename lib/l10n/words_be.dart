@@ -1124,6 +1124,7 @@ const Map<String, Object> be = {
   'fx_surface_islandSelection': "Падсветка выбару",
   'fx_surface_buttons': "Кнопкі",
   'fx_surface_pills': "Пілюлі",
+  'fx_surface_dayViewSelection': "Вылучэнне «Спіс / Па гадзінах»",
   'fx_surface_actionBars': "Панэлі дзеянняў і апавяшчэнні",
   'fx_surface_messageBar': "Радок паведамлення",
   'fx_surface_usageLimit': "Картка ліміту выкарыстання",

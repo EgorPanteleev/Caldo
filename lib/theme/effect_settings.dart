@@ -93,6 +93,9 @@ enum Surface {
   /// Today, the counts, a chat's day and the switches between views.
   pills(SurfaceGroup.controls, palette: 'panel'),
 
+  /// The List/Hours highlight tints the pill underneath in either theme.
+  dayViewSelection(SurfaceGroup.controls, palette: 'text', fill: 0.16),
+
   /// Notices and the bars that stand in for the add field: Undo, selection,
   /// putting off, editing a message, a terminal's keys.
   actionBars(SurfaceGroup.controls, palette: 'field'),
