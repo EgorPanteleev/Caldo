@@ -98,28 +98,48 @@ void main() {
     });
   }
 
-  test(
-    'a lost Create reply retries the same held chat without a Start',
-    () async {
+  for (final change in [
+    'none',
+    'permission',
+    'message',
+    'roles',
+    'allow_sets',
+    'rules',
+    'model',
+    'plugins',
+    'project',
+    'workspace',
+  ]) {
+    test('lost Create reply with retry change: $change', () async {
       final requests = <String>[];
-      Map<String, dynamic>? accepted;
+      final accepted = <String, Map<String, dynamic>>{};
       await connect(
         MockClient((request) async {
           requests.add('${request.method} ${request.url.path}');
           http.Response reply(Object data, int status) =>
               http.Response(jsonEncode(data), status, request: request);
-          if (request.method == 'GET') return reply(accepted!, 200);
+          if (request.method == 'GET') {
+            return reply(accepted.values.single, 200);
+          }
           final row = jsonDecode(request.body) as Map<String, dynamic>;
-          if (accepted != null) {
-            expect(row['id'], accepted!['id']);
+          final id = row['id'] as String;
+          if (accepted.containsKey(id)) {
             return reply({'code': '23505', 'message': 'Duplicate'}, 409);
           }
-          accepted = {...row, 'updated_at': '2026-12-26T12:00:00Z'};
-          throw http.ClientException('Lost reply');
+          accepted[id] = {
+            'roles': [],
+            'allow_sets': [],
+            'rules': [],
+            ...row,
+            'updated_at': '2026-12-26T12:00:00Z',
+          };
+          if (accepted.length == 1) throw http.ClientException('Lost reply');
+          return reply(accepted[id]!, 201);
         }),
       );
       final drafts = agents.taskDrafts;
-      final draft = await drafts.save(drafts.create()!, 'Write a plan');
+      var draft = await drafts.save(drafts.create()!, 'Write a plan');
+      final original = draft.id;
       agents.workers = [
         AgentWorker(
           id: 'pc',
@@ -133,6 +153,7 @@ void main() {
           ],
         ),
       ];
+      bool changed(String key) => accepted.isNotEmpty && change == key;
       Future<Chat> publish({String agent = 'codex', bool waiting = true}) =>
           agents.start(
             worker: 'pc',
@@ -141,6 +162,26 @@ void main() {
             waiting: waiting,
             offlineTask: draft,
             prompt: 'Role opening',
+            permission: changed('permission') ? 'read' : 'full',
+            roles: change == 'roles' && accepted.isEmpty ? ['role'] : [],
+            allowSets: change == 'allow_sets' && accepted.isEmpty
+                ? ['set']
+                : [],
+            rules: [
+              AgentRule(
+                id: 'r',
+                name: 'Rule',
+                body: changed('rules') ? 'new' : 'old',
+              ),
+            ],
+            plugins: changed('plugins') ? [] : null,
+            model: changed('model') ? 'other' : null,
+            ownFolder: !changed('workspace'),
+            project: AgentProject(
+              id: 'project',
+              name: 'Project',
+              instructions: changed('project') ? 'different' : 'initial',
+            ),
           );
       await expectLater(publish(waiting: false), throwsStateError);
       await expectLater(publish(agent: 'shell'), throwsStateError);
@@ -150,23 +191,43 @@ void main() {
       await drafts.load();
       expect(drafts.rows, [draft]);
       expect(agents.chats, isEmpty);
+      if (change == 'message') draft = await drafts.save(draft, 'Updated plan');
+      if (change != 'none') {
+        await expectLater(publish(), throwsA(isA<DraftChatConflict>()));
+        expect(agents.chats.single.id, original);
+        expect(agents.chats.single.permission, 'full');
+        expect(agents.chats.single.prompt, 'Role opening\n\nWrite a plan');
+        expect(accepted, hasLength(1));
+        await drafts.load();
+        expect(drafts.rows, [draft]);
+        final previous = draft;
+        draft = await drafts.separate(previous);
+        expect(draft.id, isNot(original));
+        await expectLater(drafts.separate(previous), throwsStateError);
+        await drafts.load();
+        expect(drafts.rows, [draft]);
+      }
       final chat = await publish();
       expect(chat.id, draft.id);
       expect(chat.state, ChatState.waiting);
       expect(chat.taskUuid, isNull);
-      expect(chat.prompt, 'Role opening\n\nWrite a plan');
+      expect(chat.prompt, 'Role opening\n\n${draft.message}');
+      expect(chat.permission, changed('permission') ? 'read' : 'full');
       expect(drafts.rows, isEmpty);
-      expect(agents.chats.single.id, draft.id);
+      expect(agents.chats.length, change == 'none' ? 1 : 2);
+      expect(accepted[original]!['permission'], 'full');
+      expect(accepted[original]!['prompt'], 'Role opening\n\nWrite a plan');
       expect(requests, [
         'POST /rest/v1/chats',
         'POST /rest/v1/chats',
         'GET /rest/v1/chats',
+        if (change != 'none') 'POST /rest/v1/chats',
       ]);
-    },
-  );
+    });
+  }
 
   testWidgets(
-    'Agents plus saves and reopens a task with no worker or internet',
+    'Offline save and a lost Create keep Read only until a separate chat is confirmed',
     (tester) async {
       var online = false;
       final writes = <String>[];
@@ -178,7 +239,13 @@ void main() {
         'agents': [
           {'id': 'shell', 'label': 'Shell', 'held': true},
           {'id': 'legacy', 'label': 'Legacy'},
-          {'id': 'codex', 'label': 'Codex', 'talks': true, 'held': true},
+          {
+            'id': 'codex',
+            'label': 'Codex',
+            'talks': true,
+            'held': true,
+            'permissions': ['read', 'ask', 'full'],
+          },
         ],
       };
       await tester.runAsync(() async {
@@ -196,11 +263,28 @@ void main() {
                 return reply([worker]);
               case 'chats':
                 if (request.method == 'POST') {
-                  rows.add({
+                  final row = {
                     ...jsonDecode(request.body) as Map<String, dynamic>,
                     'updated_at': worker['seen_at'],
-                  });
-                  return reply(rows.single);
+                  };
+                  // The first request commits, but the client loses its reply.
+                  if (rows.isEmpty) {
+                    rows.add(row);
+                    throw http.ClientException('Lost reply');
+                  }
+                  if (row['id'] == rows.first['id']) {
+                    return http.Response(
+                      '{"code":"23505","message":"Duplicate"}',
+                      409,
+                      request: request,
+                    );
+                  }
+                  rows.add(row);
+                  return reply(row);
+                }
+                if (request.url.queryParameters['id'] ==
+                    'eq.${rows.firstOrNull?['id']}') {
+                  return reply(rows.first);
                 }
                 return reply(rows);
               default:
@@ -270,10 +354,48 @@ void main() {
       );
       expect(find.text('Codex'), findsOneWidget);
       expect(writes, isEmpty);
-      await tapAndSave(s.chatCreate, () => agents.taskDrafts.rows.isEmpty);
-      expect(rows.single['state'], 'waiting');
-      expect(rows.single['prompt'], 'Review the edited report');
-      expect(writes, ['/rest/v1/chats']);
+      Future<void> permission(String name) async {
+        await tester.ensureVisible(find.text(s.chatPermission));
+        await tester.tap(find.text(s.chatPermission));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+      }
+
+      await permission(s.reachFull);
+      await tapAndSave(s.chatCreate, () => rows.isNotEmpty);
+      expect(rows.single['permission'], 'full');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      await permission(s.reachRead);
+      bool conflict() => find.text(s.draftChatConflict).evaluate().isNotEmpty;
+      await tapAndSave(s.chatCreate, conflict);
+      expect(rows, hasLength(1));
+      await tester.tap(find.text(s.cancel).last);
+      await tester.pumpAndSettle();
+      expect(find.text(s.reachRead), findsOneWidget);
+      await tester.tap(find.text(s.cancel));
+      await tester.pumpAndSettle();
+      expect(agents.taskDrafts.rows.single.id, rows.single['id']);
+      await tester.tap(find.text(s.offlineTask));
+      await tester.pumpAndSettle();
+      await tapAndSave(
+        s.setupTaskChat,
+        () => find.text(s.chatCreate).evaluate().isNotEmpty,
+      );
+      expect(find.text(s.reachRead), findsOneWidget);
+      await tapAndSave(s.chatCreate, conflict);
+      expect(rows, hasLength(1));
+      await tapAndSave(
+        s.createSeparateChat,
+        () => agents.taskDrafts.rows.isEmpty,
+      );
+      expect(rows.map((row) => row['permission']), ['full', 'read']);
+      expect(rows.first['id'], isNot(rows.last['id']));
+      expect(rows.last['state'], 'waiting');
+      expect(rows.last['prompt'], 'Review the edited report');
+      expect(writes, List.filled(4, '/rest/v1/chats'));
       expect(find.byTooltip(s.chatStartNow), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },

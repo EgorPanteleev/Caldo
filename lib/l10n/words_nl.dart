@@ -546,6 +546,10 @@ const Map<String, Object> nl = {
       "Opgeslagen op dit apparaat. Start niet vanzelf als je weer online bent.",
   'offlineTaskError': "Geen toegang tot offline taken. Probeer het opnieuw.",
   'setupTaskChat': "Chat instellen",
+  'draftChatConflict': "Chat al gemaakt",
+  'draftChatConflictHint':
+      "Bij een eerdere poging is in Agenten een chat met andere tekst of instellingen opgeslagen. Je concept is bewaard. Als je een aparte chat maakt, blijft de eerdere chat ongewijzigd.",
+  'createSeparateChat': "Aparte chat maken",
   'agentsSignIn': "Log in om agents te gebruiken",
   'agentsSignInHint':
       "Agents draaien op je computers en bereiken de app via je account. Log in onder Instellingen › Sync.",

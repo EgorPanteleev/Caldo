@@ -546,6 +546,10 @@ const Map<String, Object> es = {
   'offlineTaskError':
       "No se pudo acceder a las tareas sin conexión. Inténtalo de nuevo.",
   'setupTaskChat': "Configurar chat",
+  'draftChatConflict': "El chat ya existe",
+  'draftChatConflictHint':
+      "Un intento anterior guardó en Agentes un chat con otro texto o configuración. Tu borrador sigue guardado. Crear un chat aparte dejará intacto el anterior.",
+  'createSeparateChat': "Crear un chat aparte",
   'agentsSignIn': "Inicia sesión para usar agentes",
   'agentsSignInHint':
       "Los agentes se ejecutan en tus ordenadores y llegan a la app a través de tu cuenta. Inicia sesión en Ajustes › Sincronización.",

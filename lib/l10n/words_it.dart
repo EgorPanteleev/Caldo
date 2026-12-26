@@ -546,6 +546,10 @@ const Map<String, Object> it = {
       "Salvata su questo dispositivo. Non si avvia alla riconnessione.",
   'offlineTaskError': "Impossibile accedere alle attività offline. Riprova.",
   'setupTaskChat': "Configura chat",
+  'draftChatConflict': "Chat già creata",
+  'draftChatConflictHint':
+      "Un tentativo precedente ha salvato in Agenti una chat con testo o impostazioni diversi. La bozza è salva. Se crei una chat separata, quella precedente resterà invariata.",
+  'createSeparateChat': "Crea chat separata",
   'agentsSignIn': "Accedi per usare gli agenti",
   'agentsSignInHint':
       "Gli agenti girano sui tuoi computer e raggiungono l'app tramite il tuo account. Accedi in Impostazioni › Sincronizzazione.",

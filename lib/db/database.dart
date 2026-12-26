@@ -19,7 +19,12 @@ export 'task_repository.dart' show TaskSearch;
 
 part 'attachment_scan.dart';
 
-typedef AgentTaskDraft = ({String owner, String id, String message});
+typedef AgentTaskDraft = ({
+  String owner,
+  String id,
+  String message,
+  String? choices,
+});
 
 enum BackupCopyResult { copied, alreadyCopied, wrongAccount }
 
@@ -182,25 +187,51 @@ class AppDatabase implements VaultStore {
           owner: owner,
           id: row['id'] as String,
           message: row['message'] as String,
+          choices: row['choices'] as String?,
         ),
     ];
   }
 
-  Future<void> saveAgentDraft(AgentTaskDraft draft) async {
-    await (await database).insert('agent_task_drafts', {
+  // A stale form cannot resurrect the old ID after a conflict was resolved
+  // or discard a newer edit when a Create response arrives.
+  static const _sameDraft =
+      "owner = ? AND id = ? AND message = ? AND COALESCE(choices, '') = ?";
+
+  Future<void> saveAgentDraft(
+    AgentTaskDraft before,
+    AgentTaskDraft draft,
+  ) async {
+    final db = await database;
+    final values = {
       'owner': draft.owner,
       'id': draft.id,
       'message': draft.message,
+      'choices': draft.choices,
       'updated_at': DateTime.now().microsecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    };
+    if (before.message.isEmpty) {
+      await db.insert('agent_task_drafts', values);
+    } else {
+      final changed = await db.update(
+        'agent_task_drafts',
+        values,
+        where: _sameDraft,
+        whereArgs: [
+          before.owner,
+          before.id,
+          before.message,
+          before.choices ?? '',
+        ],
+      );
+      if (changed != 1) throw StateError('The draft changed.');
+    }
   }
 
   Future<void> removeAgentDraft(AgentTaskDraft draft) async {
-    // Keep an edit saved while an earlier version was being submitted.
     await (await database).delete(
       'agent_task_drafts',
-      where: 'owner = ? AND id = ? AND message = ?',
-      whereArgs: [draft.owner, draft.id, draft.message],
+      where: _sameDraft,
+      whereArgs: [draft.owner, draft.id, draft.message, draft.choices ?? ''],
     );
   }
 

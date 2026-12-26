@@ -550,6 +550,10 @@ const Map<String, Object> de = {
       "Auf diesem Gerät gespeichert. Startet bei erneuter Verbindung nicht automatisch.",
   'offlineTaskError': "Kein Zugriff auf Offline-Aufgaben. Versuche es erneut.",
   'setupTaskChat': "Chat einrichten",
+  'draftChatConflict': "Chat bereits erstellt",
+  'draftChatConflictHint':
+      "Bei einem früheren Versuch wurde unter „Agenten“ ein Chat mit anderem Text oder anderen Einstellungen gespeichert. Dein Entwurf bleibt gespeichert. Ein separater Chat lässt den früheren unverändert.",
+  'createSeparateChat': "Separaten Chat erstellen",
   'agentsSignIn': "Anmelden, um Agenten zu nutzen",
   'agentsSignInHint':
       "Agenten laufen auf deinen Computern und erreichen die App über dein Konto. Melde dich unter Einstellungen › Sync an.",

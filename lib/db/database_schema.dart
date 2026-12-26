@@ -201,12 +201,13 @@ abstract final class DatabaseSchema {
     if (oldVersion < 25) await _addAgentDrafts(db);
   }
 
-  // Local text only. Neither task sync nor a worker consumes this table.
+  // Neither task sync nor a worker consumes drafts or their launch choices.
   static Future<void> _addAgentDrafts(DatabaseExecutor db) => db.execute('''
     CREATE TABLE agent_task_drafts (
       owner TEXT NOT NULL,
       id TEXT NOT NULL,
       message TEXT NOT NULL,
+      choices TEXT,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (owner, id)
     )

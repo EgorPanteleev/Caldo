@@ -281,6 +281,9 @@ class S {
   String get offlineTaskHint => _word('offlineTaskHint');
   String get offlineTaskError => _word('offlineTaskError');
   String get setupTaskChat => _word('setupTaskChat');
+  String get draftChatConflict => _word('draftChatConflict');
+  String get draftChatConflictHint => _word('draftChatConflictHint');
+  String get createSeparateChat => _word('createSeparateChat');
   String get chatCreate => _word('chatCreate');
   String get agentsSignIn => _word('agentsSignIn');
   String get agentsSignInHint => _word('agentsSignInHint');

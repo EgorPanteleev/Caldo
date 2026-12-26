@@ -19,7 +19,7 @@ class AgentTaskDrafts extends ChangeNotifier {
   AgentTaskDraft? create() {
     final owner = _owner();
     if (owner == null) return null;
-    return (owner: owner, id: Sealing.uuid(), message: '');
+    return (owner: owner, id: Sealing.uuid(), message: '', choices: null);
   }
 
   Future<void> load() async {
@@ -39,11 +39,33 @@ class AgentTaskDrafts extends ChangeNotifier {
     if (draft.owner != _owner()) throw StateError('The account changed.');
   }
 
-  Future<AgentTaskDraft> save(AgentTaskDraft draft, String text) async {
-    if (text.trim().isEmpty) throw ArgumentError('Empty task');
+  Future<AgentTaskDraft> save(
+    AgentTaskDraft draft,
+    String text, {
+    String? choices,
+  }) => _write(draft, (
+    owner: draft.owner,
+    id: draft.id,
+    message: text,
+    choices: choices ?? draft.choices,
+  ));
+
+  /// Only after the user agrees to a separate chat. Persist the new ID
+  /// before posting so another interruption can retry it safely.
+  Future<AgentTaskDraft> separate(AgentTaskDraft draft) => _write(draft, (
+    owner: draft.owner,
+    id: Sealing.uuid(),
+    message: draft.message,
+    choices: draft.choices,
+  ));
+
+  Future<AgentTaskDraft> _write(
+    AgentTaskDraft draft,
+    AgentTaskDraft saved,
+  ) async {
+    if (saved.message.trim().isEmpty) throw ArgumentError('Empty task');
     checkOwner(draft);
-    final saved = (owner: draft.owner, id: draft.id, message: text);
-    await _db.saveAgentDraft(saved);
+    await _db.saveAgentDraft(draft, saved);
     await load();
     checkOwner(draft);
     return saved;
