@@ -666,6 +666,8 @@ const Map<String, Object> de = {
   'chatOther': "Andere…",
   'chatMessage': "Nachricht",
   'shellCommand': "Befehl",
+  'shellCommandEditor': "Befehlseditor",
+  'shellSymbols': "Sonderzeichen",
   'shellPlainLine':
       "Für diese Taste eine Zeile ohne Steuerzeichen oder Anhänge verwenden.",
   'chatRanTools': ["{n} Werkzeug benutzt", "{n} Werkzeuge benutzt"],

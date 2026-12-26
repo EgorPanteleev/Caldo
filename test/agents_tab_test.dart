@@ -123,8 +123,11 @@ void main() {
     });
 
     Future<void> showCommandField(WidgetTester tester) async {
-      await tester.tap(find.byTooltip('Message bar'));
-      await tester.pump();
+      final s = S.forCode('en');
+      await tester.tap(find.byTooltip(s.chatMore));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.shellCommandEditor));
+      await tester.pumpAndSettle();
     }
 
     Future<void> pump(
@@ -2697,6 +2700,11 @@ void main() {
       const draft = 'My draft\nSecond line\nThird line';
       await tester.enterText(field, draft);
       await tester.pump();
+      await tester.tap(find.byTooltip(s.chatAsTerminal));
+      await tester.pump();
+      expect(field, findsNothing);
+      await showCommandField(tester);
+      expect(find.text(draft), findsOneWidget);
       if (expanded) {
         await tester.tap(find.byTooltip(s.chatExpandComposer));
         await tester.pumpAndSettle();
@@ -5805,9 +5813,12 @@ void main() {
             authOptions: const AuthClientOptions(autoRefreshToken: false),
             httpClient: MockClient((request) async {
               final row = jsonDecode(request.body) as Map<String, dynamic>;
-              if (row['kind'] != 'size') {
-                sent.add((row['kind'] as String, row['data'] as String));
+              // Opening the menu can outlast the terminal resize timer.
+              // Only refuse the input under test.
+              if (row['kind'] == 'size') {
+                return http.Response('', 201, request: request);
               }
+              sent.add((row['kind'] as String, row['data'] as String));
               return http.Response('', status, request: request);
             }),
           ),
@@ -5924,6 +5935,30 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
+      testWidgets(
+        'Backspace edits the prompt and the menu opens a local draft',
+        (tester) async {
+          await openShell(tester);
+          expect(find.byIcon(Icons.edit_outlined), findsNothing);
+          expect(tester.getCenter(erase).dy, tester.getCenter(enter).dy - 48);
+          await tester.tap(erase);
+          await tester.pump();
+          expect(sent, [('keys', '\x7f')]);
+
+          await tester.tap(find.byIcon(Icons.code_rounded));
+          await tester.pump();
+          await showCommandField(tester);
+          expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+          expect(find.byTooltip('Terminal'), findsOneWidget);
+          expect(sent, [('keys', '\x7f')]);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant({
+          TargetPlatform.android,
+          TargetPlatform.linux,
+        }),
+      );
+
       testWidgets('types at the prompt without submitting a line', (
         tester,
       ) async {
@@ -5990,6 +6025,10 @@ void main() {
         expect(tester.widget<TerminalView>(view).readOnly, isTrue);
         expect(ime.hasAnyClients, isFalse);
         expect(tab, findsNothing);
+        final s = S.forCode('en');
+        await tester.tap(find.byTooltip(s.chatMore));
+        await tester.pumpAndSettle();
+        expect(find.text(s.shellCommandEditor), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
@@ -6168,14 +6207,14 @@ void main() {
           .look;
       agents.chats = [
         Chat(
-          id: 'shell',
+          id: 'shell-scroll',
           title: 'Shell',
           agent: 'shell',
           state: ChatState.idle,
           updatedAt: DateTime.now(),
         ),
       ];
-      await pump(tester, 'en', const ChatScreen(chat: 'shell'));
+      await pump(tester, 'en', const ChatScreen(chat: 'shell-scroll'));
 
       expect(messageBarSurface, findsNothing);
       final screen = tester.getRect(find.byType(ChatScreen));

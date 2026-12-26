@@ -640,6 +640,8 @@ const Map<String, Object> en = {
   'chatOther': "Other…",
   'chatMessage': "Message",
   'shellCommand': "Command",
+  'shellCommandEditor': "Command editor",
+  'shellSymbols': "Symbols",
   'shellPlainLine':
       "Use one line without control characters or attachments for this key.",
   'chatRanTools': ["Ran {n} tool", "Ran {n} tools"],

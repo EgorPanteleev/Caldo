@@ -474,6 +474,8 @@ class S {
   String get chatOther => _word('chatOther');
   String get chatMessage => _word('chatMessage');
   String get shellCommand => _word('shellCommand');
+  String get shellCommandEditor => _word('shellCommandEditor');
+  String get shellSymbols => _word('shellSymbols');
   String get shellPlainLine => _word('shellPlainLine');
   String chatRanTools(int n) => _count('chatRanTools', n);
   String chatRunningTools(int n) => _count('chatRunningTools', n);

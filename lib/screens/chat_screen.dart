@@ -1486,9 +1486,11 @@ class _ChatScreenState extends State<ChatScreen> {
     await _agents.move(widget.chat, toChat: true);
   }
 
-  void _switchShellInput() {
-    setState(() => _draftingCommand = !_draftingCommand);
-    (_draftingCommand ? _inputFocus : _termFocus).requestFocus();
+  void _shellInput({required bool draft}) {
+    // The shell can end while the menu is open.
+    if (_chat?.live != true) return;
+    setState(() => _draftingCommand = draft);
+    (draft ? _inputFocus : _termFocus).requestFocus();
   }
 
   void _plainLineOnly() {
@@ -1944,13 +1946,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TerminalKeys(
+                    // Keep the way back to the prompt visible after Symbols.
+                    key: ValueKey(direct),
                     onKey: _key,
                     floating: composerFloats,
                     shell: shell
                         ? (
                             draft: direct ? null : _input,
                             type: _terminal.textInput,
-                            toggle: _switchShellInput,
+                            onPrompt: () => _shellInput(draft: false),
                           )
                         : null,
                   ),
@@ -2005,7 +2009,8 @@ class _ChatScreenState extends State<ChatScreen> {
             flush: flush,
             showBack: !flush || !widget.paneRoot,
             onSettings: _settings,
-            onActions: (button) => _actions(button, talks, asChat),
+            onActions: (button) =>
+                _actions(button, talks, asChat, direct: direct),
             selection: selecting
                 ? (
                     count: _selected.length,
@@ -2326,7 +2331,12 @@ class _ChatScreenState extends State<ChatScreen> {
   /// What is done to the chat, in a menu growing out of the top right
   /// corner of the ⋮'s island (asked 2026-12-09), not a sheet from below:
   /// which side is on show, for a chat with both, then the rest.
-  Future<void> _actions(BuildContext island, bool talks, bool asChat) async {
+  Future<void> _actions(
+    BuildContext island,
+    bool talks,
+    bool asChat, {
+    required bool direct,
+  }) async {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = _chat;
@@ -2361,6 +2371,12 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       anchor: anchor,
       items: [
+        if (direct)
+          item(
+            Icons.edit_note_rounded,
+            s.shellCommandEditor,
+            () => _shellInput(draft: true),
+          ),
         if (talks)
           asChat
               ? item(

@@ -650,6 +650,8 @@ const Map<String, Object> kk = {
   'chatOther': "Басқа…",
   'chatMessage': "Хабар",
   'shellCommand': "Пәрмен",
+  'shellCommandEditor': "Пәрмен редакторы",
+  'shellSymbols': "Таңбалар",
   'shellPlainLine':
       "Бұл перне үшін басқару таңбалары мен тіркемелерсіз бір жолды пайдаланыңыз.",
   'chatRanTools': ["{n} құрал қолданылды"],

@@ -661,6 +661,8 @@ const Map<String, Object> nl = {
   'chatOther': "Ander…",
   'chatMessage': "Bericht",
   'shellCommand': "Opdracht",
+  'shellCommandEditor': "Opdrachteditor",
+  'shellSymbols': "Symbolen",
   'shellPlainLine':
       "Gebruik voor deze toets één regel zonder stuurtekens of bijlagen.",
   'chatRanTools': ["{n} tool gebruikt", "{n} tools gebruikt"],

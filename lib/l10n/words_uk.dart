@@ -682,6 +682,8 @@ const Map<String, Object> uk = {
   'chatOther': "Інша…",
   'chatMessage': "Повідомлення",
   'shellCommand': "Команда",
+  'shellCommandEditor': "Редактор команд",
+  'shellSymbols': "Символи",
   'shellPlainLine':
       "Для цієї клавіші потрібен один рядок без керівних символів і вкладень.",
   'chatRanTools': [
