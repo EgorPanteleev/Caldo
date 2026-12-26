@@ -9,6 +9,7 @@ import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/screen_header.dart';
 import 'package:caldo/widgets/vault_sheets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -123,6 +124,159 @@ void main() {
       expect(find.text(s.vaultLocked), findsOneWidget);
     });
   }
+
+  Finder field(String label) => find.byWidgetPredicate(
+    (w) => w is TextField && w.decoration?.labelText == label,
+  );
+
+  Future<void> tapText(WidgetTester tester, String label) async {
+    final button = find.text(label).last;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await settle(tester);
+  }
+
+  testWidgets(
+    'a card keeps masked fields through save, lock and a type change',
+    (tester) async {
+      await pumpVault(tester, 'en');
+      await tester.runAsync(() => vault.create('master pass'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('New secret'));
+      await settle(tester);
+      await tester.enterText(find.byKey(secretTitleKey), 'Travel');
+      await tapText(tester, 'Account');
+      await tapText(tester, 'Payment card');
+      expect(field('Login'), findsNothing);
+      expect(field('Password'), findsNothing);
+      expect(field('Website'), findsNothing);
+      expect(
+        tester.widget<TextField>(field('Card number')).obscureText,
+        isTrue,
+      );
+      await tester.enterText(field('Card number'), '4321000011112222');
+      await tester.enterText(field('Security code'), '046');
+      await tapText(tester, 'Save');
+      await until(tester, () => vault.secrets.isNotEmpty);
+      await settle(tester);
+      vault.lock();
+      await settle(tester);
+      await tester.runAsync(() => vault.unlock('master pass'));
+      await settle(tester);
+      final card = vault.secrets.single;
+      expect(card.kind, SecretKind.card);
+      expect(card.website, isEmpty);
+      expect(card.fields.map((f) => f.slot), [
+        SecretSlot.cardNumber,
+        SecretSlot.securityCode,
+      ]);
+      expect(card.fields.every((f) => f.hidden), isTrue);
+      expect(card.matches('11112222'), isFalse);
+      await tester.enterText(find.byType(TextField), 'payment card');
+      await tester.pump();
+      await tapText(tester, 'Travel');
+      expect(find.text('4321000011112222'), findsNothing);
+      expect(find.text('046'), findsNothing);
+      await tester.tap(find.byTooltip('Show').last);
+      await tester.pump();
+      expect(find.text('046'), findsOneWidget);
+      await tapText(tester, 'Edit');
+      await tapText(tester, 'Payment card');
+      await tapText(tester, 'PIN');
+      expect(field('Card number'), findsOneWidget);
+      expect(field('Expiry (MM/YY)'), findsNothing);
+      await tester.enterText(field('PIN'), '0304');
+      await tapText(tester, 'Save');
+      await until(tester, () => vault.secrets.single.kind == SecretKind.pin);
+      await settle(tester);
+      expect(vault.secrets.single.fields.map((f) => f.value), [
+        '4321000011112222',
+        '046',
+        '0304',
+      ]);
+      expect(find.text('046'), findsNothing);
+      expect(find.text('0304'), findsNothing);
+    },
+  );
+
+  testWidgets('add, tap and remove a website on a note', (tester) async {
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('caldo/updates');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return calls.length > 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await pumpVault(tester, 'en');
+    await tester.runAsync(() => vault.create('master pass'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('New secret'));
+    await settle(tester);
+    await tapText(tester, 'Account');
+    await tapText(tester, 'Wi-Fi');
+    expect(field('Network name'), findsOneWidget);
+    expect(field('Password'), findsOneWidget);
+    await tapText(tester, 'Wi-Fi');
+    await tapText(tester, 'Secure note');
+    expect(field('Network name'), findsNothing);
+    expect(field('Password'), findsNothing);
+    await tester.enterText(find.byKey(secretTitleKey), 'Paper');
+    await tester.enterText(field('Notes'), 'Keep this private');
+    await tapText(tester, 'Add website');
+    await tester.enterText(field('Website'), 'site.example/sign-in');
+    await tapText(tester, 'Save');
+    await until(tester, () => vault.secrets.isNotEmpty);
+    await settle(tester);
+    expect(vault.secrets.single.kind, SecretKind.note);
+    await tapText(tester, 'Paper');
+    expect(calls, isEmpty);
+    expect(find.byTooltip('Open website'), findsOneWidget);
+    await tapText(tester, 'site.example/sign-in');
+    expect(calls.single.method, 'open');
+    expect(calls.single.arguments, {'url': 'https://site.example/sign-in'});
+    expect(find.text('Couldn’t open this website'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.open_in_new_rounded));
+    await settle(tester);
+    expect(calls, hasLength(2));
+    expect(find.text('Couldn’t open this website'), findsNothing);
+    await tapText(tester, 'Edit');
+    await tester.tap(find.byTooltip(S.forCode('en').remove));
+    await tester.pump();
+    await tapText(tester, 'Save');
+    await until(tester, () => vault.secrets.single.website.isEmpty);
+    await settle(tester);
+    expect(find.byTooltip('Open website'), findsNothing);
+    expect(vault.secrets.single.notes, 'Keep this private');
+  });
+
+  testWidgets('locking dismisses the picker, editor and entry together', (
+    tester,
+  ) async {
+    await pumpVault(tester, 'en');
+    await tester.runAsync(() async {
+      await vault.create('master pass');
+      await vault.setLockAfter(0);
+      await vault.save(const Secret(title: 'Router', website: 'file:///local'));
+    });
+    await settle(tester);
+    await tapText(tester, 'Router');
+    expect(find.byTooltip('Open website'), findsNothing);
+    expect(find.byTooltip('Copy'), findsOneWidget);
+    await tapText(tester, 'Edit');
+    await tapText(tester, 'Account');
+    expect(find.text('Entry type'), findsOneWidget);
+    vault.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(vault.state, VaultState.locked);
+    await tester.pump();
+    expect(find.byKey(secretTitleKey), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Entry type'), findsNothing);
+    expect(find.byKey(secretTitleKey), findsNothing);
+    expect(find.text('Router'), findsNothing);
+    expect(find.byKey(vaultPasswordKey).hitTestable(), findsOneWidget);
+  });
 
   testWidgets('a vault is made, filled and locked from the screen', (
     tester,

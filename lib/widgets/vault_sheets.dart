@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../models/secret.dart';
 import '../providers/vault_provider.dart';
+import '../services/agents.dart' show openPage;
 import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import 'choice_sheet.dart';
@@ -14,6 +15,7 @@ import 'date_time_pickers.dart' show SheetAction, showAppSheet;
 import 'surface_places.dart';
 import '../theme/effects.dart';
 import 'surface_box.dart';
+import 'vault_templates.dart';
 
 /// Copies [text] for a while (`VaultDevice.copy`) and says so.
 Future<void> copySecret(BuildContext context, String text) async {
@@ -37,6 +39,7 @@ class PasswordField extends StatefulWidget {
 
   /// One being chosen rather than recalled, for the keyboard's suggestions.
   final bool newPassword;
+  final bool numeric;
   final bool autofocus;
   final TextInputAction action;
   final VoidCallback? onSubmitted;
@@ -49,6 +52,7 @@ class PasswordField extends StatefulWidget {
     required this.controller,
     required this.label,
     this.newPassword = false,
+    this.numeric = false,
     this.autofocus = false,
     this.action = TextInputAction.done,
     this.onSubmitted,
@@ -76,13 +80,17 @@ class PasswordFieldState extends State<PasswordField> {
         autofocus: widget.autofocus,
         autocorrect: false,
         enableSuggestions: false,
-        keyboardType: TextInputType.visiblePassword,
+        keyboardType: widget.numeric
+            ? TextInputType.number
+            : TextInputType.visiblePassword,
         textInputAction: widget.action,
-        autofillHints: [
-          widget.newPassword
-              ? AutofillHints.newPassword
-              : AutofillHints.password,
-        ],
+        autofillHints: widget.numeric
+            ? null
+            : [
+                widget.newPassword
+                    ? AutofillHints.newPassword
+                    : AutofillHints.password,
+              ],
         onSubmitted: (_) => widget.onSubmitted?.call(),
         decoration: InputDecoration(
           labelText: widget.label,
@@ -237,6 +245,24 @@ class _Title extends StatelessWidget {
 
 // ---- A secret ----------------------------------------------------------------
 
+/// Locking closes the secret and anything it opened, including a type
+/// picker or generator above the editor. Hide the contents before dismissal.
+bool _stillOpen(BuildContext context) {
+  final open = context.select<VaultProvider, bool>(
+    (v) => v.state == VaultState.open,
+  );
+  if (!open) {
+    final sheet = ModalRoute.of(context)!;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!sheet.isActive) return;
+      sheet.navigator!
+        ..popUntil((route) => route == sheet)
+        ..pop();
+    });
+  }
+  return open;
+}
+
 /// Shows [secret]: each line with a button to copy it, hidden ones behind
 /// an eye; Edit and Delete at the foot.
 Future<void> showSecretSheet(BuildContext context, Secret secret) =>
@@ -289,18 +315,12 @@ class _SecretViewState extends State<_SecretView> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final secret = _secret;
-    // The vault locked under the sheet takes the sheet with it.
-    final open = context.select<VaultProvider, bool>(
-      (v) => v.state == VaultState.open,
-    );
-    if (!open) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).pop();
-      });
-    }
+    if (!_stillOpen(context)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
       child: Column(
+        // An edited line must never inherit another line's revealed state.
+        key: ObjectKey(secret),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -311,16 +331,22 @@ class _SecretViewState extends State<_SecretView> {
           if (secret.password.isNotEmpty)
             _Line(label: s.vaultPassword, value: secret.password, hidden: true),
           if (secret.website.isNotEmpty)
-            _Line(label: s.vaultWebsite, value: secret.website),
+            _Line(
+              label: s.vaultWebsite,
+              value: secret.website,
+              website: secret.websiteUri,
+            ),
           for (final field in secret.fields)
             if (field.value.isNotEmpty)
               _Line(
-                label: field.name.isEmpty ? s.vaultField : field.name,
+                label:
+                    field.slot?.label(s) ??
+                    (field.name.isEmpty ? s.vaultField : field.name),
                 value: field.value,
                 hidden: field.hidden,
               ),
           if (secret.notes.isNotEmpty)
-            _Line(label: s.vaultNotes, value: secret.notes, copies: false),
+            _Line(label: s.vaultNotes, value: secret.notes),
           const SizedBox(height: 10),
           _Foot(
             left: s.delete,
@@ -340,13 +366,13 @@ class _Line extends StatefulWidget {
   final String label;
   final String value;
   final bool hidden;
-  final bool copies;
+  final Uri? website;
 
   const _Line({
     required this.label,
     required this.value,
     this.hidden = false,
-    this.copies = true,
+    this.website,
   });
 
   @override
@@ -355,43 +381,85 @@ class _Line extends StatefulWidget {
 
 class _LineState extends State<_Line> {
   bool _shown = false;
+  bool _failed = false;
+
+  Future<void> _open(Uri website) async {
+    final opened = await openPage(website.toString());
+    if (mounted) setState(() => _failed = !opened);
+  }
+
+  Widget _value(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final hidden = widget.hidden && !_shown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                widget.label,
+                style: TextStyle(color: p.faint, fontSize: 12),
+              ),
+            ),
+            if (widget.website != null) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.open_in_new_rounded, color: p.muted, size: 15),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        if (widget.website != null)
+          Text(
+            widget.value,
+            style: TextStyle(
+              color: AppTheme.accentOf(context).color,
+              fontSize: 15,
+              decoration: TextDecoration.underline,
+            ),
+          )
+        else
+          SelectableText(
+            hidden ? '•' * min(widget.value.length, 16) : widget.value,
+            style: TextStyle(
+              color: p.text,
+              fontSize: 15,
+              letterSpacing: widget.hidden ? 0.6 : null,
+            ),
+          ),
+        if (_failed)
+          Text(
+            s.vaultWebsiteFailed,
+            style: TextStyle(color: AppColors.overdue),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final hidden = widget.hidden && !_shown;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: SurfaceBox(
         surface: Surface.panel,
         radius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+          padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.label,
-                      style: TextStyle(color: p.faint, fontSize: 12),
-                    ),
-                    const SizedBox(height: 2),
-                    SelectableText(
-                      hidden
-                          ? '•' * min(widget.value.length, 16)
-                          : widget.value,
-                      style: TextStyle(
-                        color: p.text,
-                        fontSize: 15,
-                        // Each character apart, for reading a password out.
-                        letterSpacing: widget.hidden ? 0.6 : null,
+                child: widget.website == null
+                    ? _value(context)
+                    : Tooltip(
+                        message: s.vaultOpenWebsite,
+                        child: InkWell(
+                          onTap: () => _open(widget.website!),
+                          child: _value(context),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
               ),
               if (widget.hidden)
                 IconButton(
@@ -405,14 +473,11 @@ class _LineState extends State<_Line> {
                   tooltip: _shown ? s.vaultHide : s.vaultShow,
                   onPressed: () => setState(() => _shown = !_shown),
                 ),
-              if (widget.copies)
-                IconButton(
-                  icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
-                  tooltip: s.vaultCopy,
-                  onPressed: () => copySecret(context, widget.value),
-                )
-              else
-                const SizedBox(width: 10),
+              IconButton(
+                icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
+                tooltip: s.vaultCopy,
+                onPressed: () => copySecret(context, widget.value),
+              ),
             ],
           ),
         ),
@@ -458,25 +523,48 @@ class _FieldRow {
 
 class _SecretFormState extends State<_SecretForm> {
   late final Secret _old = widget.secret ?? const Secret();
+  late SecretKind _kind = _old.kind;
+  late bool _showWebsite = _old.website.isNotEmpty;
   late final _title = TextEditingController(text: _old.title);
   late final _login = TextEditingController(text: _old.login);
   late final _password = TextEditingController(text: _old.password);
   late final _website = TextEditingController(text: _old.website);
   late final _notes = TextEditingController(text: _old.notes);
-  late final _fields = [for (final f in _old.fields) _FieldRow(f)];
+  late final _fields = [
+    for (final f in _old.fields)
+      if (f.slot == null) _FieldRow(f),
+  ];
+  late final _slots = {
+    for (final slot in SecretSlot.values)
+      slot: TextEditingController(
+        text: _old.fields.where((f) => f.slot == slot).firstOrNull?.value,
+      ),
+  };
   final _passwordField = GlobalKey<PasswordFieldState>();
   bool _busy = false;
   String? _problem;
 
   @override
   void dispose() {
-    for (final c in [_title, _login, _password, _website, _notes]) {
+    for (final c in [
+      _title,
+      _login,
+      _password,
+      _website,
+      _notes,
+      ..._slots.values,
+    ]) {
       c.dispose();
     }
     for (final f in _fields) {
       f.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _chooseKind() async {
+    final kind = await chooseSecretKind(context, _kind);
+    if (kind != null && mounted) setState(() => _kind = kind);
   }
 
   Future<void> _generate() async {
@@ -497,12 +585,20 @@ class _SecretFormState extends State<_SecretForm> {
     final navigator = Navigator.of(context);
     final saved = await context.read<VaultProvider>().save(
       _old.copyWith(
+        kind: _kind,
         title: _title.text.trim(),
         login: _login.text.trim(),
         password: _password.text,
         website: _website.text.trim(),
         notes: _notes.text.trimRight(),
         fields: [
+          for (final MapEntry(key: slot, value: controller) in _slots.entries)
+            if (controller.text.isNotEmpty)
+              SecretField(
+                slot: slot,
+                name: slot.label(s),
+                value: controller.text,
+              ),
           for (final f in _fields)
             if (f.name.text.trim().isNotEmpty || f.value.text.isNotEmpty)
               SecretField(
@@ -513,11 +609,14 @@ class _SecretFormState extends State<_SecretForm> {
         ],
       ),
     );
-    navigator.pop(saved);
+    if (mounted && ModalRoute.isCurrentOf(context) == true) {
+      navigator.pop(saved);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_stillOpen(context)) return const SizedBox.shrink();
     final s = S.of(context);
     final p = AppTheme.of(context);
     const gap = SizedBox(height: 10);
@@ -531,8 +630,26 @@ class _SecretFormState extends State<_SecretForm> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Title(widget.secret == null ? s.vaultNew : s.vaultEdit),
-            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _Title(widget.secret == null ? s.vaultNew : s.vaultEdit),
+                TextButton(
+                  onPressed: _busy ? null : _chooseKind,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_kind.icon, size: 18),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(_kind.label(s))),
+                      const Icon(Icons.expand_more_rounded, size: 18),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            gap,
             FieldSurface(
               child: TextField(
                 key: secretTitleKey,
@@ -544,41 +661,84 @@ class _SecretFormState extends State<_SecretForm> {
               ),
             ),
             gap,
-            FieldSurface(
-              child: TextField(
-                controller: _login,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: s.vaultLogin),
+            if (_kind == SecretKind.login || _login.text.isNotEmpty) ...[
+              FieldSurface(
+                child: TextField(
+                  controller: _login,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: s.vaultLogin),
+                ),
               ),
-            ),
-            gap,
-            PasswordField(
-              key: _passwordField,
-              controller: _password,
-              label: s.vaultPassword,
-              newPassword: true,
-              action: TextInputAction.next,
-              extra: IconButton(
-                key: secretGenerateKey,
-                icon: Icon(Icons.casino_outlined, color: p.faint),
-                tooltip: s.vaultGenerate,
-                onPressed: _generate,
+              gap,
+            ],
+            for (final MapEntry(key: slot, value: controller) in _slots.entries)
+              if (_kind.slots.contains(slot) || controller.text.isNotEmpty) ...[
+                if (slot.hidden)
+                  PasswordField(
+                    key: ValueKey(slot),
+                    controller: controller,
+                    label: slot.label(s),
+                    numeric: true,
+                    action: TextInputAction.next,
+                  )
+                else
+                  FieldSurface(
+                    child: TextField(
+                      key: ValueKey(slot),
+                      controller: controller,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(labelText: slot.label(s)),
+                    ),
+                  ),
+                gap,
+              ],
+            if (_kind == SecretKind.login ||
+                _kind == SecretKind.wifi ||
+                _password.text.isNotEmpty) ...[
+              PasswordField(
+                key: _passwordField,
+                controller: _password,
+                label: s.vaultPassword,
+                newPassword: true,
+                action: TextInputAction.next,
+                extra: IconButton(
+                  key: secretGenerateKey,
+                  icon: Icon(Icons.casino_outlined, color: p.faint),
+                  tooltip: s.vaultGenerate,
+                  onPressed: _generate,
+                ),
               ),
-            ),
-            gap,
-            FieldSurface(
-              child: TextField(
-                controller: _website,
-                autocorrect: false,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: s.vaultWebsite),
+              gap,
+            ],
+            if (_showWebsite) ...[
+              FieldSurface(
+                child: TextField(
+                  controller: _website,
+                  autofocus: _old.website.isEmpty,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: s.vaultWebsite,
+                    suffixIcon: IconButton(
+                      icon: Icon(Icons.close_rounded, color: p.faint),
+                      tooltip: s.remove,
+                      onPressed: () => setState(() {
+                        _website.clear();
+                        _showWebsite = false;
+                      }),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            gap,
+              gap,
+            ],
             for (final f in _fields) ...[
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -633,21 +793,37 @@ class _SecretFormState extends State<_SecretForm> {
               ),
               gap,
             ],
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => setState(
-                  () => _fields.add(_FieldRow(const SecretField(hidden: true))),
+            Wrap(
+              children: [
+                if (!_showWebsite)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _showWebsite = true),
+                    icon: Icon(Icons.link_rounded, color: p.muted),
+                    label: Text(
+                      s.vaultAddWebsite,
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: () => setState(
+                    () =>
+                        _fields.add(_FieldRow(const SecretField(hidden: true))),
+                  ),
+                  icon: Icon(Icons.add_rounded, color: p.muted),
+                  label: Text(
+                    s.vaultAddField,
+                    style: TextStyle(color: p.muted),
+                  ),
                 ),
-                icon: Icon(Icons.add_rounded, color: p.muted),
-                label: Text(s.vaultAddField, style: TextStyle(color: p.muted)),
-              ),
+              ],
             ),
             gap,
             FieldSurface(
               child: TextField(
                 controller: _notes,
-                minLines: 2,
+                autocorrect: false,
+                enableSuggestions: false,
+                minLines: _kind == SecretKind.note ? 4 : 2,
                 maxLines: 8,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(labelText: s.vaultNotes),
