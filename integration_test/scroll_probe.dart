@@ -121,14 +121,44 @@ class _ProbeState extends State<ScrollProbe> {
     return found ?? (throw StateError('No scrollable content'));
   }
 
-  Future<void> _run({bool long = false, bool compare = false}) async {
+  // A driven scroll stops at its target without triggering Android's
+  // edge effect. Pull past the bound as a finger would and let it settle.
+  Future<void> _pull(ScrollPosition scroll, bool atEnd) async {
+    final dy = atEnd ? -160.0 : 160.0;
+    final drag = scroll.drag(
+      DragStartDetails(globalPosition: Offset.zero),
+      () {},
+    );
+    drag.update(
+      DragUpdateDetails(
+        globalPosition: Offset(0, dy),
+        primaryDelta: dy,
+        delta: Offset(0, dy),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    drag.end(DragEndDetails(primaryVelocity: 0));
+    await Future<void>.delayed(const Duration(milliseconds: 320));
+  }
+
+  Future<void> _run({
+    bool long = false,
+    bool compare = false,
+    bool edge = false,
+  }) async {
     if (_running) return;
     _running = true;
     seedScrollProbe();
     final hz = View.of(context).display.refreshRate;
     _report
       ..clear()
-      ..writeln("Caldo profile · ${hz.round()} Hz · ${long ? 'long' : 'short'}")
+      ..writeln(
+        "Caldo profile · ${hz.round()} Hz · ${edge
+            ? 'edge'
+            : long
+            ? 'long'
+            : 'short'}",
+      )
       ..writeln('CPU GPU FPS UI Raster Slow/frames');
     final timings = <FrameTiming>[];
     void collect(List<FrameTiming> batch) => timings.addAll(batch);
@@ -137,14 +167,14 @@ class _ProbeState extends State<ScrollProbe> {
     final probe = PerfReadings.log.listen(samples.add);
     try {
       final cases = [
-        ('Dark', _Page.plain, 3),
+        if (!edge) ('Dark', _Page.plain, 3),
         for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) ...[
           for (final count in compare ? [1, 3] : [3]) ...[
             (name, _Page.list, count),
             (name, _Page.chat, count),
           ],
         ],
-        if (!compare) ('Midnight Glass', _Page.shell, 1),
+        if (!compare && !edge) ('Midnight Glass', _Page.shell, 1),
       ];
       final windows = <(String, int, int, List<Map<String, Object?>>)>[];
       for (final (name, page, count) in cases) {
@@ -192,6 +222,14 @@ class _ProbeState extends State<ScrollProbe> {
           await Future<void>.delayed(const Duration(milliseconds: 450));
         }
         final scroll = _scroll();
+        if (edge) {
+          scroll.jumpTo(
+            page == _Page.chat
+                ? scroll.maxScrollExtent
+                : scroll.minScrollExtent,
+          );
+          await SchedulerBinding.instance.endOfFrame;
+        }
         final start = scroll.pixels;
         final distance = long ? 7700.0 : 550.0;
         final end =
@@ -214,6 +252,10 @@ class _ProbeState extends State<ScrollProbe> {
               WidgetsBinding.instance.lifecycleState !=
                   AppLifecycleState.resumed) {
             throw StateError('Run interrupted');
+          }
+          if (edge) {
+            await _pull(scroll, page == _Page.chat);
+            continue;
           }
           await scroll.animateTo(
             forward ? end : start,
@@ -325,6 +367,10 @@ class _ProbeState extends State<ScrollProbe> {
                     OutlinedButton(
                       onPressed: () => _run(long: true, compare: true),
                       child: const Text('Compare row groups (72 seconds)'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _run(edge: true),
+                      child: const Text('Pull past edges'),
                     ),
                     if (_report.isNotEmpty)
                       OutlinedButton(

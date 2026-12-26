@@ -152,6 +152,15 @@ void main() {
           expect(profile.captures, greaterThan(0));
           expect(profile.pixels, greaterThan(0));
         }
+        if (!grouped) {
+          // Repainting the edge effect or another ancestor should not
+          // invalidate the row pixels or their blur at a fixed offset.
+          final strips = profile.strips;
+          expect(strips, greaterThan(0));
+          tester.renderObject(find.byType(GlassBody)).markNeedsPaint();
+          expect((await sample()).r, greaterThan(.8));
+          expect(profile.strips, strips);
+        }
         // A small scroll reuses the previous blur.
         ProbeRows.clearStats();
         final captures = profile.captures;

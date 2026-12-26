@@ -38,6 +38,7 @@ void main() {
   });
   for (final button in [
     'Run test',
+    'Pull past edges',
     'Long scroll (46 seconds)',
     'Compare row groups (72 seconds)',
   ]) {
@@ -81,7 +82,7 @@ void main() {
         wasHome = home;
       }
       expect(find.textContaining('Stopped'), findsNothing);
-      if (!button.startsWith('Compare')) {
+      if (!button.startsWith('Compare') && button != 'Pull past edges') {
         expect(find.textContaining('Midnight Glass shell'), findsOneWidget);
       }
       if (button.startsWith('Compare')) {
