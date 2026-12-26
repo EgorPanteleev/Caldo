@@ -51,6 +51,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
+import 'package:xterm/xterm.dart' show TerminalView, TerminalViewState;
 
 import 'support/text_runs.dart';
 
@@ -5714,7 +5715,7 @@ void main() {
       }
 
       await open(ids.first);
-      // Frosted as built, by a frost that reads nothing of the screen.
+      // The stock message bar has no blur.
       expect(messageBarSurface, findsOneWidget);
       expect(messageBarFilters, findsNothing);
       await tester.enterText(field, 'first line\nsecond line  ');
@@ -5765,7 +5766,100 @@ void main() {
       },
     );
 
-    testWidgets('the terminal message bar frosts the ground', (tester) async {
+    testWidgets('terminal output scrolls under the floating chat controls', (
+      tester,
+    ) async {
+      const insets = FakeViewPadding(top: 90, bottom: 72);
+      tester.view.viewPadding = insets;
+      tester.view.padding = insets;
+      final agents = Agents.instance;
+      final previous = agents.chats;
+      final previousLook = Look.current;
+      addTearDown(() {
+        agents.chats = previous;
+        Look.current = previousLook;
+      });
+      Look.current = LookPreset.builtIn
+          .singleWhere((preset) => preset.name == 'Midnight Glass')
+          .look;
+      agents.chats = [
+        Chat(
+          id: 'shell',
+          title: 'Shell',
+          agent: 'shell',
+          state: ChatState.idle,
+          updatedAt: DateTime.now(),
+        ),
+      ];
+      await pump(tester, 'en', const ChatScreen(chat: 'shell'));
+
+      final screen = tester.getRect(find.byType(ChatScreen));
+      final view = find.byType(TerminalView);
+      expect(tester.getRect(view), screen);
+      final header = tester.getRect(
+        find.byWidgetPredicate((w) => w is EdgeFade && w.atTop),
+      );
+      final footer = find.byWidgetPredicate((w) => w is EdgeFade && !w.atTop);
+      final keys = find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.actionBars,
+      );
+      expect(header.top, screen.top);
+      expect(
+        header.bottom,
+        greaterThan(tester.getBottomLeft(find.text('Shell')).dy),
+      );
+      expect(
+        tester.getRect(footer).contains(tester.getCenter(keys.first)),
+        isTrue,
+      );
+      expect(tester.getRect(footer).bottom, screen.bottom);
+      expect(messageBarFilters, findsOneWidget);
+      final filters = tester.widgetList<BackdropFilter>(
+        find.descendant(of: keys, matching: find.byType(BackdropFilter)),
+      );
+      expect(filters, hasLength(9));
+      final copy = tester
+          .widget<BackdropFilter>(messageBarFilters)
+          .backdropGroupKey;
+      expect(copy, isNotNull);
+      expect(
+        filters.every((filter) => filter.backdropGroupKey == copy),
+        isTrue,
+      );
+
+      final state = tester.state<TerminalViewState>(view);
+      final terminal = state.widget.terminal;
+      final scroll = state.widget.scrollController!;
+      final render = state.renderTerminal;
+      double promptBottom() =>
+          render.localToGlobal(state.cursorRect.bottomLeft).dy;
+      expect(
+        render.localToGlobal(state.cursorRect.topLeft).dy,
+        greaterThan(header.bottom),
+      );
+      terminal.write(List.filled(100, 'output\r\n').join());
+      await tester.pump();
+      expect(promptBottom(), lessThan(tester.getTopLeft(keys.first).dy));
+      final rows = terminal.viewHeight;
+      final bottom = promptBottom();
+      scroll.jumpTo(scroll.position.maxScrollExtent - 100);
+      await tester.pump();
+      expect(promptBottom(), greaterThan(tester.getTopLeft(keys.first).dy));
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      tester.view.padding = const FakeViewPadding(top: 90);
+      await tester.pump();
+      expect(terminal.viewHeight, lessThan(rows));
+      expect(promptBottom(), closeTo(bottom - 176, 1));
+      expect(promptBottom(), lessThan(tester.getTopLeft(keys.first).dy));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the terminal message bar respects solid and legacy fills', (
+      tester,
+    ) async {
       final agents = Agents.instance;
       final previous = agents.chats;
       const id = 'solid-composer';
@@ -5824,14 +5918,14 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
 
-      // Unswitched, on a pipeline of a blur, it was frosted, and still is,
-      // by a frost that reads nothing.
+      // A blur inherited from Fields now samples the terminal like chat.
       Look.current = Look.fromStorage(
         '{"v":4,"pipelines":[{"id":1,"name":"Frost","effects":'
         '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
       );
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(messageBarFilters, findsNothing);
+      expect(drawn().glass, isTrue);
+      expect(messageBarFilters, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
