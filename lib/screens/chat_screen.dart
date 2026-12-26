@@ -27,9 +27,8 @@ import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../widgets/scroll_glass.dart';
+import '../widgets/terminal_keys.dart';
 import '../widgets/terminal_lines.dart';
-import '../theme/look.dart';
-import '../theme/effect_composition.dart';
 import '../widgets/probe_rows.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
@@ -76,9 +75,8 @@ part 'chat_settings.dart';
 /// two moves the chat — the side not holding it says so, with a button.
 ///
 /// In the terminal, on the phone a line is written in the field under it
-/// and sent whole (pasted, then Enter), with a row of the keys a phone's
-/// keyboard lacks; tapping the terminal does not bring up the keyboard,
-/// which would type a key at a time over the network. On a desktop the
+/// and sent whole. In a shell, Tab and cursor keys can hand that line
+/// to the prompt for further editing before Enter. On a desktop the
 /// terminal takes the keys itself as well.
 class ChatScreen extends StatefulWidget {
   final String chat;
@@ -439,10 +437,18 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _sendTerminal(Future<void> Function() send) async {
+  Future<void> _sendTerminal(
+    Future<void> Function() send, {
+    String? draft,
+  }) async {
     try {
       await send();
     } catch (error) {
+      if (draft != null &&
+          _draft.value.isEmpty &&
+          error is! LocalDeliveryUnconfirmed) {
+        _draft.value = draft;
+      }
       if (!mounted) return;
       final s = S.of(context);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -515,6 +521,14 @@ class _ChatScreenState extends State<ChatScreen> {
     final files = _files;
     final text = _input.text;
     final chat = _chat;
+    if (chat != null &&
+        chat.agent == 'shell' &&
+        chat.live &&
+        files.isEmpty &&
+        text.isEmpty) {
+      _terminal.keyInput(TerminalKey.enter);
+      return;
+    }
     if (files.isEmpty &&
         text.trim().isEmpty &&
         (chat == null || chat.inChat || _held(chat) || !chat.live)) {
@@ -598,7 +612,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _agents.line(
         widget.chat,
-        _withQuote(text.trimRight(), quote),
+        _withQuote(chat?.agent == 'shell' ? text : text.trimRight(), quote),
         replyTo: quote?.target,
         over: over,
         files: files,
@@ -1444,8 +1458,74 @@ class _ChatScreenState extends State<ChatScreen> {
     await _agents.move(widget.chat, toChat: true);
   }
 
+  // Hardware keys in the field edit the draft until Tab hands it over.
+  // With the field empty the cursor and Backspace belong to the prompt.
+  KeyEventResult _shellKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = switch (event.logicalKey) {
+      LogicalKeyboardKey.tab => TerminalKey.tab,
+      LogicalKeyboardKey.arrowLeft => TerminalKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight => TerminalKey.arrowRight,
+      LogicalKeyboardKey.arrowUp => TerminalKey.arrowUp,
+      LogicalKeyboardKey.arrowDown => TerminalKey.arrowDown,
+      LogicalKeyboardKey.backspace => TerminalKey.backspace,
+      _ => null,
+    };
+    if (key == null ||
+        key != TerminalKey.tab &&
+            (_input.text.isNotEmpty || keyboard.isShiftPressed)) {
+      return KeyEventResult.ignored;
+    }
+    if (event is! KeyUpEvent) _key(key, shift: keyboard.isShiftPressed);
+    return KeyEventResult.handled;
+  }
+
+  static final _control = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+
   void _key(TerminalKey key, {bool shift = false, bool ctrl = false}) {
     HapticFeedback.selectionClick();
+    if (_chat?.agent == 'shell' &&
+        _input.text.isNotEmpty &&
+        (key == TerminalKey.tab ||
+            key == TerminalKey.arrowLeft ||
+            key == TerminalKey.arrowRight ||
+            key == TerminalKey.arrowUp ||
+            key == TerminalKey.arrowDown)) {
+      final text = _input.text;
+      // Raw control characters could submit a pasted command before Enter.
+      if (_files.isNotEmpty || _control.hasMatch(text)) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(S.of(context).shellPlainLine)));
+        return;
+      }
+      final sequence = _terminal.inputHandler?.call(
+        TerminalKeyboardEvent(
+          key: key,
+          shift: shift,
+          ctrl: ctrl,
+          alt: false,
+          state: _terminal,
+          altBuffer: _terminal.isUsingAltBuffer,
+          platform: _terminal.platform,
+        ),
+      );
+      if (sequence == null) return;
+      // One write, so completion cannot race the prefix or lose its spaces.
+      _input.clear();
+      unawaited(
+        _sendTerminal(
+          () => _agents.keys(widget.chat, text + sequence),
+          draft: text,
+        ),
+      );
+      return;
+    }
     _terminal.keyInput(key, shift: shift, ctrl: ctrl);
   }
 
@@ -1719,6 +1799,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 stopping ||
                 _agents.canStartAgain(widget.chat)) ||
         live && !(talks && chat.inChat);
+    final shell = terminal && live && chat?.agent == 'shell';
     final expanded = canCompose && _compactComposerHeight != null;
     final canReply = canCompose && !_savingEdit;
     Widget composer() => ListenableBuilder(
@@ -1768,6 +1849,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 )
               : null,
           richText: asChat || heldTalk,
+          onShellKey: shell ? _shellKey : null,
           flush: flush,
           floating: composerFloats,
           onExpand: _expandComposer,
@@ -1825,7 +1907,11 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _KeyRow(onKey: _key, floating: composerFloats),
+                  TerminalKeys(
+                    onKey: _key,
+                    floating: composerFloats,
+                    shellInput: shell ? _input : null,
+                  ),
                   field,
                 ],
               ),
@@ -3569,127 +3655,6 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
                 onSave: _saving ? null : _save,
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Chat or terminal: two icons in a pill, the one on show lit.
-/// The keys a phone's keyboard has not got, that an agent's terminal
-/// wants: Escape to interrupt Claude, Shift+Tab to change its mode, the
-/// arrows for its menus, Ctrl+C. All in one row the width of the screen,
-/// none scrolled out of reach.
-class _KeyRow extends StatelessWidget {
-  final void Function(TerminalKey key, {bool shift, bool ctrl}) onKey;
-  final bool floating;
-
-  const _KeyRow({required this.onKey, required this.floating});
-
-  @override
-  Widget build(BuildContext context) {
-    final keys = <(String?, IconData?, VoidCallback)>[
-      ('esc', null, () => onKey(TerminalKey.escape)),
-      ('tab', null, () => onKey(TerminalKey.tab)),
-      ('⇧tab', null, () => onKey(TerminalKey.tab, shift: true)),
-      (null, Icons.keyboard_arrow_up_rounded, () => onKey(TerminalKey.arrowUp)),
-      (
-        null,
-        Icons.keyboard_arrow_down_rounded,
-        () => onKey(TerminalKey.arrowDown),
-      ),
-      (
-        null,
-        Icons.keyboard_arrow_left_rounded,
-        () => onKey(TerminalKey.arrowLeft),
-      ),
-      (
-        null,
-        Icons.keyboard_arrow_right_rounded,
-        () => onKey(TerminalKey.arrowRight),
-      ),
-      ('^C', null, () => onKey(TerminalKey.keyC, ctrl: true)),
-      (null, Icons.keyboard_return_rounded, () => onKey(TerminalKey.enter)),
-    ];
-    return Align(
-      alignment: Alignment.centerLeft,
-      // On a desk the row would stretch into slabs.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-          child: SizedBox(
-            height: 34,
-            child: Row(
-              children: [
-                for (final (i, (label, icon, tap)) in keys.indexed) ...[
-                  if (i > 0) const SizedBox(width: 5),
-                  Expanded(
-                    child: _TermKey(
-                      label: label,
-                      icon: icon,
-                      onTap: tap,
-                      floating: floating,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TermKey extends StatelessWidget {
-  final String? label;
-  final IconData? icon;
-  final VoidCallback onTap;
-  final bool floating;
-
-  const _TermKey({
-    required this.onTap,
-    required this.floating,
-    this.label,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return SurfaceBox(
-      surface: Surface.actionBars,
-      opaqueBackdrop: true,
-      frostOnGround:
-          !floating &&
-          !EffectComposition.liquidGlass(
-            Look.current.effectsOf(Surface.actionBars),
-          ),
-      radius: BorderRadius.circular(9),
-      colour: p.panel,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          onTap: onTap,
-          child: Center(
-            child: icon != null
-                ? Icon(icon, size: 20, color: p.muted)
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label!,
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: p.muted,
-                        fontSize: 12.5,
-                        fontFamily: 'JetBrains Mono',
-                      ),
-                    ),
-                  ),
           ),
         ),
       ),

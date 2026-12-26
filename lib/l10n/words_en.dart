@@ -639,6 +639,9 @@ const Map<String, Object> en = {
       "The message couldn't be sent. Check the connection and try again.",
   'chatOther': "Other…",
   'chatMessage': "Message",
+  'shellCommand': "Command",
+  'shellPlainLine':
+      "Use one line without control characters or attachments for this key.",
   'chatRanTools': ["Ran {n} tool", "Ran {n} tools"],
   'chatRunningTools': ["Running {n} tool", "Running {n} tools"],
   'chatNewSince': ["{n} new since you left"],

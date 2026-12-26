@@ -689,6 +689,9 @@ const Map<String, Object> pl = {
       "Nie udało się wysłać wiadomości. Sprawdź połączenie i spróbuj ponownie.",
   'chatOther': "Inny…",
   'chatMessage': "Wiadomość",
+  'shellCommand': "Polecenie",
+  'shellPlainLine':
+      "Dla tego klawisza użyj jednego wiersza bez znaków sterujących i załączników.",
   'chatRanTools': [
     "Użyto {n} narzędzia",
     "Użyto {n} narzędzi",

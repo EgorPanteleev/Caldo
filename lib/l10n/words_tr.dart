@@ -646,6 +646,9 @@ const Map<String, Object> tr = {
   'chatSendFailed': "Mesaj gönderilemedi. Bağlantıyı kontrol edip tekrar dene.",
   'chatOther': "Diğer…",
   'chatMessage': "Mesaj",
+  'shellCommand': "Komut",
+  'shellPlainLine':
+      "Bu tuş için kontrol karakteri veya ek içermeyen tek bir satır kullanın.",
   'chatRanTools': ["{n} araç kullanıldı"],
   'chatRunningTools': ["{n} araç çalışıyor"],
   'chatNewSince': ["Siz yokken {n} yeni"],

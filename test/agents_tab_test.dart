@@ -5766,6 +5766,159 @@ void main() {
       },
     );
 
+    group('shell keyboard', () {
+      const id = 'shell-keys';
+      final field = find.byType(TextField);
+      final tab = find.text('tab');
+      final enter = find.byIcon(Icons.keyboard_return_rounded);
+      final erase = find.byIcon(Icons.backspace_outlined);
+      final agents = Agents.instance;
+      final sent = <(String, String)>[];
+
+      Future<TextEditingController> open(
+        WidgetTester tester, {
+        int status = 201,
+      }) async {
+        sent.clear();
+        final previous = agents.chats;
+        agents.chats = [
+          Chat(
+            id: id,
+            title: 'Shell',
+            agent: 'shell',
+            state: ChatState.running,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+        await pump(tester, 'en', const ChatScreen(chat: id));
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            httpClient: MockClient((request) async {
+              final row = jsonDecode(request.body) as Map<String, dynamic>;
+              if (row['kind'] != 'size') {
+                sent.add((row['kind'] as String, row['data'] as String));
+              }
+              return http.Response('', status, request: request);
+            }),
+          ),
+        ))!;
+        agents.clientForTest = client;
+        addTearDown(() async {
+          agents.clientForTest = null;
+          agents.chats = previous;
+          agents.draftOf(id).value = '';
+          await client.dispose();
+        });
+        return tester.widget<TextField>(field).controller!;
+      }
+
+      testWidgets(
+        'Tab hands off the prefix once and Enter accepts the completion',
+        (tester) async {
+          final input = await open(tester);
+          final editor = tester.widget<TextField>(field);
+          expect(editor.autocorrect, isFalse);
+          expect(editor.enableSuggestions, isFalse);
+          expect(editor.textInputAction, TextInputAction.send);
+          await tester.enterText(field, 'cd Doc');
+          await tester.tap(tab);
+          await tester.pump();
+          expect(sent, [('keys', 'cd Doc\t')]);
+          expect(input.text, isEmpty);
+          expect(agents.draftOf(id).value, isEmpty);
+          expect(editor.focusNode!.hasFocus, isTrue);
+          await tester.tap(tab);
+          await tester.pump();
+          expect(sent.last, ('keys', '\t'));
+          await tester.tap(enter);
+          await tester.pump();
+          expect(sent, [('keys', 'cd Doc\t'), ('keys', '\t'), ('keys', '\r')]);
+          await tester.enterText(field, 'ls ');
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(sent.last, ('keys', 'ls \t'));
+          await tester.testTextInput.receiveAction(TextInputAction.send);
+          await tester.pump();
+          expect(sent.last, ('keys', '\r'));
+          expect(editor.focusNode!.hasFocus, isTrue);
+          await tester.enterText(field, 'pwd');
+          await tester.tap(enter);
+          await tester.pump();
+          expect(sent.last, ('line', 'pwd'));
+          expect(sent, hasLength(6));
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(sent.skip(6), [
+            ('keys', '\x1b[A'),
+            ('keys', '\x7f'),
+            ('keys', '\r'),
+          ]);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+
+      testWidgets(
+        'edits symbols locally and navigates the prompt after handoff',
+        (tester) async {
+          final input = await open(tester);
+          await tester.enterText(field, 'cd ~?src');
+          input.selection = const TextSelection(baseOffset: 4, extentOffset: 5);
+          await tester.tap(find.byIcon(Icons.code_rounded));
+          await tester.pump();
+          await tester.tap(find.text('/'));
+          expect(input.text, 'cd ~/src');
+          expect(input.selection.extentOffset, 5);
+          await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
+          await tester.pump();
+          await tester.tap(erase);
+          expect(input.text, 'cd ~src');
+          expect(sent, isEmpty);
+          await tester.enterText(field, 'echo 👩‍💻');
+          await tester.tap(erase);
+          expect(input.text, 'echo ');
+          await tester.tap(find.byIcon(Icons.keyboard_arrow_left_rounded));
+          await tester.pump();
+          expect(input.text, isEmpty);
+          await tester.tap(erase);
+          await tester.pump();
+          expect(sent, [('keys', 'echo \x1b[D'), ('keys', '\x7f')]);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+
+      testWidgets('keeps pasted control characters local on Tab', (
+        tester,
+      ) async {
+        final input = await open(tester);
+        for (final text in ['one\ntwo', 'one\rtwo', 'one\x1btwo']) {
+          await tester.enterText(field, text);
+          await tester.tap(tab);
+          await tester.pump();
+          expect(input.text, text);
+          expect(sent, isEmpty);
+        }
+        expect(find.text(S.forCode('en').shellPlainLine), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('puts a refused prefix back in the field', (tester) async {
+        final input = await open(tester, status: 400);
+        await tester.enterText(field, 'cd Doc');
+        await tester.tap(tab);
+        await tester.pump();
+        expect(sent, [('keys', 'cd Doc\t')]);
+        expect(input.text, 'cd Doc');
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    });
+
     testWidgets('terminal output scrolls under the floating chat controls', (
       tester,
     ) async {

@@ -160,6 +160,10 @@ Update the worker and app independently. The local route needs both versions and
 
 ### Interactive terminal input
 
+In a live shell, type a partial command and tap Tab. The field clears as the shell takes over completion. Tap Tab again for more matches, use the arrows or Backspace to edit the prompt, then press Enter to run it. An empty field sends just Enter. The `<>` key switches to shell punctuation and Shift+Tab.
+
+Tab and the on-screen arrows can send a single line of plain text to the prompt. Multiline drafts, control characters and attachments stay in the field for explicit submission.
+
 Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
 
 Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app combines only adjacent keys still waiting to go out.
