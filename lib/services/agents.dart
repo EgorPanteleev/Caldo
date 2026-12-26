@@ -614,6 +614,12 @@ List<String> _strings(Object? list) => [
   for (final s in list as List? ?? const []) '$s',
 ];
 
+/// An interrupted Create left a chat with different text or settings.
+/// It is listed under its original ID, separate from the unsent draft.
+class DraftChatConflict implements Exception {
+  const DraftChatConflict();
+}
+
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime. Opened chats can appear from disk
 /// while the list refreshes.
@@ -2098,7 +2104,7 @@ class Agents extends ChangeNotifier {
           offlineTask.message.trim().isEmpty) {
         throw StateError('Choose an agent that can wait for Start.');
       }
-      final row = await _openings.publishDraft(made);
+      final (:row, :conflict) = await _openings.publishDraft(made);
       taskDrafts.checkOwner(offlineTask);
       final created = _chatFromRow(row);
       _chatRows[id] = row;
@@ -2106,6 +2112,7 @@ class Agents extends ChangeNotifier {
       _replaceChat(id, created);
       _rememberChat(id);
       notifyListeners();
+      if (conflict) throw const DraftChatConflict();
       await taskDrafts.remove(offlineTask);
       taskDrafts.checkOwner(offlineTask);
       return created;

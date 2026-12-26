@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:supabase/supabase.dart';
 
 import 'package:caldo_worker/models/task.dart';
@@ -96,7 +97,9 @@ class ChatOpenings {
 
   /// Wait for confirmation before replacing a local task. A lost response
   /// can leave this exact opening on the server. Never overwrite it on retry.
-  Future<Map<String, dynamic>> publishDraft(Map<String, Object?> made) async {
+  Future<({Map<String, dynamic> row, bool conflict})> publishDraft(
+    Map<String, Object?> made,
+  ) async {
     final client = currentClient()!;
     final user = client.auth.currentUser?.id;
     if (user == null ||
@@ -105,7 +108,8 @@ class ChatOpenings {
       throw StateError('A draft must wait for Start.');
     }
     try {
-      return await client.from('chats').insert(made).select().single();
+      final row = await client.from('chats').insert(made).select().single();
+      return (row: row, conflict: false);
     } on PostgrestException catch (error) {
       if (error.code != '23505' ||
           !identical(client, currentClient()) ||
@@ -117,18 +121,35 @@ class ChatOpenings {
           .select()
           .eq('id', made['id']!)
           .single();
-      for (final key in [
-        'id',
-        'worker_id',
-        'agent',
-        'project_id',
-        'account',
-        'prompt',
-      ]) {
-        if (row[key] != made[key]) rethrow;
-      }
-      return row;
+      return (row: row, conflict: !_sameDraft(made, row));
     }
+  }
+
+  /// Compare every submitted field, including nested project and rule data.
+  /// Optional columns still matter when a retry removes a previous choice.
+  static bool _sameDraft(Map<String, Object?> made, Map<String, dynamic> row) {
+    const defaults = <String, Object?>{
+      'workspace': null,
+      'project_id': null,
+      'project': null,
+      'rules': [],
+      'roles': [],
+      'allow_sets': [],
+      'account': null,
+      'task_uuid': null,
+      'parent_id': null,
+      'preface': null,
+      'files': null,
+      'context': '',
+      'notes': '',
+      'carry_on': false,
+    };
+    const equality = DeepCollectionEquality();
+    final expected = {...defaults, ...made};
+    final accepted = {...defaults, ...row};
+    return expected.entries.every(
+      (e) => equality.equals(e.value, accepted[e.key]),
+    );
   }
 
   Future<Map<String, dynamic>> publish(

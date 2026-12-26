@@ -533,6 +533,10 @@ const Map<String, Object> tr = {
       "Bu cihaza kaydedilir. Yeniden bağlanınca kendiliğinden başlamaz.",
   'offlineTaskError': "Çevrimdışı görevlere erişilemedi. Tekrar deneyin.",
   'setupTaskChat': "Sohbeti ayarla",
+  'draftChatConflict': "Sohbet zaten oluşturuldu",
+  'draftChatConflictHint':
+      "Önceki denemede Ajanlar bölümüne farklı metin veya ayarlarla bir sohbet kaydedildi. Taslağınız kayıtlı. Ayrı bir sohbet oluşturursanız önceki sohbet değişmez.",
+  'createSeparateChat': "Ayrı sohbet oluştur",
   'agentsSignIn': "Ajanları kullanmak için giriş yapın",
   'agentsSignInHint':
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",

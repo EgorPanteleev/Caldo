@@ -567,6 +567,10 @@ const Map<String, Object> pl = {
   'offlineTaskError':
       "Nie udało się uzyskać dostępu do zadań offline. Spróbuj ponownie.",
   'setupTaskChat': "Skonfiguruj czat",
+  'draftChatConflict': "Czat już istnieje",
+  'draftChatConflictHint':
+      "Przy poprzedniej próbie w sekcji Agenci zapisano czat z inną treścią lub ustawieniami. Wersja robocza jest zapisana. Utworzenie osobnego czatu nie zmieni poprzedniego.",
+  'createSeparateChat': "Utwórz osobny czat",
   'agentsSignIn': "Zaloguj się, aby korzystać z agentów",
   'agentsSignInHint':
       "Agenci działają na twoich komputerach i łączą się z aplikacją przez twoje konto. Zaloguj się w Ustawienia › Synchronizacja.",

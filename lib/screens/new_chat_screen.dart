@@ -17,6 +17,7 @@ import '../theme/app_theme.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/desk.dart';
 import '../widgets/form_actions.dart';
+import '../widgets/popups.dart';
 import '../widgets/quick_add_bar.dart' show KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/settings_panel.dart';
@@ -224,6 +225,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       _last = jsonDecode(prefs.getString(_lastKey) ?? '{}') as Map;
+      if (_offlineTask?.choices case final saved?) {
+        _last = {'agents': _last?['agents'], ...jsonDecode(saved) as Map};
+      }
     } catch (_) {
       return;
     }
@@ -242,6 +246,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
       if (kind != null) _pickAgent(kind);
       if (_worker == last['worker'] && _agent == last['agent']) {
         _account = last['account'] as String?;
+        if (last['plugins'] case final List plugins) {
+          _plugins = plugins.cast<String>().toSet();
+        }
+        if (last['skills'] case final List skills) {
+          _skills.addAll(skills.cast<String>());
+        }
       }
     }
     // After the picks, which keep the form's first choices over these.
@@ -262,23 +272,30 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _roles.addAll([for (final id in last['roles'] as List? ?? const []) '$id']);
   }
 
+  Map<String, Object?> get _choices => {
+    'worker': _worker,
+    'agent': _agent,
+    'model': _model,
+    'effort': _effort,
+    'permission': _permission,
+    'project': _project,
+    'account': _account,
+    'roles': _roles.toList(),
+  };
+
+  String get _draftChoices => jsonEncode({
+    ..._choices,
+    'plugins': _plugins?.toList(),
+    'skills': _skills.toList(),
+  });
+
   Future<void> _remember() async {
     _keepChoices();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         _lastKey,
-        jsonEncode({
-          'worker': _worker,
-          'agent': _agent,
-          'model': _model,
-          'effort': _effort,
-          'permission': _permission,
-          'project': _project,
-          'account': _account,
-          'roles': _roles.toList(),
-          'agents': _byAgent,
-        }),
+        jsonEncode({..._choices, 'agents': _byAgent}),
       );
     } catch (_) {}
   }
@@ -405,6 +422,22 @@ class _NewChatScreenState extends State<NewChatScreen> {
     if (_kind == null || _worker == null || _starting) return;
     setState(() => _starting = true);
     await _restoring;
+    if (!mounted) return;
+    if (_offlineTask case final draft?) {
+      // Remember this attempt independently of the last successful chat.
+      // An interrupted insert may already have reserved the draft's ID.
+      try {
+        _offlineTask = await _agents.taskDrafts.save(
+          draft,
+          draft.message,
+          choices: _draftChoices,
+        );
+      } catch (_) {
+        if (mounted) _retryStart(S.of(context).offlineTaskError);
+        return;
+      }
+      if (!mounted) return;
+    }
     final font = await TerminalFont.read();
     if (!mounted) return;
     if (_account != null && !_ready(_account)) {
@@ -489,6 +522,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
     if (_forTasks) {
       return _startEach(kind, worker, cols, rows, account, project);
     }
+    if (_offlineTask != null && _offlineTask!.choices != _draftChoices) {
+      return _retryStart(S.of(context).launchChanged);
+    }
     final plugins = _plugins;
     try {
       final chat = await _agents.start(
@@ -533,12 +569,47 @@ class _NewChatScreenState extends State<NewChatScreen> {
       } else {
         await navigator.pushReplacement(AgentChatRoute(chat.id, files: files));
       }
+    } on DraftChatConflict {
+      if (mounted) await _resolveConflict(_offlineTask!);
     } catch (e) {
       if (!mounted) return;
       if (_offlineTask != null) return _retryStart();
       setState(() => _starting = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
+  }
+
+  Future<void> _resolveConflict(AgentTaskDraft draft) async {
+    final s = S.of(context);
+    final separate = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(s.draftChatConflict),
+        content: Text(s.draftChatConflictHint),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(s.createSeparateChat),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (separate != true) return setState(() => _starting = false);
+    if (_draftChoices != draft.choices) return _retryStart(s.launchChanged);
+    try {
+      _offlineTask = await _agents.taskDrafts.separate(draft);
+    } catch (_) {
+      if (mounted) _retryStart(s.offlineTaskError);
+      return;
+    }
+    if (!mounted) return;
+    _starting = false;
+    await _start();
   }
 
   void _retryStart([String? reason]) {

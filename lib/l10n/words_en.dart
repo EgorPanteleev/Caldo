@@ -525,6 +525,10 @@ const Map<String, Object> en = {
   'offlineTaskHint': "Saved on this device. Reconnecting won’t start it.",
   'offlineTaskError': "Couldn’t access offline tasks. Try again.",
   'setupTaskChat': "Set up chat",
+  'draftChatConflict': "Chat already created",
+  'draftChatConflictHint':
+      "An earlier attempt saved a chat in Agents with different text or settings. Your draft is still saved. Creating a separate chat will leave the earlier one unchanged.",
+  'createSeparateChat': "Create separate chat",
   'agentsSignIn': "Sign in to use agents",
   'agentsSignInHint':
       "Agents run on your computers and reach the app through your account. Sign in under Settings › Sync.",

@@ -546,6 +546,10 @@ const Map<String, Object> fr = {
       "Enregistrée sur cet appareil. La reconnexion ne la lancera pas.",
   'offlineTaskError': "Impossible d’accéder aux tâches hors ligne. Réessayez.",
   'setupTaskChat': "Configurer le chat",
+  'draftChatConflict': "Chat déjà créé",
+  'draftChatConflictHint':
+      "Une tentative précédente a enregistré dans Agents un chat avec un texte ou des réglages différents. Votre brouillon est conservé. Créer un chat séparé laissera le premier intact.",
+  'createSeparateChat': "Créer un chat séparé",
   'agentsSignIn': "Connectez-vous pour utiliser les agents",
   'agentsSignInHint':
       "Les agents tournent sur vos ordinateurs et joignent l'app par votre compte. Connectez-vous dans Réglages › Synchro.",
