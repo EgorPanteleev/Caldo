@@ -17,6 +17,8 @@ import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_usage.dart';
+import '../widgets/chat_header_glass.dart';
+import '../widgets/scroll_glass.dart';
 import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/islands.dart';
@@ -1100,6 +1102,8 @@ class ChatFamilyStrip extends StatelessWidget {
     if (parent == null && children.isEmpty && onSubchat == null) {
       return const SizedBox.shrink();
     }
+    Widget glass(Widget pill) =>
+        ScrollGlass.of(context) == null ? pill : ChatHeaderGlass(child: pill);
     return SizedBox(
       height: 42,
       child: ListView(
@@ -1107,20 +1111,24 @@ class ChatFamilyStrip extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
         children: [
           if (parent != null)
-            _FamilyPill(
-              chat: parent,
-              onOpen: () => onOpen(parent.id),
-              icon: Icons.arrow_upward_rounded,
-              label: s.subchatOf,
+            glass(
+              _FamilyPill(
+                chat: parent,
+                onOpen: () => onOpen(parent.id),
+                icon: Icons.arrow_upward_rounded,
+                label: s.subchatOf,
+              ),
             ),
           for (final sub in children)
-            _FamilyPill(
-              chat: sub,
-              onOpen: () => onOpen(sub.id),
-              icon: Icons.subdirectory_arrow_right_rounded,
-              label: s.subchats,
+            glass(
+              _FamilyPill(
+                chat: sub,
+                onOpen: () => onOpen(sub.id),
+                icon: Icons.subdirectory_arrow_right_rounded,
+                label: s.subchats,
+              ),
             ),
-          if (onSubchat case final begin?) _NewSubchatPill(onTap: begin),
+          if (onSubchat case final begin?) glass(_NewSubchatPill(onTap: begin)),
         ],
       ),
     );

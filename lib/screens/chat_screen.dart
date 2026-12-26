@@ -26,6 +26,11 @@ import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../widgets/scroll_glass.dart';
+import '../widgets/terminal_lines.dart';
+import '../theme/look.dart';
+import '../theme/effect_composition.dart';
+import '../widgets/probe_rows.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'package:caldo_worker/utils/uuid.dart';
@@ -160,6 +165,8 @@ class _ChatScreenState extends State<ChatScreen> {
     ..onOutput = _typed
     ..onResize = (cols, rows, _, _) => _sized(cols, rows);
   final _controller = TerminalController();
+  final _termScroll = ScrollController();
+  final _termFocus = FocusNode();
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   final _inputKey = GlobalKey();
@@ -296,6 +303,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _inputFocus.dispose();
     _undoInput.dispose();
     _controller.dispose();
+    _termScroll.dispose();
+    _termFocus.dispose();
     super.dispose();
   }
 
@@ -2129,7 +2138,11 @@ class _ChatScreenState extends State<ChatScreen> {
                               ? const SizedBox.shrink()
                               : _terminalView(chat, live, p),
                         );
-                        if (!flush) return transcript;
+                        if (!flush) {
+                          return talking
+                              ? transcript
+                              : GlassBody(onGround: true, child: transcript);
+                        }
                         // Tint the app's themed ground in place so the list
                         // and transcript remain distinct with custom looks.
                         final ground = SurfaceBox.groundColourOf(context);
@@ -2171,7 +2184,10 @@ class _ChatScreenState extends State<ChatScreen> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && selecting) _clearSelection();
         },
-        child: _withBackSwipe(body),
+        child: ScrollGlass(
+          enabled: !flush && !ProbeRows.enabled,
+          child: _withBackSwipe(body),
+        ),
       ),
     );
   }
@@ -2373,33 +2389,41 @@ class _ChatScreenState extends State<ChatScreen> {
       cellWidth: _font * 0.6,
       padding: const Offset(TerminalFont.side, 4),
       enabled: live,
-      child: TerminalView(
-        _terminal,
-        controller: _controller,
-        theme: _theme(p),
-        backgroundOpacity: 0,
-        // An ended chat's text is made small enough for the width it was
-        // written at to fit; the view's size is only told to a live one.
-        textStyle: TerminalFont.style(
-          live || chat == null
-              ? _font
-              : _fitted(box.maxWidth - 2 * TerminalFont.side, chat.cols),
+      child: _lines(
+        TerminalView(
+          _terminal,
+          scrollController: _termScroll,
+          focusNode: _termFocus,
+          controller: _controller,
+          theme: _theme(p),
+          backgroundOpacity: 0,
+          // An ended chat's text is made small enough for the width it was
+          // written at to fit; the view's size is only told to a live one.
+          textStyle: TerminalFont.style(
+            live || chat == null
+                ? _font
+                : _fitted(box.maxWidth - 2 * TerminalFont.side, chat.cols),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            TerminalFont.side,
+            4,
+            TerminalFont.side,
+            4,
+          ),
+          // A key a time over the network is no way to type on a phone; the
+          // field below is. A desktop's keys go straight in.
+          readOnly: !onDesktop || !live,
+          hardwareKeyboardOnly: onDesktop,
+          autofocus: onDesktop,
+          keyboardAppearance: Brightness.dark,
         ),
-        padding: const EdgeInsets.fromLTRB(
-          TerminalFont.side,
-          4,
-          TerminalFont.side,
-          4,
-        ),
-        // A key a time over the network is no way to type on a phone; the
-        // field below is. A desktop's keys go straight in.
-        readOnly: !onDesktop || !live,
-        hardwareKeyboardOnly: onDesktop,
-        autofocus: onDesktop,
-        keyboardAppearance: Brightness.dark,
       ),
     ),
   );
+  Widget _lines(TerminalView view) =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? TerminalLines(view: view)
+      : view;
 }
 
 /// The side of a chat not holding it: what is going on, and a button to
@@ -3601,6 +3625,9 @@ class _TermKey extends StatelessWidget {
     final p = AppTheme.of(context);
     return SurfaceBox(
       surface: Surface.actionBars,
+      frostOnGround: !EffectComposition.liquidGlass(
+        Look.current.effectsOf(Surface.actionBars),
+      ),
       radius: BorderRadius.circular(9),
       colour: p.panel,
       child: Material(

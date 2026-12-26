@@ -258,6 +258,14 @@ class _SurfaceBoxState extends State<SurfaceBox> {
     );
     final glass = Staged(
       stages: drawn.stages,
+      fromBody:
+          widget.opaqueBackdrop &&
+          const {
+            Surface.bar,
+            Surface.islands,
+            Surface.messageBar,
+            Surface.chatIslands,
+          }.contains(widget.surface),
       child: drawn.over.isEmpty && drawn.tile == null
           ? child
           : CustomPaint(

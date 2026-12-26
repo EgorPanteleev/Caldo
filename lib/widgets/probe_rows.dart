@@ -2,8 +2,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import '../theme/effects.dart';
 import 'surface_box.dart';
+import 'scroll_glass.dart';
 
 /// Single scrolling surface used only by integration_test/scroll_probe.dart.
 /// Never share samples between screens. The production renderer keeps its
@@ -11,12 +11,12 @@ import 'surface_box.dart';
 abstract final class ProbeRows {
   static bool enabled = false;
 
-  static int captures = 0, misses = 0, layouts = 0, groups = 0;
+  static int captures = 0, layouts = 0, groups = 0;
   static int blockSize = 3;
   static String get stats =>
-      'captures=$captures strips=$misses layouts=$layouts groups=$groups';
+      'captures=$captures strips=${strips.misses} layouts=$layouts groups=$groups';
   static void clearStats() {
-    captures = misses = layouts = groups = 0;
+    captures = strips.misses = layouts = groups = 0;
   }
 
   static void begin({int rowsPerImage = 3}) {
@@ -24,7 +24,6 @@ abstract final class ProbeRows {
     blockSize = rowsPerImage;
     reset();
     enabled = true;
-    Effects.probeSigma ??= Expando<double>();
   }
 
   static void end() {
@@ -32,147 +31,27 @@ abstract final class ProbeRows {
     enabled = false;
   }
 
-  // At most twelve strips, shared only at the same blur radius. The keyed
-  // offset is in content coordinates, so a scroll can move an existing strip.
-
-  static final rows = <_RowGroup>{};
-
-  static final drawings = Expando<ui.Picture>();
-  static final tiles = <(int, int), ui.Image>{};
-  static ScrollPosition? pos;
-  static double get scroll => pos?.hasPixels == true ? pos!.pixels : 0;
-
-  static void reset() {
-    pos = null;
-    for (final i in tiles.values) {
-      drawings[i]?.dispose();
-      i.dispose();
-    }
-    tiles.clear();
-    rows.clear();
-  }
-
-  // At the test phone's density one input sample spans about 5.6 pixels.
-  // Read three standard deviations past the boundary for the Gaussian.
-  static const step = 288.0, scale = 0.5;
-  static ui.Image tile(int sig, int start, Color ground, double width) {
-    final key = (sig, start);
-    final old = tiles[key];
-    if (old != null) return old;
-    misses++;
-    final y = start * step;
-    final pad = sig * 3;
-    final rec = ui.PictureRecorder();
-    final c = Canvas(rec);
-    c.scale(scale);
-    c.translate(0, -y);
-    c.saveLayer(
-      Rect.fromLTWH(-pad.toDouble(), y - pad, width + pad * 2, step + pad * 2),
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: sig.toDouble(),
-          sigmaY: sig.toDouble(),
-          tileMode: TileMode.clamp,
-        ),
-    );
-    c.drawColor(ground, BlendMode.src);
-    final paint = Paint()..filterQuality = FilterQuality.low;
-    for (final row in rows) {
-      if (row.image == null) continue;
-      if (!row.attached) continue;
-      final top = row.top!;
-      final rect = Rect.fromLTWH(0, top, row.size.width, row.size.height);
-      if (rect.top < y + step + pad && rect.bottom > y - pad) {
-        c.drawImageRect(row.image!, Offset.zero & row.source, rect, paint);
-      }
-    }
-    c.restore();
-    final pic = rec.endRecording();
-    final image = pic.toImageSync(
-      (width * scale).ceil(),
-      (step * scale).ceil(),
-    );
-    pic.dispose();
-    if (tiles.length >= 12) {
-      final evicted = tiles.remove(tiles.keys.first)!;
-      drawings[evicted]?.dispose();
-      evicted.dispose();
-    }
-    final r = ui.PictureRecorder();
-    Canvas(r).drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, width * scale, step * scale),
-      Rect.fromLTWH(0, 0, width, step),
-      Paint()..filterQuality = FilterQuality.low,
-    );
-    drawings[image] = r.endRecording();
-    return tiles[key] = image;
-  }
-
-  static void draw(
-    Canvas canvas,
-    Offset at,
-    Offset screen,
-    Rect clip,
-    Color ground,
-    double width,
-    int sigma, {
-    Effect? lens,
-    List<Rect>? bounds,
-    double ratio = 1,
-  }) {
-    final top = screen.dy + clip.top + scroll;
-    final bottom = screen.dy + clip.bottom + scroll;
-    canvas.save();
-    canvas.translate(at.dx - screen.dx, at.dy - screen.dy - scroll);
-    for (var k = (top / step).floor(); k * step < bottom; k++) {
-      final image = tile(sigma, k, ground, width);
-      final dest = Rect.fromLTWH(0, k * step, width, step);
-      if (lens != null) {
-        final off = Offset(0, (k * step - scroll) * ratio);
-        final rects = bounds!.map((r) => r.shift(-off)).toList();
-        final shader = Effects.probeShader(
-          lens,
-          ratio,
-          rects,
-          image,
-          width * ratio,
-          step * ratio,
-        );
-        canvas.save();
-        canvas.translate(0, k * step);
-        canvas.scale(1 / ratio);
-        canvas.drawRect(
-          Offset.zero & Size(width * ratio, step * ratio),
-          Paint()..shader = shader,
-        );
-        canvas.restore();
-        shader.dispose();
-      } else {
-        canvas.drawImageRect(
-          image,
-          Rect.fromLTWH(0, 0, width * scale, step * scale),
-          dest,
-          Paint()..filterQuality = FilterQuality.low,
-        );
-      }
-    }
-    canvas.restore();
-  }
+  static final strips = GlassStrips();
+  static void reset() => strips.reset();
+  static Map<(int, int), ui.Image> get tiles => strips.tiles;
 }
 
 // Each group contributes one full-resolution picture to the list and the
 // same pixels to every blur intersecting it. Flutter revisits this layer on
 // child paint changes, even when the scroll offset stays still.
-class _RowGroup extends ContainerLayer {
+class _RowGroup extends ContainerLayer implements GlassPixels {
   final List<RenderBox> children;
   final bool up;
+  @override
   final Size size;
   final Offset offset;
   final double ratio;
   final ScrollPosition pos;
+  @override
   ui.Image? image;
+  @override
   late Size source;
+  @override
   double? top;
   _RowGroup(
     this.children,
@@ -183,28 +62,15 @@ class _RowGroup extends ContainerLayer {
     this.pos,
   );
 
-  void invalidate() {
-    final y = top;
-    if (y == null) return;
-    ProbeRows.tiles.removeWhere((key, image) {
-      final base = key.$2 * ProbeRows.step;
-      final pad = key.$1 * 3;
-      if (y < base + ProbeRows.step + pad && y + size.height > base - pad) {
-        ProbeRows.drawings[image]?.dispose();
-        image.dispose();
-        return true;
-      }
-      return false;
-    });
-  }
+  void invalidate() => ProbeRows.strips.invalidate(this);
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    ProbeRows.pos = pos;
+    ProbeRows.strips.pos = pos;
     image?.dispose();
     invalidate();
     final box = up ? children.last : children.first;
-    top = box.localToGlobal(Offset.zero).dy + ProbeRows.scroll;
+    top = box.localToGlobal(Offset.zero).dy + ProbeRows.strips.scroll;
     source = size * ratio;
     invalidate();
     ProbeRows.captures++;
@@ -219,7 +85,7 @@ class _RowGroup extends ContainerLayer {
     );
     scene.dispose();
     image = img;
-    ProbeRows.rows.add(this);
+    ProbeRows.strips.rows.add(this);
     final rec = ui.PictureRecorder();
     Canvas(rec).drawImageRect(
       img,
@@ -236,7 +102,7 @@ class _RowGroup extends ContainerLayer {
 
   @override
   void dispose() {
-    ProbeRows.rows.remove(this);
+    ProbeRows.strips.rows.remove(this);
     invalidate();
     image?.dispose();
     super.dispose();
@@ -290,16 +156,15 @@ class _StripLayer extends Layer {
   bool get alwaysNeedsAddToScene => true;
   @override
   void addToScene(ui.SceneBuilder builder) {
-    final top = at.dy + ProbeRows.scroll;
-    const step = ProbeRows.step;
     final active = builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
-    for (var k = (top / step).floor(); k * step < top + clip.height; k++) {
-      final image = ProbeRows.tile(data.sigma, k, data.ground, data.width);
-      builder.addPicture(
-        Offset(clip.left - at.dx, clip.top + k * step - top),
-        ProbeRows.drawings[image]!,
-      );
-    }
+    ProbeRows.strips.place(
+      builder,
+      clip,
+      at,
+      data.sigma,
+      data.ground,
+      data.width,
+    );
     builder.pop();
     active.dispose();
   }

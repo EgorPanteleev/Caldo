@@ -13,6 +13,7 @@ import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
 import 'probe_rows.dart';
+import 'scroll_glass.dart';
 
 /// A floating control's surface colour, fading in from clear to 80% at
 /// the screen edge.
@@ -825,6 +826,7 @@ class _Glass extends StatelessWidget {
                   // Told apart from the tab bar's and the plus's, which
                   // read the same copy ([Effects.apart]).
                   stages: band(most * Effects.headApart),
+                  fromBody: squareTab,
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -1119,23 +1121,37 @@ class _RenderPainted extends RenderProxyBox {
 class Staged extends StatelessWidget {
   final List<ImageFilter> stages;
   final bool shared;
+  final bool fromBody;
   final Widget child;
 
   const Staged({
     super.key,
     required this.stages,
+    this.fromBody = false,
     this.shared = true,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (fromBody && stages.length == 1) {
+      final sigma = Effects.gaussianSigma[stages.first];
+      final source = ScrollGlass.of(context);
+      if (source != null && sigma != null && sigma >= 6) {
+        return GlassSample(
+          source: source,
+          sigma: sigma,
+          filter: stages.first,
+          child: child,
+        );
+      }
+    }
     if (ProbeRows.enabled &&
         stages.length == 1 &&
-        Effects.probeSigma![stages.first] != null) {
+        Effects.gaussianSigma[stages.first] != null) {
       return probeGlass(
         context,
-        Effects.probeSigma![stages.first]!.round(),
+        Effects.gaussianSigma[stages.first]!.round(),
         child,
       );
     }

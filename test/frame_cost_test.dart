@@ -13,6 +13,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/surface_box.dart';
+import 'package:caldo/widgets/scroll_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,10 +29,13 @@ import 'support/test_db.dart';
 /// and the calendar to 50.
 class _Cost {
   final backdrops = <BackdropFilterLayer>[];
+  final samples = <GlassLayer>[];
   final offscreen = <Layer>[];
 
   void add(Layer layer) {
     switch (layer) {
+      case GlassLayer():
+        samples.add(layer);
       case BackdropFilterLayer():
         backdrops.add(layer);
       case OpacityLayer(:final alpha?) when alpha < 255 && alpha > 0:
@@ -380,16 +384,17 @@ void main() {
         step: -20,
         moves: 5,
         check: () {
-          final layers = _costOf(tester).backdrops;
+          final cost = _costOf(tester);
+          final layers = cost.backdrops;
           if (name == 'Dark') {
             expect(layers, isEmpty);
+            expect(cost.samples, isEmpty);
             return;
           }
-          // Header, projects, pill and plus share one copy while moving.
-          expect(layers, hasLength(4));
-          final copies = layers.map((b) => b.backdropKey).toSet();
-          expect(copies, hasLength(1));
-          expect(copies.single, isNotNull);
+          // Header, projects, pill and plus sample one page's moving rows.
+          expect(layers, isEmpty);
+          expect(cost.samples, hasLength(4));
+          expect(cost.samples.every((layer) => layer.sampled), isTrue);
         },
       );
       await tester.tapAt(const Offset(195, 384));
@@ -397,29 +402,29 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(ChatScreen), findsOneWidget);
       expect(
-        _costOf(tester).backdrops,
+        _costOf(tester).samples,
         name == 'Dark' ? isEmpty : isNotEmpty,
         reason: 'Opening chat',
       );
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       void checkChatGlass() {
-        final layers = _costOf(tester).backdrops;
+        final cost = _costOf(tester);
+        // Without runtime shaders the three lenses keep their own
+        // Gaussian filters and the composer still samples the page.
+        final midnight = name == 'Midnight Glass';
+        final fallback = midnight && !Effects.shaders;
+        expect(cost.backdrops, hasLength(fallback ? 3 : 0));
+        final samples = cost.samples;
         if (name == 'Dark') {
-          expect(layers, isEmpty);
+          expect(samples, isEmpty);
           return;
         }
-        // The three header islands share a frost and, with shaders, one
-        // lens. Midnight also frosts the composer on its own backdrop.
-        final midnight = name == 'Midnight Glass';
-        final lenses = layers
-            .where((layer) => Effects.placedStage(layer.filter!))
-            .length;
-        expect(lenses, midnight && Effects.shaders ? 1 : 0);
-        // Without runtime shaders a lens keeps its per-island Gaussian.
+        expect(samples, hasLength(midnight && !fallback ? 2 : 1));
+        expect(samples.every((layer) => layer.sampled), isTrue);
         expect(
-          layers.length - lenses,
-          midnight ? (Effects.shaders ? 2 : 4) : 1,
+          samples.where((layer) => layer.lens),
+          hasLength(midnight && Effects.shaders ? 1 : 0),
         );
       }
 
@@ -488,13 +493,15 @@ void main() {
       reason: 'The phone tab already covers the shell.',
     );
     await scroll(agentsPage, 250);
-    final shellCopy = copiesIn(bar).single;
-    expect(copiesIn(agentsPage), {shellCopy});
+    expect(copiesIn(bar), isEmpty);
+    expect(copiesIn(agentsPage), isEmpty);
+    expect(_costOf(tester).samples, hasLength(4));
 
     await tester.tap(find.descendant(of: bar, matching: find.text('Settings')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
+    final shellCopy = copiesIn(bar).single;
     final agentsCopy = copiesIn(agentsPage).single;
     final settingsCopy = copiesIn(settingsPage).single;
     expect({shellCopy, agentsCopy, settingsCopy}, hasLength(3));
