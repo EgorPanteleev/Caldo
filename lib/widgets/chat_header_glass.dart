@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import 'surface_box.dart';
+import 'probe_rows.dart';
 
 /// The back, identity, actions and usage islands sit on a single backdrop.
 /// Blur that strip once and bend it once, each pill about its own centre.
@@ -45,6 +46,8 @@ class ChatHeaderGlass extends StatelessWidget {
             lens: lens ? effect : null,
             sigma: sigma * Effects.headApart,
             ratio: MediaQuery.devicePixelRatioOf(context),
+            ground: SurfaceBox.groundColourOf(context),
+            width: MediaQuery.sizeOf(context).width,
             backdrop: BackdropGroup.of(context)?.backdropKey,
           ),
           child: _Coats(colours: over, child: controls!),
@@ -87,6 +90,8 @@ typedef _Glass = ({
   Effect? lens,
   double sigma,
   double ratio,
+  Color ground,
+  double width,
   BackdropKey? backdrop,
 });
 
@@ -109,7 +114,6 @@ class _Header extends SingleChildRenderObjectWidget {
 class _RenderHeader extends RenderProxyBox {
   _Glass config;
   _RenderHeader(this.config);
-
   @override
   bool get alwaysNeedsCompositing => true;
 
@@ -154,6 +158,30 @@ class _RenderHeader extends RenderProxyBox {
     visitChildren(collect);
     if (bounds.isNotEmpty) {
       final lens = config.lens;
+      if (ProbeRows.enabled) {
+        final top = localToGlobal(Offset.zero);
+        context.addLayer(
+          ProbeLayer((c) {
+            c.save();
+            c.clipPath(path.shift(offset));
+            ProbeRows.draw(
+              c,
+              offset,
+              top,
+              path.getBounds(),
+              config.ground,
+              config.width,
+              config.sigma.round(),
+              lens: lens,
+              bounds: bounds,
+              ratio: ratio,
+            );
+            c.restore();
+          }),
+        );
+        super.paint(context, offset);
+        return;
+      }
       if (lens != null &&
           (_lens != lens || _ratio != ratio || !listEquals(bounds, _last))) {
         _last = bounds;
