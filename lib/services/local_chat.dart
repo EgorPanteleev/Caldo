@@ -5,10 +5,11 @@ import 'package:caldo_worker/utils/uuid.dart';
 
 import 'local_connection.dart';
 
-/// The live connection belongs to exactly one private channel. Negotiate
-/// in the background so older workers and remote devices never wait for it.
+/// The live connection belongs to exactly one private channel.
 class LocalChat {
-  LocalChat({required this.active, required this.request});
+  LocalChat({required this.active, required this.request, this.shell = false});
+
+  final bool shell;
 
   final bool Function() active;
   final void Function(String nonce) request;
@@ -27,6 +28,24 @@ class LocalChat {
     return () => _output.remove(output);
   }
 
+  // An early resize or key would invalidate the first offer, and every
+  // following key would keep putting discovery off. Give the first join a
+  // single window. Retries and subsequent inbox writes never renew it.
+  Completer<void>? _opening;
+  Timer? _deadline;
+
+  void joining() {
+    if (!shell || _closed || _peer?.alive == true || _opening != null) return;
+    _opening = Completer<void>();
+    _deadline = Timer(const Duration(milliseconds: 650), _opened);
+  }
+
+  void _opened() {
+    _deadline?.cancel();
+    _opening?.complete();
+    _opening = null;
+  }
+
   void subscribed(bool online) {
     if (_closed) return;
     _online = online;
@@ -42,6 +61,7 @@ class LocalChat {
   /// Ask again when it starts instead of waiting for the discovery retry.
   void programStarted() {
     if (!_enabled || _peer?.alive == true) return;
+    joining();
     _attempt = 0;
     _check();
   }
@@ -93,6 +113,7 @@ class LocalChat {
       return;
     }
     _nonce = null;
+    _opened();
     if (peer == null || _peer?.busy == true) {
       peer?.close();
       _again(Duration(seconds: _attempt > 2 ? 60 : 10));
@@ -117,6 +138,18 @@ class LocalChat {
   /// Invalidate outstanding offers before a cloud write. The next offer
   /// requires a fresh check for earlier commands still in the inbox.
   Future<bool> deliver(ChatInput input, Future<void> Function() enqueue) async {
+    final opening = _opening;
+    if (opening != null &&
+        input.files.isEmpty &&
+        input.sender == null &&
+        const {'keys', 'size', 'line'}.contains(input.kind)) {
+      // Bound the extra wait even when no worker answers. The send queue
+      // holds subsequent input in order and can combine the unsent keys.
+      await opening.future.timeout(
+        const Duration(milliseconds: 350),
+        onTimeout: () {},
+      );
+    }
     final peer = _peer;
     if (_enabled && peer != null) {
       try {
@@ -142,6 +175,7 @@ class LocalChat {
   }
 
   void _reset() {
+    _opened();
     _timer?.cancel();
     _nonce = null;
     final peer = _peer;
