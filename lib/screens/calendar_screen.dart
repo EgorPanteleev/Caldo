@@ -258,15 +258,10 @@ class _CalendarScreenState extends State<CalendarScreen>
   double _overGrid(double lift) =>
       ((lift - _panelVisible) / GroundFade.height).clamp(0.0, 1.0);
 
-  /// The ground the add field sits on, and the colour whatever is above it
-  /// fades into — which is whatever it is actually standing over. The
-  /// calendar's black once the month is opened out, the panel's grey while
-  /// the day's tasks have the lower half of the screen, and the black again
-  /// when the keyboard has lifted the field up past the panel onto the grid:
-  /// it used to keep the panel's grey wherever it went, and rode up over
-  /// the month as a grey slab.
-  Color _groundUnderField(Color panel, Color month, double lift) => Color.lerp(
-    panel,
+  /// Follow the screen background below the grid and the calendar colour
+  /// once the month opens or the keyboard carries the field over it.
+  Color _groundUnderField(Color ground, Color month, double lift) => Color.lerp(
+    ground,
     month,
     math.max(math.max(0.0, _expansion.value), _overGrid(lift)),
   )!;
@@ -935,39 +930,40 @@ class _CalendarScreenState extends State<CalendarScreen>
                           decoration: BoxDecoration(
                             border: Border(left: BorderSide(color: p.border)),
                           ),
-                          child: SurfaceBox(
-                            surface: Surface.panel,
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: Column(
-                                children: [
-                                  Expanded(
-                                    child: Stack(
-                                      children: [
-                                        _dayPanel(
-                                          _selected,
-                                          provider,
-                                          settings,
-                                          events,
-                                          moves: false,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  child: Stack(
+                                    children: [
+                                      _dayPanel(
+                                        _selected,
+                                        provider,
+                                        settings,
+                                        events,
+                                        moves: false,
+                                      ),
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: GroundFade(
+                                          ground: SurfaceBox.groundColourOf(
+                                            context,
+                                          ),
                                         ),
-                                        Positioned(
-                                          left: 0,
-                                          right: 0,
-                                          bottom: 0,
-                                          child: GroundFade(ground: p.panel),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                  QuickAddBar(
-                                    date: _selected,
-                                    controller: _quickAdd,
-                                    onSubmit: _addQuickTask,
-                                    onFullForm: () => _openEditor(),
-                                  ),
-                                ],
-                              ),
+                                ),
+                                QuickAddBar(
+                                  date: _selected,
+                                  controller: _quickAdd,
+                                  onSubmit: _addQuickTask,
+                                  onFullForm: () => _openEditor(),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1124,9 +1120,8 @@ class _CalendarScreenState extends State<CalendarScreen>
     // The tab bar's room at the foot of the screen, which the day runs on
     // under and the field rests in.
     final foot = BarRoom.of(context);
-    final fadeMonth = monthOnGround && foot == 0
-        ? SurfaceBox.groundColourOf(context)
-        : month;
+    final fadeGround = foot == 0 ? SurfaceBox.groundColourOf(context) : p.bg;
+    final fadeMonth = monthOnGround ? fadeGround : month;
     final field = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1450,19 +1445,13 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                   panelVisible +
                                                   foot *
                                                       (1 - t.clamp(0.0, 1.0)),
-                                              child: SurfaceBox(
-                                                colour: p.panel,
-                                                surface: Surface.panel,
-                                                child: ClipRect(
-                                                  child: OverflowBox(
-                                                    alignment:
-                                                        Alignment.topCenter,
-                                                    minHeight:
-                                                        panelLayout + foot,
-                                                    maxHeight:
-                                                        panelLayout + foot,
-                                                    child: pager,
-                                                  ),
+                                              child: ClipRect(
+                                                child: OverflowBox(
+                                                  alignment:
+                                                      Alignment.topCenter,
+                                                  minHeight: panelLayout + foot,
+                                                  maxHeight: panelLayout + foot,
+                                                  child: pager,
                                                 ),
                                               ),
                                             ),
@@ -1508,7 +1497,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                     final lift = KeyboardGap.of(context);
                                     return GroundFade(
                                       ground: _groundUnderField(
-                                        p.panel,
+                                        fadeGround,
                                         fadeMonth,
                                         lift,
                                       ),
@@ -1531,7 +1520,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                           ]),
                           builder: (context, child) => SurfaceBox(
                             colour: _groundUnderField(
-                              p.panel,
+                              p.bg,
                               month,
                               KeyboardGap.of(context),
                             ),
@@ -1985,10 +1974,7 @@ class _DayPanel extends StatelessWidget {
                 : ReorderableTaskList(
                     // Room to scroll the last of the day clear of the tab
                     // bar, which it runs on under.
-                    padding: EdgeInsets.only(
-                      top: 4,
-                      bottom: 8 + BarRoom.of(context),
-                    ),
+                    bottom: BarRoom.of(context),
                     physics: physics,
                     controller: controller,
                     ground: AppTheme.of(context).panel,
@@ -2017,10 +2003,6 @@ class _DayPanel extends StatelessWidget {
 /// and the switch between the day as a list and as hours. The count and the
 /// full-form button that were once beside it were noise on a bar whose job
 /// is to say which day is below it; the switch is about that day.
-///
-/// It sits on the same ground as the day below it. A shade of its own made a
-/// band across the screen and cut the day in two — the date and the things on
-/// that date are one panel, and the bar is only the top of it.
 class _DayBar extends StatelessWidget {
   final DateTime date;
   final bool hours;

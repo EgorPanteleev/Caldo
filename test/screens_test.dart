@@ -2475,16 +2475,22 @@ void main() {
       return bytes!;
     }
 
-    // Inside the panel beside its cards, and the status bar above the month.
+    // Sample the panel's top inset, the gutter beside it and the month.
     List<Offset> at() {
       final day = tester.getRect(panel);
-      return [Offset(day.left + 2, day.center.dy), const Offset(2, 2)];
+      return [
+        Offset(day.center.dx, day.top + 2),
+        Offset(2, day.top + 2),
+        const Offset(2, 2),
+      ];
     }
 
     final red = await pixels(const Color(0xFFFF0000), at);
     final green = await pixels(const Color(0xFF00FF00), at);
     expect(red[0], green[0], reason: 'the panel shows no calendar');
-    expect(red[1], isNot(green[1]), reason: 'the head is the calendar');
+    expect(red[1], green[1], reason: 'the gutter shows no calendar');
+    expect(red[0], isNot(red[1]), reason: 'the panel stands out on Screens');
+    expect(red[2], isNot(green[2]), reason: 'the head is the calendar');
     await drainDatabase(tester);
   });
 
@@ -3033,9 +3039,32 @@ void main() {
     Finder inside(Finder child) => find.descendant(of: row, matching: child);
     expect(inside(find.byType(CardGlass)), findsNothing);
     final bounds = tester.getRect(row);
-    final panel = tester.getRect(parent);
-    expect(bounds.left, panel.left + 12);
-    expect(bounds.right, panel.right - 12);
+    final area = tester.getRect(parent);
+    final panel = find.ancestor(of: row, matching: find.byType(SliverSurface));
+    final surface = tester.widget<SliverSurface>(panel);
+    expect(surface.surface, Surface.panel);
+    expect(surface.radius, BorderRadius.circular(TaskCard.radius));
+    final background = find.descendant(
+      of: parent,
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.panel,
+      ),
+    );
+    final box = tester.getRect(background);
+    expect(box.left, area.left + 12);
+    expect(box.right, area.right - 12);
+    expect(bounds.left, box.left);
+    expect(bounds.right, box.right);
+    expect(box.bottom, bounds.bottom + 4);
+    expect(
+      find.ancestor(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.panel,
+        ),
+      ),
+      findsNothing,
+    );
     final clock = inside(find.textContaining(RegExp(r'(3|15):00')));
     expect(tester.getCenter(clock).dy, bounds.center.dy);
     expect(tester.getTopRight(clock).dx, bounds.right - 14);

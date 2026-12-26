@@ -231,22 +231,18 @@ class _DayHoursState extends State<DayHours> {
             if (widget.holidays.isNotEmpty ||
                 allDayEvents.isNotEmpty ||
                 untimed.isNotEmpty)
-              Padding(
-                padding: TaskCard.dayMarginOf(context),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...fixedCards(widget.date, widget.holidays, allDayEvents),
-                    for (final task in untimed)
-                      DayTaskRow(
-                        key: ValueKey(task.id ?? task),
-                        inPager: true,
-                        task: task,
-                        list: _listOf(task),
-                        onOpen: widget.onOpen,
-                      ),
-                  ],
-                ),
+              DayTaskPanel(
+                rows: [
+                  ...fixedCards(widget.date, widget.holidays, allDayEvents),
+                  for (final task in untimed)
+                    DayTaskRow(
+                      key: ValueKey(task.id ?? task),
+                      inPager: true,
+                      task: task,
+                      list: _listOf(task),
+                      onOpen: widget.onOpen,
+                    ),
+                ],
               ),
             SizedBox(
               key: _timeline,

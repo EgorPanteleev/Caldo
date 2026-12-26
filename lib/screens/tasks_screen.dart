@@ -25,7 +25,6 @@ import '../widgets/reorderable_task_list.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart';
 import '../widgets/slide_into_place.dart';
-import '../widgets/sliver_surface.dart';
 import '../widgets/task_card.dart';
 import '../widgets/tick_off.dart';
 import 'search_screen.dart';
@@ -550,7 +549,6 @@ class _RunOfDaysState extends State<_RunOfDays> {
   Widget _build(BuildContext context) {
     _openCounts.clear();
     final copy = Look.current.glassOf(Surface.panel) ? _panelCopy : null;
-    final panelMargin = TaskCard.dayMarginOf(context);
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
       if (widget.head != null) SliverToBoxAdapter(child: widget.head),
@@ -572,46 +570,29 @@ class _RunOfDaysState extends State<_RunOfDays> {
       _openCounts[run.id] = open;
       if (run.tasks.isEmpty && fixedCount == 0) continue;
       slivers.add(
-        SliverPadding(
+        DayTaskPanel.slivers(
           key: ValueKey(('schedule-panel', run.id)),
-          padding: panelMargin,
-          sliver: SliverSurface(
-            surface: Surface.panel,
-            colour: widget.panel,
-            backgroundCopy: copy,
-            radius: BorderRadius.circular(TaskCard.radius),
-            // Holidays and events sit above the reorder targets.
-            sliver: SliverPadding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              sliver: SliverMainAxisGroup(
-                slivers: [
-                  if (fixedCount > 0)
-                    SliverList.builder(
-                      itemCount: fixedCount,
-                      itemBuilder: (context, index) => index < run.events.length
-                          ? EventCard(event: run.events[index], day: run.day!)
-                          : HolidayCard(
-                              holiday: run.holidays[index - run.events.length],
-                            ),
-                    ),
-                  if (open > 0) _section(context, run, 0, open, run.id),
-                  if (open > 0 && open < run.tasks.length)
-                    SliverToBoxAdapter(
-                      key: ValueKey('done-${run.id}'),
-                      child: DoneDivider(count: run.tasks.length - open),
-                    ),
-                  if (open < run.tasks.length)
-                    _section(
-                      context,
-                      run,
-                      open,
-                      run.tasks.length,
-                      '${run.id}/done',
-                    ),
-                ],
+          backgroundCopy: copy,
+          // Holidays and events sit above the reorder targets.
+          rows: [
+            if (fixedCount > 0)
+              SliverList.builder(
+                itemCount: fixedCount,
+                itemBuilder: (context, index) => index < run.events.length
+                    ? EventCard(event: run.events[index], day: run.day!)
+                    : HolidayCard(
+                        holiday: run.holidays[index - run.events.length],
+                      ),
               ),
-            ),
-          ),
+            if (open > 0) _section(context, run, 0, open, run.id),
+            if (open > 0 && open < run.tasks.length)
+              SliverToBoxAdapter(
+                key: ValueKey('done-${run.id}'),
+                child: DoneDivider(count: run.tasks.length - open),
+              ),
+            if (open < run.tasks.length)
+              _section(context, run, open, run.tasks.length, '${run.id}/done'),
+          ],
         ),
       );
     }

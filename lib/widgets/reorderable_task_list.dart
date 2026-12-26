@@ -519,7 +519,7 @@ class ReorderableTaskList extends StatefulWidget {
   /// What the list is standing on, painted behind a card while it is carried.
   final Color ground;
 
-  final EdgeInsets padding;
+  final double bottom;
   final ScrollController? controller;
   final ScrollPhysics? physics;
   final bool shrinkWrap;
@@ -558,7 +558,7 @@ class ReorderableTaskList extends StatefulWidget {
     this.carry,
     this.penned = true,
     required this.onReorder,
-    this.padding = EdgeInsets.zero,
+    this.bottom = 0,
     this.controller,
     this.physics,
     this.shrinkWrap = false,
@@ -610,34 +610,31 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
     // from the list as given, not as shown: a card being ticked stays above
     // the line until its tick is over and it slides down.
     final open = openTaskCount(w.tasks);
-    final margin = TaskCard.dayMarginOf(context);
     return CustomScrollView(
       controller: w.controller,
       shrinkWrap: w.shrinkWrap,
       physics:
           w.physics ?? (w.shrinkWrap ? const ClampingScrollPhysics() : null),
       slivers: [
-        SliverPadding(
-          padding: w.padding.copyWith(left: margin.left, right: margin.right),
-          sliver: SliverMainAxisGroup(
-            slivers: [
-              SliverList.builder(
-                itemCount: fixed.length,
-                itemBuilder: (context, i) => KeyedSubtree(
-                  key: i == fixed.length - 1 ? _lastHoliday : null,
-                  child: fixed[i],
-                ),
+        DayTaskPanel.slivers(
+          bottom: w.bottom,
+          rows: [
+            SliverList.builder(
+              itemCount: fixed.length,
+              itemBuilder: (context, i) => KeyedSubtree(
+                key: i == fixed.length - 1 ? _lastHoliday : null,
+                child: fixed[i],
               ),
-              _section(context, fixed, 0, open, _list),
-              if (open < w.tasks.length) ...[
-                if (open > 0)
-                  SliverToBoxAdapter(
-                    child: DoneDivider(count: w.tasks.length - open),
-                  ),
-                _section(context, fixed, open, w.tasks.length, _doneList),
-              ],
+            ),
+            _section(context, fixed, 0, open, _list),
+            if (open < w.tasks.length) ...[
+              if (open > 0)
+                SliverToBoxAdapter(
+                  child: DoneDivider(count: w.tasks.length - open),
+                ),
+              _section(context, fixed, open, w.tasks.length, _doneList),
             ],
-          ),
+          ],
         ),
       ],
     );
