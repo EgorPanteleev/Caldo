@@ -132,6 +132,12 @@ void main() {
           tester.getBottomLeft(find.text(s.attachFile)).dy,
           inInclusiveRange(440, 480),
         );
+        expect(find.text(s.attachmentGallery), findsNothing);
+        await tester.drag(
+          find.byKey(chatGalleryHeaderKey),
+          const Offset(0, -100),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text(s.attachmentGallery));
         await tester.pumpAndSettle();
         final albums = find.byType(ListView);
@@ -142,7 +148,10 @@ void main() {
         await tester.tap(find.text('Folder 6'));
         await tester.pumpAndSettle();
         expect(find.text('Folder 6'), findsOne);
-        await tester.tap(find.byTooltip('Close'));
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(find.text('Folder 6'), findsNothing);
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(focus.hasPrimaryFocus, isTrue);
         expect(tester.testTextInput.isVisible, isTrue);

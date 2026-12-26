@@ -29,13 +29,34 @@ Color galleryControlColour(BuildContext context, Color fill) {
   );
 }
 
+class GalleryHandle extends StatelessWidget {
+  const GalleryHandle({super.key, required this.busy});
+
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 24,
+    child: Center(
+      child: Container(
+        width: 38,
+        height: 4,
+        decoration: BoxDecoration(
+          color: AppTheme.of(context).text.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: busy ? const LinearProgressIndicator() : null,
+      ),
+    ),
+  );
+}
+
 /// Floating controls stay solid over moving photos, even with glass enabled.
 class GalleryHeader extends StatelessWidget {
   const GalleryHeader({
     super.key,
     required this.fill,
     required this.album,
-    required this.expanded,
     required this.busy,
     required this.onBack,
     required this.onClose,
@@ -46,7 +67,6 @@ class GalleryHeader extends StatelessWidget {
 
   final Color fill;
   final GalleryAlbum? album;
-  final bool expanded;
   final bool busy;
   final VoidCallback onBack;
   final VoidCallback onClose;
@@ -61,6 +81,8 @@ class GalleryHeader extends StatelessWidget {
   }
 
   Future<void> _albums(BuildContext context) async {
+    // Closing the keyboard can take the header out of the still-open sheet.
+    final sheet = ModalRoute.of(context);
     final result = await showIslandPopup<GalleryAlbum>(
       context: context,
       anchor: _bounds(context).deflate(6),
@@ -72,10 +94,11 @@ class GalleryHeader extends StatelessWidget {
       ],
       child: _Albums(cover: cover),
     );
-    if (context.mounted && result != null) onAlbum?.call(result);
+    if (sheet?.isCurrent == true && result != null) onAlbum?.call(result);
   }
 
   Future<void> _more(BuildContext context) async {
+    final sheet = ModalRoute.of(context);
     final action = await showCornerMenu<VoidCallback>(
       context: context,
       anchor: _bounds(context),
@@ -90,7 +113,7 @@ class GalleryHeader extends StatelessWidget {
         ),
       ],
     );
-    if (context.mounted) action?.call();
+    if (sheet?.isCurrent == true) action?.call();
   }
 
   @override
@@ -122,24 +145,9 @@ class GalleryHeader extends StatelessWidget {
           children: [
             pill(
               IconButton(
-                tooltip: expanded
-                    ? words.backButtonTooltip
-                    : words.closeButtonTooltip,
-                onPressed: busy
-                    ? null
-                    : expanded
-                    ? onBack
-                    : onClose,
-                icon: AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 230),
-                  child: Icon(
-                    expanded ? Icons.arrow_back_rounded : Icons.close,
-                    key: ValueKey(expanded),
-                    color: p.text,
-                  ),
-                ),
+                tooltip: words.backButtonTooltip,
+                onPressed: busy ? null : onBack,
+                icon: Icon(Icons.arrow_back_rounded, color: p.text),
               ),
             ),
             Expanded(

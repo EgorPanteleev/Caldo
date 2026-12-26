@@ -11,21 +11,18 @@ class GalleryMonth extends StatelessWidget {
     super.key,
     required this.scroll,
     required this.month,
-    required this.expanded,
     required this.fill,
   });
 
   final ScrollController scroll;
   final ValueListenable<DateTime?> month;
-  final ValueListenable<bool> expanded;
   final Color fill;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([month, expanded]),
-    builder: (context, _) {
-      final date = month.value;
-      if (!expanded.value || date == null) return const SizedBox.shrink();
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: month,
+    builder: (context, date, _) {
+      if (date == null) return const SizedBox.shrink();
       final p = AppTheme.of(context);
       final pill = ShapeDecoration(
         color: galleryControlColour(context, fill),

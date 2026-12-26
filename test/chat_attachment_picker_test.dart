@@ -8,6 +8,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:caldo/widgets/gallery_camera.dart';
+import 'package:caldo/widgets/gallery_header.dart';
 import 'package:caldo/widgets/gallery_placeholder.dart';
 import 'package:caldo/widgets/gallery_video.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
@@ -53,6 +54,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  final heading = find.byKey(chatGalleryHeaderKey);
+
+  Future<void> expand(WidgetTester tester) async {
+    await tester.drag(heading, Offset(0, -tester.getTopLeft(heading).dy));
+    await tester.pumpAndSettle();
+  }
+
   Finder tile(String id, {bool skipOffstage = true}) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == '$id.jpg',
     skipOffstage: skipOffstage,
@@ -69,7 +77,6 @@ void main() {
   Future<void> expectContinuousReturn(
     WidgetTester tester,
     ScrollController controller,
-    Finder heading,
   ) async {
     final expanded = tester.getTopLeft(heading).dy;
     expect(controller.offset, greaterThan(0));
@@ -109,6 +116,46 @@ void main() {
     expect(flight, findsNothing);
   }
 
+  testWidgets('only full height shows the Gallery controls', (tester) async {
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
+      (_) {},
+    );
+
+    void expectHandle() {
+      expect(find.byType(GalleryHandle), findsOne);
+      expect(find.byType(GalleryHeader), findsNothing);
+      expect(find.text(s.attachmentGallery), findsNothing);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byTooltip(s.chatMore), findsNothing);
+    }
+
+    expectHandle();
+    expect(tester.getTopLeft(tile('1')).dy - tester.getTopLeft(heading).dy, 24);
+    await tester.drag(heading, const Offset(0, -140));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, inExclusiveRange(0, 252));
+    expectHandle();
+
+    final drag = await tester.startGesture(tester.getCenter(heading));
+    await drag.moveBy(const Offset(0, -140));
+    await tester.pumpAndSettle();
+    expect(find.byType(GalleryHandle), findsNothing);
+    expect(find.text(s.attachmentGallery), findsOne);
+    expect(find.byTooltip('Back'), findsOne);
+    expect(find.byTooltip(s.chatMore), findsOne);
+    await drag.moveBy(const Offset(0, 12));
+    await tester.pump();
+    expectHandle();
+    await drag.cancel();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expectHandle();
+  });
+
   testWidgets('the gallery fits above an open keyboard and follows it down', (
     tester,
   ) async {
@@ -125,6 +172,35 @@ void main() {
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(footer).dy, greaterThan(640));
+  });
+
+  testWidgets('a keyboard resize can hide the header during album selection', (
+    tester,
+  ) async {
+    tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+    await show(tester, (call) async {
+      switch (call.method) {
+        case 'galleryPage':
+          return galleryOf([
+            call.arguments['bucket'] == '42' ? 'saved' : 'recent',
+          ]);
+        case 'galleryAlbums':
+          return [
+            {'name': 'Saved', 'cover': 'saved', 'count': 1, 'bucket': '42'},
+          ];
+      }
+      return null;
+    }, (_) {});
+    await expand(tester);
+    await tester.tap(find.text(s.attachmentGallery));
+    await tester.pumpAndSettle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.byType(GalleryHandle), findsOne);
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(tile('saved'), findsOne);
+    expect(tile('recent'), findsNothing);
   });
 
   testWidgets(
@@ -166,6 +242,7 @@ void main() {
       final title = find.text(s.attachmentGallery);
       await tester.tap(markIn(tile('1')));
       await tester.pumpAndSettle();
+      await expand(tester);
       await tester.tap(title);
       await tester.pumpAndSettle();
       expect(find.text(s.attachmentAllMedia), findsOne);
@@ -223,6 +300,7 @@ void main() {
         }
         return null;
       }, (_) {});
+      await expand(tester);
       final grid = tester.widget<CustomScrollView>(
         find.byKey(chatGalleryGridKey),
       );
@@ -264,9 +342,7 @@ void main() {
         ],
       };
     }, (_) {});
-    final heading = find.text(s.attachmentGallery);
-    await tester.drag(heading, const Offset(0, -252));
-    await tester.pumpAndSettle();
+    await expand(tester);
     expect(find.text('December 2026'), findsOne);
     expect(
       tester.getCenter(find.byIcon(Icons.arrow_drop_down)).dx,
@@ -293,6 +369,7 @@ void main() {
       }
       return null;
     }, (_) {});
+    await expand(tester);
     await tester.tap(find.byTooltip(s.chatMore));
     await tester.pumpAndSettle();
     await tester.tap(find.text(s.attachmentBrowsePhotos));
@@ -376,8 +453,7 @@ void main() {
       }
     }, (result) => picked = result);
 
-    await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     final clip = find.byWidgetPredicate(
       (widget) => widget is Semantics && widget.properties.label == 'clip.mp4',
     );
@@ -453,7 +529,7 @@ void main() {
     expect(camera.disposed, 2);
     expect(camera.opened, 3);
 
-    await tester.tap(find.byIcon(Icons.close));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(camera.disposed, 3);
   });
@@ -518,7 +594,7 @@ void main() {
         expect(camera.opened, pageFails ? 1 : 2);
         expect(accessChecks, pageFails ? 1 : 2);
 
-        await tester.tap(find.byIcon(Icons.close));
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(camera.disposed, camera.opened);
       },
@@ -542,10 +618,8 @@ void main() {
           return null;
       }
     }, (result) => picked = result);
-    final heading = find.text(s.attachmentGallery);
     final collapsedAt = tester.getTopLeft(heading).dy;
-    await tester.drag(heading, const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     expect(tester.getTopLeft(heading).dy, lessThan(collapsedAt));
 
     for (final id in ['2', '3', '2', '1']) {
@@ -778,12 +852,10 @@ void main() {
     );
     final grid = find.byType(CustomScrollView);
     final controller = tester.widget<CustomScrollView>(grid).controller!;
-    final heading = find.text(s.attachmentGallery);
     final compact = tester.getTopLeft(heading).dy;
     final back = find.byTooltip('Back');
     expect(back, findsNothing);
-    await tester.drag(heading, const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     final expanded = tester.getTopLeft(heading).dy;
     await tester.drag(grid, const Offset(0, -400));
     await tester.pumpAndSettle();
@@ -797,7 +869,7 @@ void main() {
     expect(back, findsOneWidget);
     await tester.tap(back);
     await tester.pump();
-    await expectContinuousReturn(tester, controller, heading);
+    await expectContinuousReturn(tester, controller);
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
@@ -838,13 +910,15 @@ void main() {
       (_) {},
     );
     final grid = find.byKey(chatGalleryGridKey);
-    final heading = find.text(s.attachmentGallery);
     final back = find.byTooltip('Back');
-    await tester.drag(grid, const Offset(0, -180));
-    await tester.pumpAndSettle();
+    await expand(tester);
     expect(back, findsOneWidget);
 
     tester.view.physicalSize = const Size(360, 2000);
+    await tester.pumpAndSettle();
+    expect(back, findsNothing);
+    expect(find.byType(GalleryHandle), findsOne);
+    await tester.drag(heading, const Offset(0, -500));
     await tester.pumpAndSettle();
     final controller = tester.widget<CustomScrollView>(grid).controller!;
     expect(controller.offset, 0);
@@ -865,11 +939,9 @@ void main() {
           call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
       (_) {},
     );
-    final heading = find.text(s.attachmentGallery);
     double top() => tester.getTopLeft(heading).dy;
     final compact = top();
-    await tester.drag(heading, const Offset(0, -180));
-    await tester.pumpAndSettle();
+    await expand(tester);
     final expanded = top();
 
     await tester.tap(find.byTooltip('Back'));
@@ -897,7 +969,6 @@ void main() {
       (_) {},
     );
     final grid = find.byKey(chatGalleryGridKey);
-    final heading = find.text(s.attachmentGallery);
     final compact = tester.getTopLeft(heading).dy;
     await tester.drag(grid, const Offset(0, -400));
     await tester.pumpAndSettle();
@@ -906,7 +977,7 @@ void main() {
 
     await tester.fling(grid, const Offset(0, 65), 2200);
     await tester.pump();
-    await expectContinuousReturn(tester, scroll, heading);
+    await expectContinuousReturn(tester, scroll);
     await tester.pumpAndSettle();
     expect(scroll.offset, 0);
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
@@ -923,7 +994,6 @@ void main() {
       (_) {},
     );
     final grid = find.byKey(chatGalleryGridKey);
-    final heading = find.text(s.attachmentGallery);
     final compact = tester.getTopLeft(heading).dy;
     await tester.drag(grid, const Offset(0, -250));
     await tester.pumpAndSettle();
@@ -957,10 +1027,8 @@ void main() {
           call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
       (_) {},
     );
-    final heading = find.text(s.attachmentGallery);
     final initial = tester.getTopLeft(heading).dy;
-    await tester.drag(heading, const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     expect(tester.getTopLeft(heading).dy, lessThan(initial));
     await tester.drag(tile('1'), const Offset(0, 115));
     await tester.pumpAndSettle();
@@ -994,10 +1062,8 @@ void main() {
           call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
       (_) {},
     );
-    final heading = find.text(s.attachmentGallery);
     final initial = tester.getTopLeft(heading).dy;
-    await tester.drag(heading, const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     expect(tester.getTopLeft(heading).dy, lessThan(initial));
     await tester.fling(tile('1'), const Offset(0, 60), 1200);
     await tester.pumpAndSettle();
@@ -1015,7 +1081,6 @@ void main() {
     );
     final grid = find.byKey(chatGalleryGridKey);
     final scroll = tester.widget<CustomScrollView>(grid).controller!;
-    final heading = find.text(s.attachmentGallery);
     final initial = tester.getTopLeft(heading).dy;
     final firstRow = tile('0');
     final rowStart = tester.getTopLeft(firstRow).dy;
@@ -1186,7 +1251,6 @@ void main() {
     await first.up();
     await tester.pump();
 
-    final heading = find.text(s.attachmentGallery);
     final released = tester.getTopLeft(heading).dy;
     await tester.pump(const Duration(milliseconds: 350));
     expect(tester.getTopLeft(heading).dy, closeTo(released, 0.1));
@@ -1208,9 +1272,7 @@ void main() {
           call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
       (_) {},
     );
-    final heading = find.text(s.attachmentGallery);
-    await tester.drag(heading, const Offset(0, -250));
-    await tester.pumpAndSettle();
+    await expand(tester);
     final expanded = tester.getTopLeft(heading).dy;
     final pull = await tester.startGesture(tester.getCenter(tile('1')));
     await pull.moveBy(const Offset(0, 22));
@@ -1248,7 +1310,6 @@ void main() {
       (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
       (_) {},
     );
-    final heading = find.text(s.attachmentGallery);
     final initial = tester.getTopLeft(heading).dy;
     final drag = await tester.startGesture(tester.getCenter(heading));
     await drag.moveBy(const Offset(0, 22));
@@ -1297,8 +1358,7 @@ void main() {
       final filters = find.byType(BackdropFilter);
       expect(filters, findsNothing);
       final grid = find.byType(CustomScrollView);
-      await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
-      await tester.pumpAndSettle();
+      await expand(tester);
       final back = find.widgetWithIcon(IconButton, Icons.arrow_back_rounded);
       expect(
         tester.element(back).findAncestorWidgetOfExactType<Material>()!.color,
@@ -1411,7 +1471,7 @@ void main() {
       expect(tile(id).hitTestable(), findsOneWidget);
       pending[id]!.complete(null);
     }
-    Navigator.of(tester.element(find.text(s.attachmentGallery))).pop();
+    Navigator.of(tester.element(heading)).pop();
     await tester.pumpAndSettle();
     for (final read in pending.values) {
       if (!read.isCompleted) read.complete(null);
