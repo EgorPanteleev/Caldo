@@ -2021,7 +2021,7 @@ void main() {
       final notice = find.textContaining('Desk has been offline since');
       expect(notice, findsOneWidget);
       expect(bottomFade, findsNothing);
-      expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
+      expect(tester.widget<TalkOverlap>(find.byType(TalkOverlap)).height, 0);
       expect(
         tester.getRect(viewport).bottom,
         lessThan(tester.getRect(notice).top),
@@ -3526,6 +3526,65 @@ void main() {
         'body': {'text': 'First message'},
       },
     ];
+
+    testWidgets(
+      'keyboard slides keep the message slivers and history in place',
+      (tester) async {
+        await openBegun(
+          tester,
+          id: 'keyboard-slide',
+          items: [
+            for (var i = 30; i > 0; i--)
+              {
+                'id': 'm$i',
+                'seq': i,
+                'kind': 'text',
+                'body': {'text': 'Message $i'},
+              },
+          ],
+        );
+        await tester.showKeyboard(draftField);
+        await tester.pump(const Duration(milliseconds: 300));
+        final view = find.descendant(
+          of: find.byType(TalkView),
+          matching: find.byType(CustomScrollView),
+        );
+        CustomScrollView scroll() => tester.widget<CustomScrollView>(view);
+        final transcript = scroll();
+        final field = tester.getTopLeft(draftField).dy;
+        final latest = saidInTalk('Message 30');
+        final last = tester.getTopLeft(latest).dy;
+        Future<void> slide(double height) async {
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: height * tester.view.devicePixelRatio,
+          );
+          await tester.pump(const Duration(milliseconds: 8));
+          expect(
+            tester.getTopLeft(draftField).dy,
+            closeTo(field - height, .01),
+          );
+          expect(scroll(), same(transcript));
+        }
+
+        for (final height in [20.1, 109.0, 269.9, 184.2, 37.8, 0.0]) {
+          await slide(height);
+          expect(tester.getTopLeft(latest).dy, closeTo(last - height, .01));
+        }
+        final position = transcript.controller!.position;
+        position.jumpTo(position.maxScrollExtent - 420);
+        await tester.pump();
+        final message = saidInTalk('Message 20');
+        final reading = tester.getTopLeft(message);
+        final jump = find.byIcon(Icons.keyboard_arrow_down_rounded);
+        final button = tester.getTopLeft(jump).dy;
+        for (final height in [109.0, 269.9, 37.8, 0.0]) {
+          await slide(height);
+          expect(tester.getTopLeft(message), reading);
+          expect(tester.getTopLeft(jump).dy, closeTo(button - height, .01));
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     Future<void> tapAction(WidgetTester tester, Finder target) async {
       await tester.tapAt(tester.getCenter(target));
@@ -5195,7 +5254,10 @@ void main() {
         final fade = find.byWidgetPredicate(
           (w) => w is EdgeFade && w.surface == Surface.messageBar,
         );
-        expect(tester.widget<TalkView>(talk).bottomOverlap, greaterThan(0));
+        expect(
+          tester.widget<TalkOverlap>(find.byType(TalkOverlap)).height,
+          greaterThan(0),
+        );
         expect(tester.getRect(view).bottom, closeTo(screen.bottom, 1));
         expect(tester.getRect(fade).bottom, screen.bottom);
         expect(

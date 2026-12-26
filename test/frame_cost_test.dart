@@ -30,10 +30,13 @@ import 'support/test_db.dart';
 class _Cost {
   final backdrops = <BackdropFilterLayer>[];
   final samples = <GlassLayer>[];
+  int cachedRows = 0;
   final offscreen = <Layer>[];
 
   void add(Layer layer) {
     switch (layer) {
+      case GlassPixels(image: != null):
+        cachedRows++;
       case GlassLayer():
         samples.add(layer);
       case BackdropFilterLayer():
@@ -485,6 +488,25 @@ void main() {
       final before = tester.widget<CustomScrollView>(transcript);
       // Measuring the history extent must stay in layout during a fling.
       expect(before.slivers.first, isA<SliverPadding>());
+      // Opening the keyboard moves cached rows up. On dismissal only rows
+      // that left the layout cache should need another image.
+      final captures = profile.captures;
+      final initial = _costOf(tester).cachedRows;
+      for (final inset in [48.0, 306.0, 759.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(tester.widget<CustomScrollView>(transcript), same(before));
+        expect(profile.captures, captures);
+        checkChatGlass();
+      }
+      final evicted = initial - _costOf(tester).cachedRows;
+      for (final inset in [518.0, 106.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(tester.widget<CustomScrollView>(transcript), same(before));
+        expect(profile.captures - captures, lessThanOrEqualTo(evicted));
+        checkChatGlass();
+      }
       await dragAndFling(
         tester,
         transcript,

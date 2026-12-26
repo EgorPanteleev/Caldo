@@ -153,6 +153,40 @@ void main() {
     expect(find.textContaining('CPU'), findsNothing);
   });
 
+  testWidgets('the keyboard moves and scales the same monitor snapshot', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(384, 832);
+    addTearDown(tester.view.reset);
+    PerfHud.shown.value = true;
+    await tester.runAsync(() => Tweaks.instance.setOn(true));
+    await tester.pumpWidget(app);
+    final image = find
+        .ancestor(of: fps, matching: find.byType(SnapshotWidget))
+        .first;
+    final panel = find
+        .ancestor(of: fps, matching: find.byType(GestureDetector))
+        .first;
+    final snapshot = tester.widget<SnapshotWidget>(image);
+    final size = tester.getSize(image);
+    final start = tester.getRect(panel);
+    var clears = 0;
+    snapshot.controller.addListener(() => clears++);
+    for (final height in [20.1, 109.0, 269.9, 650.0, 184.2, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: height);
+      await tester.pump(const Duration(milliseconds: 8));
+      expect(clears, 0);
+      expect(tester.widget<SnapshotWidget>(image), same(snapshot));
+      expect(tester.getSize(image), size);
+      final bounds = tester.getRect(panel);
+      expect(bounds.bottom, lessThanOrEqualTo(832 - height));
+      if (height == 650) expect(bounds.height, lessThan(start.height));
+    }
+    expect(tester.getRect(panel), start);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('monitor and recording share one probe until both stop', (
     tester,
   ) async {

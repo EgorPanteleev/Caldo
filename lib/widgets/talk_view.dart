@@ -42,6 +42,31 @@ import 'scroll_glass.dart';
 /// from it: [line] shown above the first item said after [at].
 typedef TalkMark = ({String id, DateTime at, Widget line});
 
+/// How far the transcript extends behind the floating composer. Only the
+/// viewport, its trailing space and the jump button follow each keyboard
+/// frame. The message lists and their delegates stay mounted unchanged.
+class TalkOverlap extends InheritedWidget {
+  final double height;
+
+  const TalkOverlap({super.key, required this.height, required super.child});
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TalkOverlap>()?.height ?? 0;
+
+  /// Measure above the header so the difference covers only the footer,
+  /// including in a wide window where the header takes its own space.
+  static Widget behind({required double? height, required Widget child}) =>
+      LayoutBuilder(
+        builder: (_, pane) => TalkOverlap(
+          height: height == null ? 0 : max(0, height - pane.maxHeight),
+          child: child,
+        ),
+      );
+
+  @override
+  bool updateShouldNotify(TalkOverlap oldWidget) => height != oldWidget.height;
+}
+
 /// A conversation with an agent: the user's and agent's messages in
 /// Markdown, each tool as one line that opens to what it did, and
 /// permission questions with their buttons.
@@ -79,10 +104,6 @@ class TalkView extends StatefulWidget {
   /// Room left at the top and foot of the list.
   final EdgeInsets padding;
 
-  /// Extra viewport behind the composer and system gesture area, also
-  /// reserved in the scroll extent so the latest message settles above it.
-  final double bottomOverlap;
-
   /// Where the chat was last read on the account, so it opens at what came
   /// while it was left, marked, and keeps how far it is read now; null to
   /// open at the foot and mark nothing.
@@ -118,7 +139,6 @@ class TalkView extends StatefulWidget {
     this.onAllow,
     this.usage,
     this.padding = EdgeInsets.zero,
-    this.bottomOverlap = 0,
     this.unread,
     this.marks = const [],
     this.onMessage,
@@ -443,7 +463,7 @@ class TalkViewState extends State<TalkView>
       final sliver = _liveStart.currentContext?.findRenderObject();
       if (sliver is! RenderSliverMultiBoxAdaptor) return;
       final viewport = RenderAbstractViewport.of(sliver);
-      final bottom = _scroll.position.viewportDimension - widget.bottomOverlap;
+      final bottom = context.size!.height;
       final latest = feed.latestConfirmedSeq;
       var through = _readThrough;
       for (
@@ -913,7 +933,6 @@ class TalkViewState extends State<TalkView>
     if (live >= 0 && items.skip(live + 1).any((item) => item.kind == 'user')) {
       live = -1;
     }
-    _trackRead();
     // Stamp the user's words, the lead-in to a tool bubble and the agent's
     // last answer once the turn ends, so its time stays still while working.
     final stamped = <int>{};
@@ -984,46 +1003,50 @@ class TalkViewState extends State<TalkView>
                   builder: (context, pieces, _) => _foot(pieces),
                 ),
         ),
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom:
-                widget.padding.bottom + widget.bottomOverlap + 12 - lastInset,
+        Builder(
+          builder: (context) => SliverPadding(
+            padding: EdgeInsets.only(
+              bottom:
+                  widget.padding.bottom +
+                  TalkOverlap.of(context) +
+                  12 -
+                  lastInset,
+            ),
           ),
         ),
       ],
     );
-    final down = Positioned(
-      right: 14,
-      bottom: widget.padding.bottom + widget.bottomOverlap + 12,
-      child: ListenableBuilder(
-        listenable: _downRevision,
-        builder: (context, _) {
-          final unread = _atFoot || !_placed
-              ? 0
-              : _unreadAfter(feed, _readThrough);
-          return _far || unread > 0
-              ? _DownButton(count: unread, onTap: _toFoot)
-              : const SizedBox.shrink();
-        },
-      ),
+    final down = ListenableBuilder(
+      listenable: _downRevision,
+      builder: (context, _) {
+        final unread = _atFoot || !_placed
+            ? 0
+            : _unreadAfter(feed, _readThrough);
+        return _far || unread > 0
+            ? _DownButton(count: unread, onTap: _toFoot)
+            : const SizedBox.shrink();
+      },
+    );
+    final messages = SelectionArea(
+      child: GlassBody(child: widget.wrapScroll?.call(scroll) ?? scroll),
     );
     return LayoutBuilder(
       builder: (context, box) {
-        final height = box.maxHeight + widget.bottomOverlap;
+        final overlap = TalkOverlap.of(context);
+        final height = box.maxHeight + overlap;
+        _trackRead();
         return OverflowBox(
           alignment: Alignment.topCenter,
           minHeight: height,
           maxHeight: height,
           child: Stack(
             children: [
-              Positioned.fill(
-                child: SelectionArea(
-                  child: GlassBody(
-                    child: widget.wrapScroll?.call(scroll) ?? scroll,
-                  ),
-                ),
+              Positioned.fill(child: messages),
+              Positioned(
+                right: 14,
+                bottom: widget.padding.bottom + overlap + 12,
+                child: down,
               ),
-              down,
             ],
           ),
         );

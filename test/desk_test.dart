@@ -1003,7 +1003,7 @@ void main() {
         expect(transcript.bottom, bottom.top);
         expect(inChat(find.byType(Island)), findsNothing);
         expect(inChat(find.byTooltip('Back')), findsNothing);
-        expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
+        expect(tester.widget<TalkOverlap>(find.byType(TalkOverlap)).height, 0);
         expect(inChat(find.byType(ChatComposer)), findsOneWidget);
       }
 

@@ -1759,11 +1759,13 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           body: Column(
             children: [
               Expanded(
-                child: TalkView(
-                  feed: feed,
-                  working: false,
-                  onAnswer: (_, _, _) {},
-                  bottomOverlap: overlap,
+                child: TalkOverlap(
+                  height: overlap,
+                  child: TalkView(
+                    feed: feed,
+                    working: false,
+                    onAnswer: (_, _, _) {},
+                  ),
                 ),
               ),
               const SizedBox(key: composerKey, height: overlap),

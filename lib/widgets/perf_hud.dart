@@ -115,11 +115,35 @@ class _HudState extends State<_Hud> {
 
   @override
   Widget build(BuildContext context) {
+    final rate = View.of(context).display.refreshRate;
+    // Keep changing keyboard insets out of the snapshot's dependencies.
+    // Even when space gets tight, scale the cached pixels at their usual size.
+    final panel = FittedBox(
+      key: _box,
+      fit: BoxFit.scaleDown,
+      child: RepaintBoundary(
+        child: SnapshotWidget(
+          controller: _snapshot,
+          autoresize: true,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: _Panel(
+              reading: _reading,
+              hz: rate > 0 ? rate : 60,
+              collapsed: _collapsed,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Builder(builder: (context) => _place(context, panel));
+  }
+
+  Widget _place(BuildContext context, Widget panel) {
     final padding =
         MediaQuery.paddingOf(context) +
         MediaQuery.viewInsetsOf(context) +
         const EdgeInsets.all(10);
-    final rate = View.of(context).display.refreshRate;
     return Positioned.fill(
       child: Padding(
         padding: padding,
@@ -134,24 +158,7 @@ class _HudState extends State<_Hud> {
               final origin = box.localToGlobal(Offset.zero) - padding.topLeft;
               setState(() => _at = origin + d.delta);
             },
-            child: RepaintBoundary(
-              key: _box,
-              child: SnapshotWidget(
-                controller: _snapshot,
-                autoresize: true,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: _Panel(
-                      reading: _reading,
-                      hz: rate > 0 ? rate : 60,
-                      collapsed: _collapsed,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            child: panel,
           ),
         ),
       ),
