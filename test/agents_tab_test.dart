@@ -4889,13 +4889,11 @@ void main() {
           }
 
           await tester.runAsync(() async {
-            uploads[0].complete(
-              http.Response('{"message":"Unavailable"}', 500),
-            );
+            uploads[0].complete(http.Response('{"message":"Refused"}', 403));
             await Future<void>.delayed(const Duration(milliseconds: 20));
           });
           await tester.pump();
-          expect(find.text(s.chatFilesFailed), findsOneWidget);
+          expect(find.text(s.chatFilesFailed(attachment.name)), findsOneWidget);
           expect(deliveries, isEmpty);
           expect(copy.existsSync(), isTrue);
           expect(
@@ -4950,6 +4948,61 @@ void main() {
         },
       );
     }
+
+    testWidgets('a lost inbox receipt after upload warns before resending', (
+      tester,
+    ) async {
+      const id = 'unconfirmed-attachment';
+      const file = Attachment(
+        file: 'picked/a.txt',
+        name: 'a.txt',
+        mime: 'text/plain',
+        size: 5,
+      );
+      final attachments = Attachments.instance;
+      final originalDir = attachments.dir;
+      final temp = Directory.systemTemp.createTempSync('caldo_lost_receipt');
+      attachments.dir = temp.path;
+      addTearDown(() {
+        attachments.dir = originalDir;
+        temp.deleteSync(recursive: true);
+      });
+      final copy = attachments.fileOf(file)!
+        ..createSync(recursive: true)
+        ..writeAsStringSync('bytes');
+      final requests = <String>[];
+      final submitted = Completer<void>();
+      await openBegun(
+        tester,
+        id: id,
+        files: const [file],
+        respond: (request) {
+          if (request.method != 'POST') return null;
+          final name = request.url.pathSegments.last;
+          if (name == 'picked') {
+            requests.add(name);
+            return http.Response('{"Key":"me/$id/picked"}', 200);
+          }
+          if (name == 'chat_in') {
+            requests.add(name);
+            submitted.complete();
+            throw http.ClientException('Lost receipt');
+          }
+          return null;
+        },
+      );
+      await sendDraft(tester);
+      await tester.runAsync(
+        () => submitted.future.timeout(const Duration(seconds: 5)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(requests, ['picked', 'chat_in']);
+      expect(find.text(S.forCode('en').chatUnconfirmed), findsOneWidget);
+      expect(copy.existsSync(), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets(
       'Linux clipboard images stage for Send and text still pastes normally',
       (tester) async {

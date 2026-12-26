@@ -6,6 +6,7 @@ import 'dart:math' show min;
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_uploads.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -88,6 +89,107 @@ void main() {
     },
   );
 
+  group('chat upload recovery', () {
+    const files = [
+      Attachment(
+        file: 'video/a.mp4',
+        name: 'a.mp4',
+        mime: 'video/mp4',
+        size: 5,
+      ),
+      Attachment(
+        file: 'log/a.json',
+        name: 'a.json',
+        mime: 'application/json',
+        size: 5,
+      ),
+    ];
+    final agents = Agents.instance;
+    final attachments = Attachments.instance;
+    final requests = <String>[];
+
+    setUp(() async {
+      requests.clear();
+      final oldDir = attachments.dir;
+      attachments.dir = p.join(root.path, 'recovery');
+      addTearDown(() {
+        attachments.dir = oldDir;
+        agents.clientForTest = null;
+      });
+      for (final file in files) {
+        final copy = attachments.fileOf(file)!;
+        await copy.parent.create(recursive: true);
+        await copy.writeAsString('bytes');
+      }
+    });
+
+    Future<void> connect(MockClientHandler handle) async {
+      agents.clientForTest = await signIn('https://local.invalid', 'me', (
+        request,
+      ) {
+        requests.add(request.url.pathSegments.last);
+        return handle(request);
+      });
+    }
+
+    test('only the interrupted file repeats before one inbox insert', () async {
+      await connect((request) async {
+        if (requests.last == 'chat_in') {
+          final row = jsonDecode(request.body) as Map;
+          expect(row['data'], 'Recording');
+          expect(
+            [for (final file in row['files']) file['key']],
+            ['retry/video', 'retry/log'],
+          );
+          return http.Response('', 201, request: request);
+        }
+        expect(request.headers['x-upsert'], 'true');
+        expect(
+          request.url.path,
+          '/storage/v1/object/chat-files/me/retry/${requests.last}',
+        );
+        if (requests.length == 2) throw http.ClientException('Disconnected');
+        if (requests.length == 3) return http.Response('Busy', 503);
+        return http.Response('{"Key":"me/retry/${requests.last}"}', 200);
+      });
+      await agents.line('retry', 'Recording', files: files);
+      expect(requests, ['video', 'log', 'log', 'log', 'chat_in']);
+    });
+
+    test('a sustained outage stops with both copies still available', () async {
+      await connect((_) async => http.Response('Unavailable', 500));
+      await expectLater(
+        agents.line('outage', '', files: files),
+        throwsA(
+          isA<ChatUploadFailure>().having(
+            (e) => e.temporary,
+            'temporary',
+            isTrue,
+          ),
+        ),
+      );
+      expect(requests, ['video', 'video', 'video']);
+      expect(files.every(attachments.has), isTrue);
+    });
+
+    test('changing clients cancels the next attempt', () async {
+      final next = await signIn(
+        'https://other.invalid',
+        'me',
+        (_) async => fail('Wrong client'),
+      );
+      await connect((_) async {
+        agents.clientForTest = next;
+        return http.Response('Busy', 503);
+      });
+      await expectLater(
+        agents.line('switch', '', files: files),
+        throwsStateError,
+      );
+      expect(requests, ['video']);
+    });
+  });
+
   test('a picked photo is sized locally before its upload finishes', () async {
     final uploads = <Completer<http.Response>>[
       Completer<http.Response>(),
@@ -129,7 +231,16 @@ void main() {
 
     final original = agents.talk('outgoing');
     final failed = agents.line('outgoing', '', over: original, files: [photo]);
-    final failure = expectLater(failed, throwsA(isA<StorageException>()));
+    final failure = expectLater(
+      failed,
+      throwsA(
+        isA<ChatUploadFailure>().having(
+          (e) => e.temporary,
+          'temporary',
+          isFalse,
+        ),
+      ),
+    );
     final pending = original.items.single;
     original.dispose();
     final feed = agents.talk('outgoing');
@@ -141,7 +252,7 @@ void main() {
     expect(showing.size, const Size(20, 40));
     expect(showing.image, isA<FileImage>());
     expect(deliveries, isEmpty);
-    uploads[0].complete(http.Response('{"message":"unavailable"}', 500));
+    uploads[0].complete(http.Response('{"message":"refused"}', 403));
     await failure;
     expect(agents.uploadOf('outgoing', pending.id), isNull);
     expect(feed.items, isEmpty);

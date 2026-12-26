@@ -795,7 +795,7 @@ const Map<String, Object> nl = {
       "Kies een computer en agent die bestanden kunnen ontvangen.",
   'chatFileTooBig': "Groter dan 50 MB, kan niet naar een chat: {name}",
   'chatFilesFailed':
-      "De bestanden konden niet worden verstuurd. Er is niets verstuurd; probeer het opnieuw.",
+      "Uploaden van ‘{name}’ is mislukt. Het bericht is niet verzonden.",
   'chatToTerminal': "Verder in de terminal",
   'chatToChat': "Terug naar de chat",
   'chatInTerminalNow': "Deze chat staat nu in zijn terminal.",

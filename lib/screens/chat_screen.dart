@@ -20,6 +20,7 @@ import '../presentation/transcript_layout.dart';
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
+import '../services/chat_uploads.dart';
 import '../services/local_connection.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
@@ -597,13 +598,17 @@ class _ChatScreenState extends State<ChatScreen> {
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(
           SnackBar(
-            content: Text(
-              error is LocalDeliveryUnconfirmed
-                  ? s.chatUnconfirmed
-                  : files.isEmpty
-                  ? s.chatSendFailed
-                  : s.chatFilesFailed,
-            ),
+            content: Text(switch (error) {
+              LocalDeliveryUnconfirmed() => s.chatUnconfirmed,
+              ChatUploadFailure(:final name, unreadable: true) =>
+                '${s.attachmentReadFailed} ($name)',
+              ChatUploadFailure(:final name, temporary: true) =>
+                '${s.chatSendFailed} ($name)',
+              ChatUploadFailure(:final name) => s.chatFilesFailed(name),
+              _ when files.isNotEmpty && chatConnectionLost(error) =>
+                s.chatUnconfirmed,
+              _ => s.chatSendFailed,
+            }),
           ),
         );
       }

@@ -422,7 +422,13 @@ void main() {
       expect(uploads.references('chat', files).single['name'], 'a.mp4');
       await expectLater(
         uploads.upload(client, 'chat', files),
-        throwsStateError,
+        throwsA(
+          isA<ChatUploadFailure>().having(
+            (e) => e.unreadable,
+            'unreadable',
+            isTrue,
+          ),
+        ),
       );
     },
   );
