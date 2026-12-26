@@ -715,7 +715,7 @@ class AgentsScreenState extends State<AgentsScreen> {
               child: chats,
             )
           : ScrollConfiguration(
-              behavior: ChatScrolling.of(context),
+              behavior: PhoneScrolling.of(context),
               child: chats,
             );
     }

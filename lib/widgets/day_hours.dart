@@ -214,6 +214,16 @@ class _DayHoursState extends State<DayHours> {
     final now = DateTime.now();
     final today = dayOf(now) == widget.date;
 
+    // Scrolling only moves the timeline. Reuse its picture until a block,
+    // the time marker or the all-day rows change.
+    Widget timeline({required List<Widget> children}) => DayGlassRow(
+      standalone: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+
     return NotificationListener<ScrollStartNotification>(
       onNotification: (n) {
         if (n.dragDetails != null) _touched = true;
@@ -225,8 +235,7 @@ class _DayHoursState extends State<DayHours> {
         // Room to scroll the last hours clear of the tab bar, which the
         // day runs on under.
         padding: EdgeInsets.only(top: 4, bottom: 72 + BarRoom.of(context)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: timeline(
           children: [
             if (widget.holidays.isNotEmpty ||
                 allDayEvents.isNotEmpty ||

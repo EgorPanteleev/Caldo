@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderOpacity;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -367,7 +368,10 @@ class TaskCard extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           heightFactor: t,
-          child: Opacity(opacity: (t * 2 - 1).clamp(0.0, 1.0), child: card),
+          child: _LeavingOpacity(
+            opacity: (t * 2 - 1).clamp(0.0, 1.0),
+            child: card,
+          ),
         ),
       ),
     );
@@ -379,6 +383,25 @@ class TaskCard extends StatelessWidget {
     Priority.low => AppColors.priorityLow,
     Priority.none => const Color(0xFF9394A1),
   };
+}
+
+// A resting card already has its list's repaint boundary. Retaining an
+// opaque OpacityLayer inside it forces glass to capture the whole row as
+// an image. Keep the child mounted as it starts and finishes fading.
+class _LeavingOpacity extends Opacity {
+  const _LeavingOpacity({required super.opacity, required super.child});
+
+  @override
+  RenderOpacity createRenderObject(BuildContext context) =>
+      _RenderLeavingOpacity(opacity: opacity);
+}
+
+class _RenderLeavingOpacity extends RenderOpacity {
+  _RenderLeavingOpacity({required super.opacity});
+
+  @override
+  bool get alwaysNeedsCompositing =>
+      opacity < 1 && super.alwaysNeedsCompositing;
 }
 
 /// The content shared by tasks and holidays on a Schedule day panel.

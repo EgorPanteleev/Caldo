@@ -5,6 +5,7 @@ import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
+import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/services/agents.dart';
@@ -12,8 +13,9 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
-import 'package:caldo/widgets/surface_box.dart';
+import 'package:caldo/widgets/reorderable_task_list.dart';
 import 'package:caldo/widgets/scroll_glass.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,10 +92,14 @@ void main() {
     }
   }
 
-  Future<SettingsProvider> pumpHome(WidgetTester tester) async {
+  Future<SettingsProvider> pumpHome(
+    WidgetTester tester, {
+    double density = 2.8125,
+    bool busyDay = false,
+  }) async {
     // The phone it was measured on, in points.
-    tester.view.physicalSize = const Size(1080, 2340);
-    tester.view.devicePixelRatio = 2.8125;
+    tester.view.physicalSize = const Size(384, 832) * density;
+    tester.view.devicePixelRatio = density;
     addTearDown(tester.view.reset);
     late TaskProvider provider;
     await tester.runAsync(() async {
@@ -105,9 +111,9 @@ void main() {
             listId: provider.lists.first.id!,
             title: 'Task $i',
             dueAt: today
-                .add(Duration(days: i % 10, hours: 8 + i % 9))
+                .add(Duration(days: busyDay ? 0 : i % 10, hours: 8 + i % 9))
                 .millisecondsSinceEpoch,
-            hasTime: i.isEven,
+            hasTime: !busyDay && i.isEven,
             createdAt: DateTime.now().millisecondsSinceEpoch,
           ),
         );
@@ -188,7 +194,8 @@ void main() {
     Look.current = Look.defaults
         .withEffects(Surface.head, [Effect(EffectKind.blur)])
         .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
-    await pumpHome(tester);
+    // A lower density uses the shared native backdrop.
+    await pumpHome(tester, density: 1.5);
     final [_, still] = await scrolled(tester);
     // The head's and the bar's and the plus's.
     expect(still.backdrops.length, greaterThanOrEqualTo(3));
@@ -238,7 +245,10 @@ void main() {
     final head = look.effectsOf(Surface.head).last.withValue('brightness', 1.0);
     final bar = look.effectsOf(Surface.bar).last.withValue('brightness', 1.0);
     final [_, still] = await scrolled(tester);
-    final filters = still.backdrops.map((b) => b.filter);
+    expect(still.backdrops, isEmpty);
+    expect(still.samples.length, greaterThanOrEqualTo(3));
+    expect(still.samples.every((layer) => layer.sampled), isTrue);
+    final filters = still.samples.expand((layer) => layer.fallback);
     ImageFilter gaussian(Effect blur, double share) =>
         Effects.stages([blur], ratio: ratio, blurShare: share).single;
     expect(filters, contains(gaussian(head, Effects.headApart)));
@@ -400,6 +410,97 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final name in ['Dark Frost', 'Midnight Glass']) {
+    testWidgets('$name reuses the scrolling day under Schedule and Calendar', (
+      tester,
+    ) async {
+      final profile = GlassProfile();
+      GlassProfile.current = profile;
+      addTearDown(() => GlassProfile.current = null);
+      Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
+      await pumpHome(tester, busyDay: true);
+      Future<void> checkDay(Finder list, {required bool calendar}) async {
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: list, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        // Stay inside the same rows and strips for five frames.
+        const start = 332.0;
+        position.jumpTo(start);
+        await tester.pumpAndSettle();
+        final before = profile.strips;
+        final pictures = profile.pictures;
+        final panel = tester.layers.whereType<GlassPanelLayer>().single;
+        final top = panel.offset.dy;
+        for (var i = 1; i <= 5; i++) {
+          position.jumpTo(start + i);
+          await tester.pump();
+          final cost = _costOf(tester);
+          // Calendar's group strip still reads the month behind it.
+          expect(cost.backdrops, hasLength(calendar ? 1 : 0));
+          expect(cost.samples, hasLength(calendar ? 2 : 4));
+          expect(cost.samples.every((s) => s.sampled), isTrue);
+          expect(
+            tester.layers.whereType<GlassPanelLayer>().single,
+            same(panel),
+          );
+          expect(panel.offset.dy, closeTo(top - i, .01));
+        }
+        expect(pictures, greaterThan(0));
+        expect(profile.pictures, pictures);
+        expect(profile.captures, 0);
+        expect(before, greaterThan(0));
+        expect(profile.strips, before);
+      }
+
+      final schedule = find
+          .descendant(
+            of: find.byType(GlassBody),
+            matching: find.byType(CustomScrollView),
+          )
+          .first;
+      await checkEdge(tester, schedule, profile, 32);
+      await checkDay(schedule, calendar: false);
+      await open(tester, 'Calendar');
+      await tester.pumpAndSettle();
+      await tester.drag(find.byKey(calendarHandleKey), const Offset(0, -320));
+      await tester.pumpAndSettle();
+      await checkDay(find.byType(ReorderableTaskList), calendar: true);
+      // A neighbouring day can have different content or no list at all.
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Hours')) - const Offset(130, 0),
+      );
+      await drag.moveBy(const Offset(-24, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(-90, 0));
+      await tester.pump();
+      final swiping = _costOf(tester).samples;
+      expect(swiping, hasLength(2));
+      expect(swiping.every((layer) => !layer.sampled), isTrue);
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Hours'));
+      await tester.pumpAndSettle();
+      final hours = _costOf(tester).samples;
+      expect(hours, hasLength(2));
+      expect(hours.every((layer) => layer.sampled), isTrue);
+      expect(profile.captures, 0);
+      // Open the month from Week through Compact. The bottom controls
+      // now stand over the grid and must release the day behind it.
+      for (var i = 0; i < 2; i++) {
+        await tester.drag(find.byKey(calendarHandleKey), const Offset(0, 320));
+        await tester.pumpAndSettle();
+      }
+      final expanded = _costOf(tester).samples;
+      expect(expanded, hasLength(2));
+      expect(expanded.every((layer) => !layer.sampled), isTrue);
+      await drain(tester);
+    });
+  }
+
   for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) {
     testWidgets('$name keeps effects on Agents and chat flings', (
       tester,
@@ -410,6 +511,7 @@ void main() {
       Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
       seedAgents();
       await pumpHome(tester);
+      final activations = profile.activations;
       await open(tester, 'Agents');
       await tester.pumpAndSettle();
       expect(find.text('Caldo'), findsWidgets);
@@ -434,7 +536,7 @@ void main() {
             expect(cost.samples, isEmpty);
             return;
           }
-          expect(profile.activations, 1);
+          expect(profile.activations - activations, 1);
           expect(profile.pictures, greaterThan(0));
           expect(profile.captures, 0);
           // Header, projects, pill and plus sample one page's moving rows.
@@ -594,7 +696,8 @@ void main() {
     Look.current = Look.defaults
         .withEffects(Surface.selection, [Effect(EffectKind.blur)])
         .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
-    await pumpHome(tester);
+    // A lower density uses the shared native backdrop.
+    await pumpHome(tester, density: 1.5);
     BackdropKey? keyIn(Finder of) => tester
         .widgetList<BackdropFilter>(
           find.descendant(of: of, matching: find.byType(BackdropFilter)),
@@ -620,7 +723,8 @@ void main() {
     Look.current = Look.defaults
         .withEffects(Surface.calendar, [Effect(EffectKind.blur)])
         .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
-    await pumpHome(tester);
+    // A lower density uses the shared native backdrop.
+    await pumpHome(tester, density: 1.5);
     await open(tester, 'Calendar');
     final [_, still] = await scrolled(tester);
     expect(still.backdrops, isNotEmpty);

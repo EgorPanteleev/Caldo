@@ -1,5 +1,7 @@
 import 'dart:ui' show ImageFilter;
 import 'package:caldo/widgets/probe_rows.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/scroll_glass.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -86,11 +88,19 @@ void main() {
     );
   }
 
-  for (final mode in ['Picture', 'Cached', 'Reverse', 'Composite', 'Group']) {
+  for (final mode in [
+    'Picture',
+    'Cached',
+    'Reverse',
+    'Composite',
+    'Group',
+    'Day',
+  ]) {
     final grouped = mode == 'Group';
+    final day = mode == 'Day';
     final reverse = mode == 'Reverse';
     testWidgets(
-      '$mode keeps the blur live when a message changes without scrolling',
+      '$mode keeps the blur live when content changes without scrolling',
       (tester) async {
         final profile = GlassProfile();
         GlassProfile.current = profile;
@@ -108,8 +118,13 @@ void main() {
         Widget row(BuildContext context, int i) {
           final fill = ValueListenableBuilder(
             valueListenable: color,
-            builder: (context, c, child) =>
-                ColoredBox(color: i.isEven ? c : Colors.green),
+            builder: (context, c, child) => ColoredBox(
+              color: i.isOdd
+                  ? Colors.green
+                  : day
+                  ? const Color(0x03000000)
+                  : c,
+            ),
           );
           return ValueListenableBuilder<double>(
             valueListenable: firstHeight,
@@ -143,6 +158,36 @@ void main() {
                           cacheExtent: 720,
                           itemCount: 40,
                           itemBuilder: row,
+                        )
+                      else if (day)
+                        GlassBody(
+                          child: CustomScrollView(
+                            controller: scroll,
+                            slivers: [
+                              SliverPadding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                sliver: ValueListenableBuilder(
+                                  valueListenable: color,
+                                  builder: (context, colour, child) =>
+                                      SliverSurface(
+                                        surface: Surface.panel,
+                                        colour: colour,
+                                        radius: BorderRadius.circular(14),
+                                        sliver: child!,
+                                      ),
+                                  child: SliverList.builder(
+                                    itemCount: 40,
+                                    itemBuilder: (context, i) => GlassRow(
+                                      replay: true,
+                                      child: row(context, i),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         )
                       else if (reverse)
                         GlassBody(
@@ -224,7 +269,7 @@ void main() {
         }
 
         expect((await sample()).r, greaterThan(.8));
-        if (mode == 'Picture') {
+        if (mode == 'Picture' || day) {
           expect(profile.pictures, greaterThan(0));
           expect(profile.captures, 0);
         } else if (!grouped) {

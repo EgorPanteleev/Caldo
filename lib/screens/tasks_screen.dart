@@ -23,6 +23,7 @@ import '../widgets/groups.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/reorderable_task_list.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/scroll_glass.dart';
 import '../widgets/selection.dart';
 import '../widgets/slide_into_place.dart';
 import '../widgets/task_card.dart';
@@ -117,11 +118,13 @@ class _TasksScreenState extends State<TasksScreen> {
       scope: 'schedule',
       id: task.id ?? task,
       trigger: provider.rearranging,
-      child: DayTaskRow(
-        task: task,
-        list: provider.listById(task.listId),
-        onOpen: _openEditor,
-        fromOverdue: overdueIds.contains(task.id),
+      child: DayGlassRow(
+        child: DayTaskRow(
+          task: task,
+          list: provider.listById(task.listId),
+          onOpen: _openEditor,
+          fromOverdue: overdueIds.contains(task.id),
+        ),
       ),
     );
 
@@ -551,14 +554,20 @@ class _RunOfDaysState extends State<_RunOfDays> {
     final copy = Look.current.glassOf(Surface.panel) ? _panelCopy : null;
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
-      if (widget.head != null) SliverToBoxAdapter(child: widget.head),
+      if (widget.head != null)
+        SliverToBoxAdapter(
+          child: DayGlassRow(standalone: true, child: widget.head!),
+        ),
     ];
 
     for (var i = 0; i < widget.runs.length; i++) {
       final run = widget.runs[i];
       slivers.add(
         SliverToBoxAdapter(
-          child: KeyedSubtree(key: _anchorOf(run.id), child: run.heading()),
+          child: DayGlassRow(
+            standalone: true,
+            child: KeyedSubtree(key: _anchorOf(run.id), child: run.heading()),
+          ),
         ),
       );
       final fixedCount = run.events.length + run.holidays.length;
@@ -578,17 +587,22 @@ class _RunOfDaysState extends State<_RunOfDays> {
             if (fixedCount > 0)
               SliverList.builder(
                 itemCount: fixedCount,
-                itemBuilder: (context, index) => index < run.events.length
-                    ? EventCard(event: run.events[index], day: run.day!)
-                    : HolidayCard(
-                        holiday: run.holidays[index - run.events.length],
-                      ),
+                itemBuilder: (context, index) => DayGlassRow(
+                  child: index < run.events.length
+                      ? EventCard(event: run.events[index], day: run.day!)
+                      : HolidayCard(
+                          holiday: run.holidays[index - run.events.length],
+                        ),
+                ),
               ),
             if (open > 0) _section(context, run, 0, open, run.id),
             if (open > 0 && open < run.tasks.length)
               SliverToBoxAdapter(
                 key: ValueKey('done-${run.id}'),
-                child: DoneDivider(count: run.tasks.length - open),
+                child: DayGlassRow(
+                  standalone: true,
+                  child: DoneDivider(count: run.tasks.length - open),
+                ),
               ),
             if (open < run.tasks.length)
               _section(context, run, open, run.tasks.length, '${run.id}/done'),
@@ -601,7 +615,9 @@ class _RunOfDaysState extends State<_RunOfDays> {
       SliverToBoxAdapter(
         child: KeyedSubtree(
           key: _anchorOf('foot'),
-          child: widget.foot ?? const SizedBox(height: 16),
+          child: widget.foot == null
+              ? const SizedBox(height: 16)
+              : DayGlassRow(standalone: true, child: widget.foot!),
         ),
       ),
     );
@@ -613,14 +629,17 @@ class _RunOfDaysState extends State<_RunOfDays> {
     slivers.add(SliverToBoxAdapter(child: SizedBox(height: widget.bottom)));
 
     final side = EdgeInsets.symmetric(horizontal: widget.gutter);
-    return CustomScrollView(
-      controller: widget.controller,
-      slivers: widget.gutter == 0
-          ? slivers
-          : [
-              for (final sliver in slivers)
-                SliverPadding(padding: side, sliver: sliver),
-            ],
+    return GlassBody(
+      child: CustomScrollView(
+        scrollBehavior: PhoneScrolling.of(context),
+        controller: widget.controller,
+        slivers: widget.gutter == 0
+            ? slivers
+            : [
+                for (final sliver in slivers)
+                  SliverPadding(padding: side, sliver: sliver),
+              ],
+      ),
     );
   }
 }

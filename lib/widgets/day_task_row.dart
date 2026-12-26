@@ -9,9 +9,26 @@ import '../theme/effects.dart';
 import 'desk.dart';
 import 'put_off.dart';
 import 'sliver_surface.dart';
+import 'scroll_glass.dart';
 import 'surface_box.dart';
 import 'task_card.dart';
 import 'tick_off.dart';
+
+/// The reorderable lists keep their own repaint boundaries. Headings and
+/// dividers need one of their own to replay the same picture on scroll.
+class DayGlassRow extends StatelessWidget {
+  final Widget child;
+  final bool standalone;
+  const DayGlassRow({super.key, required this.child, this.standalone = false});
+
+  @override
+  Widget build(BuildContext context) {
+    // A card being carried in the overlay has left the list.
+    if (Scrollable.maybeOf(context) == null) return child;
+    final row = GlassRow(replay: true, child: child);
+    return standalone ? RepaintBoundary(child: row) : row;
+  }
+}
 
 /// One rounded panel behind the day's rows. The heading and the space
 /// below the rows stay on the screen background.

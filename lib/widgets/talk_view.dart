@@ -960,7 +960,7 @@ class TalkViewState extends State<TalkView>
         ? 7.0
         : 0.0;
     final scroll = CustomScrollView(
-      scrollBehavior: ChatScrolling.of(context),
+      scrollBehavior: PhoneScrolling.of(context),
       cacheExtent: ProbeRows.enabled ? 720 : GlassSliver.extentOf(context),
       key: ObjectKey(feed),
       controller: _scroll,

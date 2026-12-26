@@ -90,15 +90,16 @@ class SurfaceBox extends StatefulWidget {
   /// that vary across the screen have no single colour to match.
   static Color groundColourOf(BuildContext context) {
     final ground = drawnOf(context, Surface.ground);
-    final fill = ground.glass
-        ? ground.colour
-        : Effects.fillOf([
-                for (final effect in ground.effects)
-                  if (effect.kind != EffectKind.noise) effect,
-              ], ground.colour) ??
-              ground.colour;
-    return Color.alphaBlend(fill, _groundBaseOf(context));
+    return Color.alphaBlend(fillWithoutNoise(ground), _groundBaseOf(context));
   }
+
+  static Color fillWithoutNoise(SurfaceDrawn drawn) => drawn.glass
+      ? drawn.colour
+      : Effects.fillOf([
+              for (final effect in drawn.effects)
+                if (effect.kind != EffectKind.noise) effect,
+            ], drawn.colour) ??
+            drawn.colour;
 
   /// [surface] as it is drawn in [context] by the look in force: its
   /// colour, its effects, and so whether a glass, with what a place was

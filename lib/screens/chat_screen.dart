@@ -2545,7 +2545,7 @@ class _ChatScreenState extends State<ChatScreen> {
             padding: Offset(gutter.left, top + gutter.top),
             enabled: live,
             child: ScrollConfiguration(
-              behavior: ChatScrolling.of(context),
+              behavior: PhoneScrolling.of(context),
               child: _lines(view),
             ),
           ),

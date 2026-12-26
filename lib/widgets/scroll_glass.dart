@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import 'surface_box.dart';
 
@@ -34,6 +35,36 @@ class ScrollGlass extends StatefulWidget {
   static bool needsPixels(BuildContext context, Surface surface) {
     final drawn = SurfaceBox.drawnOf(context, surface);
     return drawn.glass && drawn.colour.a < 1;
+  }
+
+  // Inactive tabs stay mounted. Do not retain their rows for another tab.
+  static Widget page({required bool visible, required Widget child}) => Builder(
+    builder: (context) =>
+        _Scope(source: visible ? of(context) : null, child: child),
+  );
+
+  static bool canSampleDays(BuildContext context, {required bool calendar}) {
+    // A translucent panel with its own filters needs the real backdrop.
+    final panel = SurfaceBox.drawnOf(context, Surface.panel);
+    if (panel.effects.any(
+      (e) => e.kind != EffectKind.noise && e.kind != EffectKind.color,
+    )) {
+      return false;
+    }
+    bool usable(Surface surface) {
+      final drawn = SurfaceBox.drawnOf(context, surface);
+      if (!drawn.glass || drawn.colour.a == 1) return false;
+      final plan = EffectComposition.glassLayers(
+        drawn.effects,
+        drawn.colour,
+        opaqueBackdrop: true,
+      );
+      return EffectComposition.plainBlur(plan.run) &&
+          plan.run.single.number('radius') >= 6;
+    }
+
+    return usable(Surface.bar) ||
+        !calendar && (usable(Surface.head) || usable(Surface.islands));
   }
 
   static GlassSource? of(BuildContext context) =>
@@ -80,12 +111,20 @@ class GlassSource {
 class GlassBody extends SingleChildRenderObjectWidget {
   // A contained placeholder leaves only the ground behind the controls.
   final bool onGround;
-  const GlassBody({super.key, this.onGround = false, required super.child});
+  // Calendar's pager includes the day heading above the scrolling list.
+  final bool dayPager;
+  const GlassBody({
+    super.key,
+    this.onGround = false,
+    this.dayPager = false,
+    required super.child,
+  });
   @override
   RenderObject createRenderObject(BuildContext context) => _Body(
     ScrollGlass.of(context),
     SurfaceBox.groundColourOf(context),
     onGround,
+    dayPager,
   );
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
@@ -94,10 +133,12 @@ class GlassBody extends SingleChildRenderObjectWidget {
     final ground = SurfaceBox.groundColourOf(context);
     if (box.source == source &&
         box.ground == ground &&
+        box.dayPager == dayPager &&
         box.onGround == onGround) {
       return;
     }
     box.onGround = onGround;
+    box.dayPager = dayPager;
     box.source = source;
     box.ground = ground;
     box.markNeedsCompositingBitsUpdate();
@@ -109,7 +150,8 @@ class _Body extends RenderProxyBox {
   GlassSource? source;
   Color ground;
   bool onGround;
-  _Body(this.source, this.ground, this.onGround);
+  bool dayPager;
+  _Body(this.source, this.ground, this.onGround, this.dayPager);
   @override
   bool get alwaysNeedsCompositing => source != null;
   @override
@@ -158,18 +200,33 @@ class _BodyLayer extends ContainerLayer {
     builder.pop();
     ready = true;
     var visible = 0;
+    Set<GlassPanelLayer>? panels;
     for (final row in source._rows) {
       if (!row.available) {
         if (row.attached && row.box.attached) ready = false;
         continue;
       }
-      visible++;
       final pos = row.box.position;
-      strips.pos = pos;
+      if (visible == 0) {
+        strips.pos = pos;
+        strips.inset = box.dayPager
+            ? box.size.height - pos.viewportDimension
+            : 0;
+      } else if (strips.pos != pos) {
+        // Adjacent Calendar pages can both be visible during a swipe.
+        ready = false;
+      }
+      visible++;
       final at = row.originIn(this);
       final top = at.dy + strips.scroll;
-      if (at.dx.abs() > 0.01 ||
-          (row.size.width - box.size.width).abs() > 0.01) {
+      final panel = row.panel;
+      if (panel != null) {
+        (panels ??= {}).add(panel);
+      }
+      final left = panel?.shape.left ?? 0;
+      final expectedWidth = panel?.shape.width ?? width;
+      if ((at.dx - left).abs() > 0.01 ||
+          (row.size.width - expectedWidth).abs() > 0.01) {
         ready = false;
       }
       if (strips.rows.add(row) || (row.top! - top).abs() > 0.01) {
@@ -177,6 +234,9 @@ class _BodyLayer extends ContainerLayer {
         row.top = top;
         strips.invalidate(row);
       }
+    }
+    if (panels != null || strips._panels.isNotEmpty) {
+      strips._updatePanels(panels ?? const {});
     }
     if (visible == 0 && !box.onGround) ready = false;
     // Most frames move exactly the same rows. Only scan for departures
@@ -196,6 +256,15 @@ class _BodyLayer extends ContainerLayer {
     strips.reset();
     super.dispose();
   }
+}
+
+/// Move the day as one layer while Flutter still handles its reorderable
+/// slivers. The blur needs only the rounded fill beneath their ink. Like
+/// the ground, its fine grain averages away under the Gaussian.
+class GlassPanelLayer extends OffsetLayer {
+  final Color colour;
+  final RRect shape;
+  GlassPanelLayer(this.colour, this.shape);
 }
 
 /// Keep the same sliver and scroll position when a tab slides into view.
@@ -383,12 +452,16 @@ class _RowLayer extends ContainerLayer implements GlassPixels {
   bool get available =>
       attached && box.attached && (image != null || picture != null);
 
+  GlassPanelLayer? panel;
+
   // Walk the painted translations directly. A transformed row (for example
   // during a transition) still needs Flutter's full transform calculation.
   Offset originIn(_BodyLayer body) {
+    panel = null;
     var x = offset.dx;
     var y = offset.dy;
     for (var layer = parent; layer != null; layer = layer.parent) {
+      if (layer is GlassPanelLayer) panel = layer;
       if (layer == body) return Offset(x, y);
       if (layer is TransformLayer ||
           layer is FollowerLayer ||
@@ -433,11 +506,14 @@ class _RowLayer extends ContainerLayer implements GlassPixels {
     final flat = only is PictureLayer && only == lastChild
         ? only.picture
         : null;
-    if (source.height > 4096 || source.width > 4096 || !_canCapture(this)) {
-      addChildrenToScene(builder);
-    } else if (box.replay && flat != null) {
+    // A picture needs no texture, even for the full 24-hour timeline.
+    if (box.replay && flat != null) {
       picture = flat;
       GlassProfile.current?.pictures++;
+      addChildrenToScene(builder);
+    } else if (source.height > 4096 ||
+        source.width > 4096 ||
+        !_canCapture(this)) {
       addChildrenToScene(builder);
     } else {
       final profile = GlassProfile.current;
@@ -549,13 +625,19 @@ class GlassLayer extends Layer {
     final body = source._body;
     final clip = offset & target.size;
     final clipped = builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
-    if (body != null && body.attached && body.box.attached && body.ready) {
+    final at = body != null && body.attached && body.box.attached && body.ready
+        ? MatrixUtils.transformPoint(
+            target.getTransformTo(body.box),
+            Offset.zero,
+          )
+        : null;
+    // The grid can cover either control as the month expands. Only
+    // sample when the complete blur falls inside the scrolling day.
+    if (body != null &&
+        at != null &&
+        (!body.box.dayPager || at.dy >= body.strips.inset + 3 * sigma)) {
       GlassProfile.current?.samples++;
       sampled = true;
-      final at = MatrixUtils.transformPoint(
-        target.getTransformTo(body.box),
-        Offset.zero,
-      );
       final strips = body.strips;
       final width = body.box.size.width;
       if (effect == null) {
@@ -597,10 +679,26 @@ class GlassStrips {
 
   final rows = <GlassPixels>{};
 
+  Set<GlassPanelLayer> _panels = const {};
+  void _updatePanels(Set<GlassPanelLayer> panels) {
+    for (final panel in _panels) {
+      if (!panels.contains(panel)) {
+        _invalidate(panel.shape.top, panel.shape.bottom);
+      }
+    }
+    for (final panel in panels) {
+      if (!_panels.contains(panel)) {
+        _invalidate(panel.shape.top, panel.shape.bottom);
+      }
+    }
+    _panels = panels;
+  }
+
   final drawings = Expando<ui.Picture>();
   final tiles = <(int, int), ui.Image>{};
   ScrollPosition? pos;
-  double get scroll => pos?.hasPixels == true ? pos!.pixels : 0;
+  double inset = 0;
+  double get scroll => pos?.hasPixels == true ? pos!.pixels - inset : 0;
 
   int misses = 0;
   void reset() {
@@ -611,6 +709,7 @@ class GlassStrips {
     }
     tiles.clear();
     rows.clear();
+    _panels = const {};
   }
 
   // At the test phone's density one input sample spans about 5.6 pixels.
@@ -646,14 +745,20 @@ class GlassStrips {
     );
     c.drawColor(ground, BlendMode.src);
     final paint = Paint()..filterQuality = FilterQuality.low;
+    for (final panel in _panels) {
+      if (panel.shape.top < y + height + pad && panel.shape.bottom > y - pad) {
+        c.drawRRect(panel.shape, Paint()..color = panel.colour);
+      }
+    }
     for (final row in rows) {
       if (!row.attached) continue;
       final top = row.top!;
-      final rect = Rect.fromLTWH(0, top, row.size.width, row.size.height);
+      final left = row is _RowLayer ? row.panel?.shape.left ?? 0.0 : 0.0;
+      final rect = Rect.fromLTWH(left, top, row.size.width, row.size.height);
       if (rect.top < y + height + pad && rect.bottom > y - pad) {
         if (row.picture case final picture?) {
           c.save();
-          c.translate(0, top);
+          c.translate(left, top);
           c.drawPicture(picture);
           c.restore();
         } else if (row.image case final image?) {
@@ -758,10 +863,14 @@ class GlassStrips {
   void invalidate(GlassPixels row) {
     final y = row.top;
     if (y == null) return;
+    _invalidate(y, y + row.size.height);
+  }
+
+  void _invalidate(double y, double bottom) {
     tiles.removeWhere((key, image) {
       final base = key.$2 * step;
       final pad = key.$1 * 3 + overlap;
-      if (y < base + step + pad && y + row.size.height > base - pad) {
+      if (y < base + step + pad && bottom > base - pad) {
         drawings[image]?.dispose();
         image.dispose();
         return true;
