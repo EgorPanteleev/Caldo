@@ -22,7 +22,7 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
 - `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
 - [Caldo Worker](https://github.com/EgorPanteleev/Caldo-Worker) provides the standalone Dart MCP server and agent worker. Its package also owns the shared task, sync, and chat contracts. The app pins that package by Git commit, reads durable chat rows from Supabase, and uses Realtime for live updates.
-- To draft a text task without internet, use **Agents → + → Offline task → Save** while signed in. Drafts appear under **All** and stay on this device for that server and account, outside backups. Reconnecting does nothing to them. Open a draft and choose **Set up chat → Create** to put it in a waiting chat. Only **Start now** releases it. If Create loses its reply, retrying with the same text and settings opens the existing chat. If they differ, Caldo keeps the draft and asks before creating a separate chat.
+- When signed in, use **Send** as usual in an agent chat without internet. Messages, replies and attachments stay on this device for that server and account, outside backups. Caldo retries in order when the app is open and connected, including after a restart. You can also use **New chat → Create** with a previously loaded worker that supports waiting chats. Some settings require online verification. A waiting chat still needs **Start now** once connected. Terminal input and worker controls never enter the offline queue. Existing Offline task drafts remain under **All**.
 - Agents saves opened chats and confirmed transcript pages in a separate SQLite cache scoped to the server and account. Reopening shows saved messages immediately, including offline. Older pages are available once loaded on that device. Clearing the app cache removes these copies, and task backups exclude them.
 - `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
 
@@ -143,6 +143,10 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 3. Ship app changes that use the new contract once their dependencies are ready. Gate optional features on capabilities where mixed versions are supported. Retire a legacy path only after the supported clients and workers can use its replacement.
 
 Keep verification local and use test data. Releases and cloud operations use their existing approval process.
+
+### Offline chat messages
+
+Apply `20270102018000_chat_outbox.sql` before updating the app. The `send_chat_line` RPC records a message key and queues the line in one transaction. Each receipt lives until chat deletion so retrying a lost response cannot repeat a consumed or withdrawn line. Existing workers still read the same inbox.
 
 ### Local shell and chat input
 

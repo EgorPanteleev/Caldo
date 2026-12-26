@@ -817,25 +817,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
                                 : () => setState(() => _configuring = false),
                           ),
                         ],
-                      )
-                    else if (!_forTasks &&
-                        widget.parent == null &&
-                        widget.draft.isEmpty &&
-                        _files.isEmpty &&
-                        _agents.canDraftTask)
-                      ChatRowGroup(
-                        children: [
-                          SettingsRow.compact(
-                            icon: Icons.cloud_off_outlined,
-                            title: s.offlineTask,
-                            value: s.offlineTaskHint,
-                            onTap: _starting
-                                ? null
-                                : () => setState(() {
-                                    _offlineTask = _agents.taskDrafts.create();
-                                  }),
-                          ),
-                        ],
                       ),
                     if (_forTasks) ...[
                       AgentFormSection(s.tasks),

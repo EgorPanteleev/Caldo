@@ -1,0 +1,420 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/db/database.dart';
+import 'package:caldo/l10n/strings.dart';
+import 'package:caldo/models/chat_quote.dart';
+import 'package:caldo/screens/chat_screen.dart';
+import 'package:caldo/screens/new_chat_screen.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_outbox.dart';
+import 'package:caldo/services/chat_send_queue.dart';
+import 'package:caldo/services/local_connection.dart';
+import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/models/task.dart' show Attachment;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase/supabase.dart';
+
+import 'support/test_db.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initTestDatabase);
+  setUpAll(() => initializeDateFormatting());
+  setUp(resetTestDatabase);
+  final agents = Agents.instance;
+  final db = AppDatabase.instance;
+  final worker = {
+    'id': 'desk',
+    'name': 'Computer',
+    'seen_at': DateTime.now().toIso8601String(),
+    'agents': [
+      {'id': 'codex', 'label': 'Codex', 'talks': true, 'held': true},
+    ],
+  };
+  final chat = {
+    'id': 'waiting',
+    'worker_id': 'desk',
+    'agent': 'codex',
+    'mode': 'chat',
+    'state': 'waiting',
+    'updated_at': worker['seen_at'],
+  };
+  late bool online;
+  late bool loseReceipt;
+  late List<Map<String, dynamic>> attempts;
+  late List<Map<String, dynamic>> openings;
+  late Set<String> receipts;
+  late List<String> controls;
+  late List<SupabaseClient> clients;
+
+  Future<SupabaseClient> signIn({
+    String user = 'me',
+    String host = 'one',
+  }) async {
+    final client = SupabaseClient(
+      'https://$host.invalid',
+      'anon',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      realtimeClientOptions: RealtimeClientOptions(
+        transport: (_, _) => throw StateError('Realtime unavailable'),
+        disconnectOnEmptyChannelsAfter: Duration.zero,
+      ),
+      httpClient: MockClient((req) async {
+        http.Response reply(Object data) =>
+            http.Response(jsonEncode(data), 200, request: req);
+        final endpoint = req.url.pathSegments.last;
+        if (endpoint == 'send_chat_line') {
+          final input = jsonDecode(req.body) as Map<String, dynamic>;
+          attempts.add(input);
+          if (!online) throw http.ClientException('No internet');
+          if (input['p_text'] == 'Refused') {
+            return http.Response(
+              '{"code":"22023","message":"Unavailable"}',
+              400,
+              request: req,
+            );
+          }
+          final added = receipts.add(input['p_key'] as String);
+          if (loseReceipt) {
+            loseReceipt = false;
+            throw http.ClientException('Lost reply');
+          }
+          return reply(added);
+        }
+        if (req.method == 'PATCH' ||
+            endpoint == 'chat_in' && req.method == 'POST') {
+          controls.add(req.body);
+        }
+        if (!online) throw http.ClientException('No internet');
+        if (req.url.path.startsWith('/storage/v1/object/')) {
+          return reply({'Key': 'me/waiting/pick'});
+        }
+        if (endpoint == 'workers') return reply([worker]);
+        if (endpoint == 'chats') {
+          if (req.method == 'POST') {
+            final row = {
+              ...jsonDecode(req.body) as Map<String, dynamic>,
+              'updated_at': worker['seen_at'],
+            };
+            openings.add(row);
+            return reply(row);
+          }
+          return reply([chat, ...openings]);
+        }
+        return reply([]);
+      }),
+    );
+    clients.add(client);
+    await client.auth.recoverSession(
+      jsonEncode({
+        'access_token': 'token',
+        'token_type': 'bearer',
+        'user': {'id': user},
+      }),
+    );
+    return client;
+  }
+
+  Future<void> waitFor(bool Function() check) async {
+    for (var i = 0; i < 200 && !check(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(check(), isTrue);
+  }
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    online = true;
+    loseReceipt = false;
+    attempts = [];
+    receipts = {};
+    openings = [];
+    clients = [];
+    controls = [];
+    agents.clientForTest = await signIn();
+    agents.enableChatOutbox();
+    await agents.load();
+  });
+
+  tearDown(() async {
+    agents.clientForTest = null;
+    agents.disableChatOutbox();
+    await agents.load();
+    for (final client in clients) {
+      await client.dispose();
+    }
+  });
+
+  testWidgets('the regular field sends offline with no setup, retry or Start', (
+    tester,
+  ) async {
+    final s = S.forCode('en');
+    Future<void> show(Widget home) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [S.delegate],
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: home,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await show(const NewChatScreen());
+    expect(find.text(s.offlineTask), findsNothing);
+    expect(find.text(s.chatCreate), findsOneWidget);
+    online = false;
+    await show(const ChatScreen(chat: 'waiting'));
+    final field = find.byType(TextField);
+    for (final text in ['First', 'Second']) {
+      await tester.enterText(field, text);
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await tester.pump();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    }
+    for (var i = 0; i < 100 && agents.canLaunch('waiting'); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('First', findRichText: true), findsWidgets);
+    expect(find.textContaining('Second', findRichText: true), findsWidgets);
+    expect(find.byTooltip(s.chatStartNow), findsNothing);
+    expect(find.text(s.chatSendFailed), findsNothing);
+    expect(controls, isEmpty);
+    online = true;
+    await tester.pump(const Duration(seconds: 10));
+    for (var i = 0; i < 100 && !agents.canLaunch('waiting'); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(receipts, hasLength(2));
+    expect(find.byTooltip(s.chatStartNow), findsOneWidget);
+    expect(controls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    agents.disableChatOutbox();
+    await tester.pump(const Duration(seconds: 15));
+  });
+
+  test(
+    'normal Send keeps ordered replies offline, with no deferred Start',
+    () async {
+      online = false;
+      final feed = TalkFeed.held('waiting', []);
+      addTearDown(feed.dispose);
+      final first = agents.line('waiting', 'First', over: feed);
+      final second = agents.line(
+        'waiting',
+        '> First\n\nSecond',
+        over: feed,
+        replyTo: ReplyTarget.of(feed.items.single),
+      );
+      expect(feed.items.map((item) => item.text), [
+        'First',
+        '> First\n\nSecond',
+      ]);
+      await Future.wait([first, second]);
+      expect(agents.canLaunch('waiting'), isFalse);
+      expect(await agents.startNow('waiting'), isFalse);
+      expect(attempts, hasLength(1));
+      expect(feed.items, hasLength(2));
+      expect(agents.failedRepliesOf('waiting').value, isEmpty);
+      expect((await db.dump()).keys, isNot(contains('chat_outbox')));
+      expect(await (await db.database).query('chat_outbox'), hasLength(2));
+      final again = agents.talk('waiting');
+      expect(
+        again.items.map((item) => item.id),
+        feed.items.map((item) => item.id),
+      );
+      again.dispose();
+      online = true;
+      await agents.load();
+      await waitFor(() => agents.canLaunch('waiting'));
+      expect(attempts.map((row) => row['p_text']), [
+        'First',
+        'First',
+        '> First\n\nSecond',
+      ]);
+      expect(attempts.last['p_key'], feed.items.last.id.substring(1));
+      expect(receipts, hasLength(2));
+      expect(controls, isEmpty);
+      expect(await (await db.database).query('chat_outbox'), isEmpty);
+    },
+  );
+
+  test(
+    'a lost reply retries with one key across restart and account changes',
+    () async {
+      loseReceipt = true;
+      await agents.line('waiting', 'Once');
+      expect(receipts, hasLength(1));
+      await db.close();
+      for (final next in [
+        await signIn(user: 'other'),
+        await signIn(host: 'two'),
+      ]) {
+        agents.clientForTest = next;
+        await agents.load();
+        expect(attempts, hasLength(1));
+      }
+      agents.clientForTest = await signIn();
+      await agents.load();
+      await waitFor(() => agents.canLaunch('waiting'));
+      expect(attempts, hasLength(2));
+      expect(attempts.first, attempts.last);
+      expect(receipts, hasLength(1));
+      expect(controls, isEmpty);
+    },
+  );
+
+  test(
+    'create offline, reopen and publish only a waiting chat and its lines',
+    () async {
+      online = false;
+      final created = await agents.start(
+        worker: 'desk',
+        agent: 'codex',
+        inChat: true,
+        waiting: true,
+      );
+      await agents.line(created.id, 'Offline task');
+      expect(agents.chat(created.id)?.state, ChatState.waiting);
+      expect(agents.canLaunch(created.id), isFalse);
+      expect(attempts, isEmpty);
+      agents.clientForTest = null;
+      await agents.load();
+      await db.close();
+      agents.clientForTest = await signIn();
+      final loading = agents.load();
+      await waitFor(() => agents.chat(created.id) != null);
+      expect(agents.worker('desk')?.name, 'Computer');
+      final feed = agents.talk(created.id);
+      expect(feed.items.single.text, 'Offline task');
+      feed.dispose();
+      online = true;
+      await loading;
+      await agents.load();
+      await waitFor(() => agents.canLaunch(created.id));
+      expect(openings.single['state'], 'waiting');
+      expect(openings.single['id'], created.id);
+      expect(attempts.single['p_text'], 'Offline task');
+      expect(controls, isEmpty);
+    },
+  );
+
+  test(
+    'a direct fallback keeps its place and an uncertain local write never replays',
+    () async {
+      online = false;
+      final box = ChatOutbox(
+        agents.clientForTest!,
+        () => agents.clientForTest,
+        (_) async {},
+        () {},
+      );
+      addTearDown(box.close);
+      final queue = ChatSendQueue(
+        currentClient: () => agents.clientForTest,
+        ready: (_) async {},
+        openFeeds: (_) => const [],
+        firstTitleChanged: (_) {},
+      );
+      final socket = Completer<void>();
+      Future<void> send(String key, {required bool direct}) => queue.send(
+        ChatInput(chat: 'live', kind: 'line', key: key, data: key),
+        submission: ChatSubmission(
+          box,
+          ChatPost('live', key, key, const [], DateTime.now()),
+          retry: false,
+          direct: direct,
+        ),
+        deliver: (input, enqueue) async {
+          if (input.key == 'uncertain') throw const LocalDeliveryUnconfirmed();
+          if (direct) await socket.future;
+          await enqueue();
+          return false;
+        },
+      );
+      await expectLater(
+        send('uncertain', direct: true),
+        throwsA(isA<LocalDeliveryUnconfirmed>()),
+      );
+      expect(box.posts, isEmpty);
+      final first = send('first', direct: true);
+      final second = send('second', direct: false);
+      socket.complete();
+      await Future.wait([first, second]);
+      expect(box.posts.map((post) => post.key), ['first', 'second']);
+      expect(attempts.single['p_text'], 'first');
+    },
+  );
+
+  test(
+    'a permanent refusal restores the draft path and never schedules a replay',
+    () async {
+      final feed = TalkFeed.held('waiting', []);
+      addTearDown(feed.dispose);
+      await expectLater(
+        agents.line('waiting', 'Refused', over: feed),
+        throwsA(isA<PostgrestException>()),
+      );
+      expect(feed.items, isEmpty);
+      await agents.load();
+      expect(attempts, hasLength(1));
+      expect(await (await db.database).query('chat_outbox'), isEmpty);
+    },
+  );
+
+  test(
+    'attachment sweep protects offline picks until their upload is accepted',
+    () async {
+      final attachments = Attachments.instance;
+      final root = await Directory.systemTemp.createTemp('chat_outbox');
+      attachments.dir = root.path;
+      addTearDown(() async {
+        attachments.dir = null;
+        await root.delete();
+      });
+      const file = Attachment(
+        file: 'pick/report.txt',
+        name: 'report.txt',
+        mime: 'text/plain',
+      );
+      final copy = attachments.fileOf(file)!;
+      await copy.parent.create();
+      await copy.writeAsString('Hello');
+      await copy.setLastModified(DateTime(2020));
+      online = false;
+      await agents.line('waiting', 'First');
+      await agents.line(
+        'waiting',
+        'Caption',
+        files: [file],
+        releaseFiles: true,
+      );
+      await attachments.sweep();
+      expect(await copy.readAsString(), 'Hello');
+      online = true;
+      await agents.load();
+      await waitFor(() => agents.canLaunch('waiting'));
+      expect(attempts.last['p_text'], 'Caption');
+      expect((attempts.last['p_files'] as List).single['key'], 'waiting/pick');
+      await attachments.sweep();
+      expect(await copy.exists(), isFalse);
+    },
+  );
+}

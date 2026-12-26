@@ -73,7 +73,10 @@ void main() async {
     enableDeviceCalendars: () {
       if (!onDesktop) DeviceCalendars.enable();
     },
-    prepareAttachments: () => Attachments.instance.enable(),
+    prepareAttachments: () async {
+      await Attachments.instance.enable();
+      Agents.instance.enableChatOutbox();
+    },
     sweepAttachments: () => Attachments.instance.sweep(),
     refreshAgenda: () => Background.changed.value++,
     checkUpdates: () => unawaited(Updates.instance.look()),

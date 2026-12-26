@@ -34,6 +34,8 @@ Future<void> resetTestDatabase() async {
 
 /// Removes local drafts and the bounded-round journal from an older fixture.
 Future<void> dropSyncWindows(Database db) async {
+  await db.execute('DROP TABLE chat_outbox');
+  await db.execute('DROP TABLE chat_workers');
   await db.execute('DROP TABLE agent_task_drafts');
   await db.execute('DROP TABLE sync_pull_rows');
   for (final (table, column) in [
