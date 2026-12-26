@@ -67,6 +67,52 @@ void main() {
     });
   });
 
+  test('legacy and unknown types open without losing their custom fields', () {
+    for (final tag in ['', '"kind":"future",']) {
+      final secret = Secret.opened(
+        '{$tag"title":"Bank","login":"me","fields":[{"name":"PIN","value":"0192","hidden":true}]}',
+        uuid: 'row-1',
+        createdAt: 1,
+        updatedAt: 2,
+      );
+      expect(secret.kind, SecretKind.login);
+      expect(secret.login, 'me');
+      expect(secret.fields.single.slot, isNull);
+      expect(secret.fields.single.hidden, isTrue);
+      expect(secret.fields.single.value, '0192');
+    }
+  });
+
+  test('only web addresses can be opened and a bare domain uses HTTPS', () {
+    Uri? page(String value) => Secret(website: value).websiteUri;
+    expect(
+      page(' site.example:8443/login?x=1#here ').toString(),
+      'https://site.example:8443/login?x=1#here',
+    );
+    expect(
+      page('http://192.168.1.1:8080/').toString(),
+      'http://192.168.1.1:8080/',
+    );
+    expect(page('HTTPS://example.org').toString(), 'https://example.org');
+    for (final value in [
+      '',
+      'a note',
+      'https://',
+      'https://bad host',
+      'not-a-domain',
+      'file:///tmp/site.example',
+      'javascript:alert(1)',
+      'intent://example.org',
+      'mailto:me@example.com',
+      'https://user:pass@example.com',
+      'good.example@evil.example',
+      'example.com:99999',
+      'https://.',
+    ]) {
+      expect(page(value), isNull, reason: value);
+    }
+  });
+
   group('the vault', () {
     late AppDatabase db;
     late VaultProvider vault;

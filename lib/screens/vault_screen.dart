@@ -16,6 +16,7 @@ import '../widgets/keyboard_lift.dart' show KeyboardRoom;
 import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/vault_sheets.dart';
+import '../widgets/vault_templates.dart';
 import '../widgets/surface_places.dart';
 import '../theme/effects.dart';
 
@@ -557,10 +558,13 @@ class _OpenState extends State<_Open> {
         ),
       );
     }
-    final query = _query.text.trim();
+    final query = _query.text.trim().toLowerCase();
     final shown = [
       for (final secret in vault.secrets)
-        if (query.isEmpty || secret.matches(query)) secret,
+        if (query.isEmpty ||
+            secret.matches(query) ||
+            secret.kind.label(s).toLowerCase().contains(query))
+          secret,
     ];
     return DeskGutter(
       builder: (context, gutter) => ListView(
@@ -657,7 +661,7 @@ class _OpenState extends State<_Open> {
   }
 }
 
-/// A secret on the list: its initial, its name and its login, and the
+/// A secret on the list: its type, its name and its login, and the
 /// password a tap away from the clipboard.
 class _SecretRow extends StatelessWidget {
   final Secret secret;
@@ -684,13 +688,11 @@ class _SecretRow extends StatelessWidget {
                 color: p.field,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                title.isEmpty ? '•' : title.characters.first.toUpperCase(),
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+              child: Icon(
+                secret.kind.icon,
+                color: p.text,
+                size: 21,
+                semanticLabel: secret.kind.label(s),
               ),
             ),
             const SizedBox(width: 14),
