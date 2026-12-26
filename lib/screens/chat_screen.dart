@@ -32,7 +32,6 @@ import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
-import '../widgets/chat_glass_motion.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_tool_rows.dart' show ToolSummary;
 import '../widgets/chat_usage.dart';
@@ -2150,7 +2149,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
-    final page = AppScaffold(
+    return AppScaffold(
       backgroundColor: p.bg,
       resizeToAvoidBottomInset: false,
       body: PopScope<void>(
@@ -2161,7 +2160,6 @@ class _ChatScreenState extends State<ChatScreen> {
         child: _withBackSwipe(body),
       ),
     );
-    return ChatGlassMotion(enabled: !onDesktop && !flush, child: page);
   }
 
   /// What is done to the chat, in a menu growing out of the top right
