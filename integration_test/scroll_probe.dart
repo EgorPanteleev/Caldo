@@ -21,12 +21,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:xterm/xterm.dart' show TerminalView;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Effects.load();
   runApp(const ScrollProbe());
 }
+
+Chat _shell(DateTime now, {int cols = 80, int rows = 24}) => Chat(
+  id: 'shell',
+  title: 'Shell',
+  agent: 'shell',
+  inChat: false,
+  workerId: 'desk',
+  state: ChatState.running,
+  updatedAt: now,
+  cols: cols,
+  rows: rows,
+);
 
 void seedScrollProbe() {
   final now = DateTime.now();
@@ -40,10 +53,11 @@ void seedScrollProbe() {
         name: 'Desk',
         seenAt: now,
         dirs: const [],
-        agents: const [AgentKind(id: 'codex', label: 'Codex')],
+        agents: const [AgentKind(id: 'codex', label: 'Codex', subchats: true)],
       ),
     ]
     ..chats = [
+      _shell(now),
       for (var i = 0; i < 110; i++)
         Chat(
           id: 'chat-$i',
@@ -71,7 +85,7 @@ void seedScrollProbe() {
     ]);
 }
 
-enum _Page { plain, list, chat }
+enum _Page { plain, list, chat, shell }
 
 class ScrollProbe extends StatefulWidget {
   const ScrollProbe({super.key});
@@ -129,10 +143,11 @@ class _ProbeState extends State<ScrollProbe> {
             (name, _Page.chat, count),
           ],
         ],
+        if (!compare) ('Midnight Glass', _Page.shell, 1),
       ];
       final windows = <(String, int, int, List<Map<String, Object?>>)>[];
       for (final (name, page, count) in cases) {
-        ProbeRows.begin(rowsPerImage: count);
+        if (compare) ProbeRows.begin(rowsPerImage: count);
         final label = '$name ${page.name}${compare ? " x$count" : ""}';
         if (!mounted) return;
         setState(() {
@@ -140,12 +155,45 @@ class _ProbeState extends State<ScrollProbe> {
           Look.current = _preset.look;
           _showing = page;
         });
-        await Future<void>.delayed(const Duration(milliseconds: 450));
+        await Future<void>.delayed(
+          Duration(milliseconds: page == _Page.shell ? 200 : 450),
+        );
         if (!mounted) return;
+        if (page == _Page.shell) {
+          void fill(Element e) {
+            final view = e.widget;
+            if (view is TerminalView) {
+              // Match the worker's saved size before the resize debounce.
+              // This synthetic shell has no server to acknowledge a resize.
+              final agents = Agents.instance;
+              agents.chats = [
+                _shell(
+                  agents.chat('shell')!.updatedAt,
+                  cols: view.terminal.viewWidth,
+                  rows: view.terminal.viewHeight,
+                ),
+                ...agents.chats.skip(1),
+              ];
+              view.terminal.write(
+                List.generate(
+                  750,
+                  (i) =>
+                      'Sample terminal output at line $i. A message to scroll.\r\n',
+                ).join(),
+              );
+            } else {
+              e.visitChildren(fill);
+            }
+          }
+
+          fill(_page.currentContext! as Element);
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+        }
         final scroll = _scroll();
         final start = scroll.pixels;
         final distance = long ? 7700.0 : 550.0;
-        final end = page == _Page.chat
+        final end =
+            page == _Page.chat || (page == _Page.shell && start > distance)
             ? math.max(scroll.minScrollExtent, start - distance)
             : math.min(scroll.maxScrollExtent, start + distance);
         if ((end - start).abs() < 200) throw StateError('Too little travel');
@@ -168,7 +216,7 @@ class _ProbeState extends State<ScrollProbe> {
           );
           forward = !forward;
         }
-        debugPrint('CALDOTEST stats $label ${ProbeRows.stats}');
+        if (compare) debugPrint('CALDOTEST stats $label ${ProbeRows.stats}');
         data.addAll(samples.getRange(first + 2, first + 4));
         windows.add((label, time + 800000, Timeline.now, data));
         // Finish the final scroll frame before mounting the next scene.
@@ -254,7 +302,7 @@ class _ProbeState extends State<ScrollProbe> {
                     const SizedBox(height: 12),
                     Text(
                       _report.isEmpty
-                          ? 'Keep this screen open for 30 seconds. The test scrolls sample data without recording video.'
+                          ? 'Keep this screen open for 35 seconds. The test scrolls sample data without recording video.'
                           : _report.toString(),
                     ),
                     FilledButton(
@@ -263,7 +311,7 @@ class _ProbeState extends State<ScrollProbe> {
                     ),
                     OutlinedButton(
                       onPressed: () => _run(long: true),
-                      child: const Text('Long scroll (40 seconds)'),
+                      child: const Text('Long scroll (46 seconds)'),
                     ),
                     OutlinedButton(
                       onPressed: () => _run(long: true, compare: true),
@@ -291,6 +339,7 @@ class _ProbeState extends State<ScrollProbe> {
                   ),
                 ),
                 _Page.list => const HomeScreen(start: AppScreen.agents),
+                _Page.shell => const ChatScreen(chat: 'shell'),
                 _ => const ChatScreen(chat: 'chat-0'),
               },
             ),

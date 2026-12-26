@@ -36,6 +36,7 @@ import 'popups.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 import 'probe_rows.dart';
+import 'scroll_glass.dart';
 
 /// A line of the chat's own among what was said, such as a subchat begun
 /// from it: [line] shown above the first item said after [at].
@@ -1016,7 +1017,9 @@ class TalkViewState extends State<TalkView>
             children: [
               Positioned.fill(
                 child: SelectionArea(
-                  child: widget.wrapScroll?.call(scroll) ?? scroll,
+                  child: GlassBody(
+                    child: widget.wrapScroll?.call(scroll) ?? scroll,
+                  ),
                 ),
               ),
               down,
@@ -1027,20 +1030,23 @@ class TalkViewState extends State<TalkView>
     );
   }
 
-  Widget _foot(Map<String, String> pieces) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final mark in _layout.footMarks)
-        _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
-      for (final (i, MapEntry(key: id, value: text)) in pieces.entries.indexed)
-        _streamBubble(id, text, _layout.streamGroup(i, pieces.length)),
-      if (_loadingHistory && !widget.feed.openedFromCache)
-        const _TranscriptColumn(
-          child: _Spaced(top: 14, child: _HistoryProgress()),
-        )
-      else if (widget.working && pieces.isEmpty)
-        _TranscriptColumn(child: _Spaced(top: 14, child: _Working(_pulse))),
-    ],
+  Widget _foot(Map<String, String> pieces) => GlassRow(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final mark in _layout.footMarks)
+          _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
+        for (final (i, MapEntry(key: id, value: text))
+            in pieces.entries.indexed)
+          _streamBubble(id, text, _layout.streamGroup(i, pieces.length)),
+        if (_loadingHistory && !widget.feed.openedFromCache)
+          const _TranscriptColumn(
+            child: _Spaced(top: 14, child: _HistoryProgress()),
+          )
+        else if (widget.working && pieces.isEmpty)
+          _TranscriptColumn(child: _Spaced(top: 14, child: _Working(_pulse))),
+      ],
+    ),
   );
 
   Widget _streamBubble(String id, String text, BubbleGroup group) =>
@@ -1156,7 +1162,10 @@ class TalkViewState extends State<TalkView>
         ],
       );
     }
-    return KeyedSubtree(key: ValueKey(item.id), child: tile);
+    return KeyedSubtree(
+      key: ValueKey(item.id),
+      child: GlassRow(child: tile),
+    );
   }
 
   bool _messageBand(int i) =>

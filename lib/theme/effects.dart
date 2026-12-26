@@ -478,15 +478,14 @@ abstract final class Effects {
     }
   }
 
-  // Only the standalone scroll benchmark records Gaussian stages.
-  static Expando<double>? probeSigma;
+  static final gaussianSigma = Expando<double>();
   static ui.ImageFilter _gaussian(double sigma) {
     final filter = ui.ImageFilter.blur(
       sigmaX: sigma,
       sigmaY: sigma,
       tileMode: TileMode.mirror,
     );
-    probeSigma?[filter] = sigma;
+    gaussianSigma[filter] = sigma;
     return filter;
   }
 
@@ -519,7 +518,7 @@ abstract final class Effects {
     return filter;
   }
 
-  static ui.FragmentShader probeShader(
+  static ui.FragmentShader sampledLens(
     Effect e,
     double ratio,
     List<Rect> bounds,

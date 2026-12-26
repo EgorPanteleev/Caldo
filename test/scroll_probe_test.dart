@@ -6,6 +6,7 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart' show SnackBar;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../integration_test/scroll_probe.dart' as probe;
@@ -37,7 +38,7 @@ void main() {
   });
   for (final button in [
     'Run test',
-    'Long scroll (40 seconds)',
+    'Long scroll (46 seconds)',
     'Compare row groups (72 seconds)',
   ]) {
     testWidgets('$button finishes every case without GPU counters', (
@@ -67,6 +68,7 @@ void main() {
       var wasHome = false;
       for (var i = 0; i < 780; i++) {
         await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(SnackBar), findsNothing);
         if (find.text('Copy results').evaluate().isNotEmpty) break;
         final home = find.byType(HomeScreen).evaluate().isNotEmpty;
         if (home && !wasHome) {
@@ -79,6 +81,9 @@ void main() {
         wasHome = home;
       }
       expect(find.textContaining('Stopped'), findsNothing);
+      if (!button.startsWith('Compare')) {
+        expect(find.textContaining('Midnight Glass shell'), findsOneWidget);
+      }
       if (button.startsWith('Compare')) {
         expect(find.textContaining('Midnight Glass chat x1'), findsOneWidget);
         expect(find.textContaining('Midnight Glass chat x3'), findsOneWidget);

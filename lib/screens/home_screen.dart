@@ -17,6 +17,8 @@ import '../services/today_widget.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../widgets/scroll_glass.dart';
+import '../widgets/probe_rows.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
@@ -174,7 +176,12 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _tabMotionStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
-    _slideStarts = const {};
+    // Only the settled Agents page can supply the floating bar.
+    if (_index == _agentsPage) {
+      setState(() => _slideStarts = const {});
+    } else {
+      _slideStarts = const {};
+    }
     _followVaultVisibility();
   }
 
@@ -684,7 +691,7 @@ class _HomeScreenState extends State<HomeScreen>
         ]),
       ),
     );
-    final screen = SafeArea(
+    final page = SafeArea(
       // The strip at the foot of the screen stays reserved while the
       // keyboard is over it. Android stops counting the gesture bar as
       // padding the moment the keys cover it, and without this the screen
@@ -765,6 +772,19 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
       ),
+    );
+    final screen = ScrollGlass(
+      enabled:
+          _index == _agentsPage &&
+          _slideStarts.isEmpty &&
+          !offerFullScreen &&
+          !ProbeRows.enabled &&
+          const [
+            Surface.head,
+            Surface.islands,
+            Surface.bar,
+          ].any((s) => SurfaceBox.drawnOf(context, s).glass),
+      child: page,
     );
 
     return PopScope(

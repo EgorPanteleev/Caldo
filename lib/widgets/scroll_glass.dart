@@ -1,0 +1,572 @@
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+import '../theme/effects.dart';
+import 'surface_box.dart';
+
+/// The body of one phone page supplies its own controls. Backdrops on
+/// adjacent pages and nested routes must never sample this page's image.
+class ScrollGlass extends StatefulWidget {
+  final bool enabled;
+  final Widget child;
+  const ScrollGlass({super.key, required this.enabled, required this.child});
+
+  static GlassSource? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Scope>()?.source;
+
+  @override
+  State<ScrollGlass> createState() => _ScrollGlassState();
+}
+
+class _ScrollGlassState extends State<ScrollGlass> {
+  final source = GlassSource();
+
+  @override
+  Widget build(BuildContext context) {
+    final active =
+        widget.enabled &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        MediaQuery.devicePixelRatioOf(context) >= 2 &&
+        MediaQuery.sizeOf(context).shortestSide < 600 &&
+        MediaQuery.sizeOf(context).height > 500 &&
+        MediaQuery.paddingOf(context).horizontal == 0 &&
+        SurfaceBox.drawnOf(context, Surface.ground).effects.every(
+          (e) => e.kind == EffectKind.noise || e.kind == EffectKind.color,
+        );
+    return _Scope(source: active ? source : null, child: widget.child);
+  }
+}
+
+class _Scope extends InheritedWidget {
+  final GlassSource? source;
+  const _Scope({required this.source, required super.child});
+  @override
+  bool updateShouldNotify(_Scope old) => source != old.source;
+}
+
+class GlassSource {
+  _BodyLayer? _body;
+  final _rows = <_RowLayer>{};
+}
+
+class GlassBody extends SingleChildRenderObjectWidget {
+  // Shell starts below the header and ends above its controls.
+  final bool onGround;
+  const GlassBody({super.key, this.onGround = false, required super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _Body(
+    ScrollGlass.of(context),
+    SurfaceBox.groundColourOf(context),
+    onGround,
+  );
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    final box = renderObject as _Body;
+    final source = ScrollGlass.of(context);
+    final ground = SurfaceBox.groundColourOf(context);
+    if (box.source == source &&
+        box.ground == ground &&
+        box.onGround == onGround) {
+      return;
+    }
+    box.onGround = onGround;
+    box.source = source;
+    box.ground = ground;
+    box.markNeedsCompositingBitsUpdate();
+    box.markNeedsPaint();
+  }
+}
+
+class _Body extends RenderProxyBox {
+  GlassSource? source;
+  Color ground;
+  bool onGround;
+  _Body(this.source, this.ground, this.onGround);
+  @override
+  bool get alwaysNeedsCompositing => source != null;
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final source = this.source;
+    if (source == null || size.isEmpty) return super.paint(context, offset);
+    context.pushLayer(
+      _BodyLayer(this, source, offset, ground),
+      super.paint,
+      Offset.zero,
+      childPaintBounds: Offset.zero & size,
+    );
+  }
+}
+
+// Reconcile after painting the viewport, before any overlay reads it.
+// Row boundaries can stay retained while their position or neighbours change.
+class _BodyLayer extends ContainerLayer {
+  final _Body box;
+  final GlassSource source;
+  final Offset offset;
+  final Color ground;
+  _BodyLayer(this.box, this.source, this.offset, this.ground);
+  final strips = GlassStrips();
+  bool ready = false;
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    source._body = this;
+    engineLayer = builder.pushOffset(offset.dx, offset.dy);
+    addChildrenToScene(builder);
+    builder.pop();
+    ready = true;
+    final visible = <_RowLayer>{};
+    for (final row in source._rows) {
+      if (!row.attached || !row.box.attached) continue;
+      if (row.image == null) {
+        ready = false;
+        continue;
+      }
+      visible.add(row);
+      final pos = row.box.position;
+      strips.pos = pos;
+      final at = row.box.localToGlobal(Offset.zero, ancestor: box);
+      final top = at.dy + strips.scroll;
+      if (at.dx.abs() > 0.01 ||
+          (row.size.width - box.size.width).abs() > 0.01) {
+        ready = false;
+      }
+      if (!strips.rows.contains(row) || (row.top! - top).abs() > 0.01) {
+        strips.invalidate(row);
+        row.top = top;
+        strips.invalidate(row);
+      }
+    }
+    if (visible.isEmpty && !box.onGround) ready = false;
+    for (final row in strips.rows.difference(visible)) {
+      strips.invalidate(row);
+    }
+    strips.rows
+      ..clear()
+      ..addAll(visible);
+  }
+
+  @override
+  void dispose() {
+    if (source._body == this) source._body = null;
+    strips.reset();
+    super.dispose();
+  }
+}
+
+class GlassRow extends SingleChildRenderObjectWidget {
+  const GlassRow({super.key, required super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RowBox(
+    ScrollGlass.of(context),
+    Scrollable.of(context).position,
+    MediaQuery.devicePixelRatioOf(context),
+  );
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    final box = renderObject as _RowBox;
+    final source = ScrollGlass.of(context);
+    final position = Scrollable.of(context).position;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    if (source == box.source &&
+        ratio == box.ratio &&
+        position == box.position) {
+      return;
+    }
+    box.source = source;
+    box.position = position;
+    box.ratio = ratio;
+    box.markNeedsCompositingBitsUpdate();
+    box.markNeedsPaint();
+  }
+}
+
+class _RowBox extends RenderProxyBox {
+  GlassSource? source;
+  ScrollPosition position;
+  double ratio;
+  _RowBox(this.source, this.position, this.ratio);
+  @override
+  bool get alwaysNeedsCompositing => source != null;
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final source = this.source;
+    if (source == null || size.isEmpty) return super.paint(context, offset);
+    context.pushLayer(
+      _RowLayer(source, this, offset),
+      super.paint,
+      Offset.zero,
+      childPaintBounds: Offset.zero & size,
+    );
+  }
+}
+
+abstract interface class GlassPixels {
+  ui.Image? get image;
+  double? get top;
+  Size get size;
+  Size get source;
+  bool get attached;
+}
+
+// Keep the sliver's own repaint boundary. Only a new or repainted row
+// reaches addToScene. Its full-resolution image serves both the viewport
+// and every strip that intersects it.
+class _RowLayer extends ContainerLayer implements GlassPixels {
+  final GlassSource page;
+  final _RowBox box;
+  final Offset offset;
+  @override
+  final Size size;
+  @override
+  final Size source;
+  @override
+  ui.Image? image;
+  @override
+  double? top;
+  _RowLayer(this.page, this.box, this.offset)
+    : size = box.size,
+      source = box.size * box.ratio;
+
+  // A backdrop needs the layers below this row. Textures and platform
+  // views can change without a Flutter paint invalidation.
+  static bool _canCapture(ContainerLayer root) {
+    for (
+      Layer? layer = root.firstChild;
+      layer != null;
+      layer = layer.nextSibling
+    ) {
+      if (layer is BackdropFilterLayer ||
+          layer is TextureLayer ||
+          layer is PlatformViewLayer) {
+        return false;
+      }
+      if (layer is ContainerLayer && !_canCapture(layer)) return false;
+    }
+    return true;
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    page._rows.add(this);
+    page._body?.strips.invalidate(this);
+    image?.dispose();
+    image = null;
+    engineLayer = builder.pushOffset(offset.dx, offset.dy);
+    if (source.height > 4096 || source.width > 4096 || !_canCapture(this)) {
+      addChildrenToScene(builder);
+    } else {
+      final src = ui.SceneBuilder();
+      final transform = src.pushTransform(
+        Matrix4.diagonal3Values(box.ratio, box.ratio, 1).storage,
+      );
+      addChildrenToScene(src);
+      src.pop();
+      final scene = src.build();
+      final img = scene.toImageSync(source.width.ceil(), source.height.ceil());
+      scene.dispose();
+      transform.dispose();
+      image = img;
+      final rec = ui.PictureRecorder();
+      Canvas(rec).drawImageRect(
+        img,
+        Offset.zero & source,
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.low,
+      );
+      final pic = rec.endRecording();
+      builder.addPicture(Offset.zero, pic);
+      pic.dispose();
+    }
+    builder.pop();
+  }
+
+  @override
+  void dispose() {
+    page._rows.remove(this);
+    page._body?.strips.invalidate(this);
+    image?.dispose();
+    super.dispose();
+  }
+}
+
+class GlassSample extends SingleChildRenderObjectWidget {
+  final GlassSource source;
+  final double sigma;
+  final ui.ImageFilter filter;
+  const GlassSample({
+    super.key,
+    required this.source,
+    required this.sigma,
+    required this.filter,
+    required super.child,
+  });
+  @override
+  RenderObject createRenderObject(BuildContext context) => _Sample(this);
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    final r = renderObject as _Sample;
+    r.data = this;
+    r.markNeedsPaint();
+  }
+}
+
+class _Sample extends RenderProxyBox {
+  GlassSample data;
+  _Sample(this.data);
+  @override
+  bool get alwaysNeedsCompositing => true;
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.addLayer(
+      GlassLayer(data.source, this, offset, data.sigma, [data.filter]),
+    );
+    super.paint(context, offset);
+  }
+}
+
+class GlassLayer extends Layer {
+  final GlassSource source;
+  final RenderBox target;
+  final Offset offset;
+  final double sigma;
+  final List<ui.ImageFilter> fallback;
+  final Effect? effect;
+  final List<Rect>? bounds;
+  final double ratio;
+  GlassLayer(
+    this.source,
+    this.target,
+    this.offset,
+    this.sigma,
+    this.fallback, {
+    this.effect,
+    this.bounds,
+    this.ratio = 1,
+  });
+
+  bool sampled = false;
+  bool get lens => effect != null;
+
+  // The target may be retained while its source scrolls behind it.
+  @override
+  bool get alwaysNeedsAddToScene => true;
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final body = source._body;
+    final clip = offset & target.size;
+    final clipped = builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
+    if (body != null && body.attached && body.box.attached && body.ready) {
+      sampled = true;
+      final at = MatrixUtils.transformPoint(
+        target.getTransformTo(body.box),
+        Offset.zero,
+      );
+      final strips = body.strips;
+      final width = body.box.size.width;
+      if (effect == null) {
+        strips.place(builder, clip, at, sigma.round(), body.ground, width);
+      } else {
+        final rec = ui.PictureRecorder();
+        strips.draw(
+          Canvas(rec),
+          offset,
+          at,
+          Offset.zero & target.size,
+          body.ground,
+          width,
+          sigma.round(),
+          lens: effect,
+          bounds: [for (final b in bounds!) b.shift(at * ratio)],
+          ratio: ratio,
+        );
+        final picture = rec.endRecording();
+        builder.addPicture(Offset.zero, picture);
+        picture.dispose();
+      }
+    } else {
+      sampled = false;
+      for (final filter in fallback) {
+        final layer = builder.pushBackdropFilter(filter);
+        builder.pop();
+        layer.dispose();
+      }
+    }
+    builder.pop();
+    clipped.dispose();
+  }
+}
+
+class GlassStrips {
+  // At most twelve strips, shared only at the same blur radius. The keyed
+  // offset is in content coordinates, so a scroll can move an existing strip.
+
+  final rows = <GlassPixels>{};
+
+  final drawings = Expando<ui.Picture>();
+  final tiles = <(int, int), ui.Image>{};
+  ScrollPosition? pos;
+  double get scroll => pos?.hasPixels == true ? pos!.pixels : 0;
+
+  int misses = 0;
+  void reset() {
+    pos = null;
+    for (final i in tiles.values) {
+      drawings[i]?.dispose();
+      i.dispose();
+    }
+    tiles.clear();
+    rows.clear();
+  }
+
+  // At the test phone's density one input sample spans about 5.6 pixels.
+  // Read three standard deviations past the boundary for the Gaussian.
+  // Adjacent images overlap so a lens can read past a join.
+  static const step = 288.0, scale = 0.5, overlap = 12.0;
+  static const height = step + 2 * overlap;
+  ui.Image tile(int sig, int start, Color ground, double width) {
+    final key = (sig, start);
+    final old = tiles[key];
+    if (old != null) return old;
+    misses++;
+    final y = start * step - overlap;
+    final pad = sig * 3;
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(scale);
+    c.translate(0, -y);
+    c.saveLayer(
+      Rect.fromLTWH(
+        -pad.toDouble(),
+        y - pad,
+        width + pad * 2,
+        height + pad * 2,
+      ),
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: sig.toDouble(),
+          sigmaY: sig.toDouble(),
+          tileMode: TileMode.clamp,
+        ),
+    );
+    c.drawColor(ground, BlendMode.src);
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    for (final row in rows) {
+      if (row.image == null) continue;
+      if (!row.attached) continue;
+      final top = row.top!;
+      final rect = Rect.fromLTWH(0, top, row.size.width, row.size.height);
+      if (rect.top < y + height + pad && rect.bottom > y - pad) {
+        c.drawImageRect(row.image!, Offset.zero & row.source, rect, paint);
+      }
+    }
+    c.restore();
+    final pic = rec.endRecording();
+    final image = pic.toImageSync(
+      (width * scale).ceil(),
+      (height * scale).ceil(),
+    );
+    pic.dispose();
+    if (tiles.length >= 12) {
+      final evicted = tiles.remove(tiles.keys.first)!;
+      drawings[evicted]?.dispose();
+      evicted.dispose();
+    }
+    final r = ui.PictureRecorder();
+    Canvas(r).drawImageRect(
+      image,
+      Rect.fromLTWH(0, overlap * scale, width * scale, step * scale),
+      Rect.fromLTWH(0, 0, width, step),
+      Paint()..filterQuality = FilterQuality.low,
+    );
+    drawings[image] = r.endRecording();
+    return tiles[key] = image;
+  }
+
+  // Place the same recorded strips at the new scroll offset.
+  void place(
+    ui.SceneBuilder builder,
+    Rect clip,
+    Offset at,
+    int sigma,
+    Color ground,
+    double width,
+  ) {
+    final top = at.dy + scroll;
+    for (var k = (top / step).floor(); k * step < top + clip.height; k++) {
+      final image = tile(sigma, k, ground, width);
+      builder.addPicture(
+        Offset(clip.left - at.dx, clip.top + k * step - top),
+        drawings[image]!,
+      );
+    }
+  }
+
+  void draw(
+    Canvas canvas,
+    Offset at,
+    Offset screen,
+    Rect clip,
+    Color ground,
+    double width,
+    int sigma, {
+    Effect? lens,
+    List<Rect>? bounds,
+    double ratio = 1,
+  }) {
+    final top = screen.dy + clip.top + scroll;
+    final bottom = screen.dy + clip.bottom + scroll;
+    canvas.save();
+    canvas.translate(at.dx - screen.dx, at.dy - screen.dy - scroll);
+    for (var k = (top / step).floor(); k * step < bottom; k++) {
+      final image = tile(sigma, k, ground, width);
+      final dest = Rect.fromLTWH(0, k * step, width, step);
+      if (lens != null) {
+        final off = Offset(0, (k * step - scroll - overlap) * ratio);
+        final rects = bounds!.map((r) => r.shift(-off)).toList();
+        final shader = Effects.sampledLens(
+          lens,
+          ratio,
+          rects,
+          image,
+          width * ratio,
+          height * ratio,
+        );
+        canvas.save();
+        canvas.clipRect(dest, doAntiAlias: false);
+        canvas.translate(0, k * step - overlap);
+        canvas.scale(1 / ratio);
+        canvas.drawRect(
+          Offset.zero & Size(width * ratio, height * ratio),
+          Paint()..shader = shader,
+        );
+        canvas.restore();
+        shader.dispose();
+      } else {
+        canvas.drawImageRect(
+          image,
+          Rect.fromLTWH(0, overlap * scale, width * scale, step * scale),
+          dest,
+          Paint()..filterQuality = FilterQuality.low,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  void invalidate(GlassPixels row) {
+    final y = row.top;
+    if (y == null) return;
+    tiles.removeWhere((key, image) {
+      final base = key.$2 * step;
+      final pad = key.$1 * 3 + overlap;
+      if (y < base + step + pad && y + row.size.height > base - pad) {
+        drawings[image]?.dispose();
+        image.dispose();
+        return true;
+      }
+      return false;
+    });
+  }
+}

@@ -8,6 +8,7 @@ import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import 'surface_box.dart';
 import 'probe_rows.dart';
+import 'scroll_glass.dart';
 
 /// The back, identity, actions and usage islands sit on a single backdrop.
 /// Blur that strip once and bend it once, each pill about its own centre.
@@ -43,6 +44,7 @@ class ChatHeaderGlass extends StatelessWidget {
         if (sigma <= 0) return controls!;
         return _Header(
           config: (
+            source: ScrollGlass.of(context),
             lens: lens ? effect : null,
             sigma: sigma * Effects.headApart,
             ratio: MediaQuery.devicePixelRatioOf(context),
@@ -87,6 +89,7 @@ class _IslandBounds extends SingleChildRenderObjectWidget {
 class _Bounds extends RenderProxyBox {}
 
 typedef _Glass = ({
+  GlassSource? source,
   Effect? lens,
   double sigma,
   double ratio,
@@ -164,7 +167,7 @@ class _RenderHeader extends RenderProxyBox {
           ProbeLayer((c) {
             c.save();
             c.clipPath(path.shift(offset));
-            ProbeRows.draw(
+            ProbeRows.strips.draw(
               c,
               offset,
               top,
@@ -190,6 +193,37 @@ class _RenderHeader extends RenderProxyBox {
         _filter = Effects.sharedLens(lens, ratio, bounds);
       }
       final sigma = config.sigma;
+      final source = config.source;
+      if (source != null && sigma >= 6) {
+        final origin = localToGlobal(Offset.zero) * ratio;
+        final localBounds = [for (final r in bounds) r.shift(-origin)];
+        context.pushClipPath(true, offset, path.getBounds(), path, (
+          context,
+          offset,
+        ) {
+          context.addLayer(
+            GlassLayer(
+              source,
+              this,
+              offset,
+              sigma,
+              [
+                ImageFilter.blur(
+                  sigmaX: sigma,
+                  sigmaY: sigma,
+                  tileMode: TileMode.mirror,
+                ),
+                if (lens != null) _filter,
+              ],
+              effect: lens,
+              bounds: localBounds,
+              ratio: ratio,
+            ),
+          );
+        });
+        super.paint(context, offset);
+        return;
+      }
       context.pushClipPath(true, offset, path.getBounds(), path, (
         context,
         offset,

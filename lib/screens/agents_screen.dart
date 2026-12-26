@@ -12,6 +12,7 @@ import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../widgets/scroll_glass.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -622,20 +623,22 @@ class AgentsScreenState extends State<AgentsScreen> {
             );
             return KeyedSubtree(
               key: ValueKey(chat.id),
-              child: !lines.draws
-                  ? row
-                  : Stack(
-                      children: [
-                        row,
-                        PositionedDirectional(
-                          start: inset.start + ChatRowShape.side,
-                          end: inset.end + ChatRowShape.side,
-                          top: 0,
-                          bottom: 0,
-                          child: IgnorePointer(child: lines),
-                        ),
-                      ],
-                    ),
+              child: GlassRow(
+                child: !lines.draws
+                    ? row
+                    : Stack(
+                        children: [
+                          row,
+                          PositionedDirectional(
+                            start: inset.start + ChatRowShape.side,
+                            end: inset.end + ChatRowShape.side,
+                            top: 0,
+                            bottom: 0,
+                            child: IgnorePointer(child: lines),
+                          ),
+                        ],
+                      ),
+              ),
             );
           },
         ),
@@ -784,7 +787,7 @@ class AgentsScreenState extends State<AgentsScreen> {
                 ),
               )
             : null,
-        body: Builder(builder: (context) => body),
+        body: GlassBody(child: Builder(builder: (context) => body)),
       ),
     );
     return PopScope(
