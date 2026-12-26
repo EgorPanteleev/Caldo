@@ -460,12 +460,14 @@ class _ScheduleRow extends StatelessWidget {
     required this.tint,
   });
 
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      // Fade to clear inside the hit area, before the title. No blur or
-      // backdrop copy per row, even when the panel itself is glass.
-      AnimatedContainer(
+  // Stretch just the paint under the title. The focal point stays near
+  // the checkbox and the gradient ends before the flag and time.
+  Widget _fade() => SizedBox(
+    width: 240,
+    height: 44,
+    child: FittedBox(
+      fit: BoxFit.fill,
+      child: AnimatedContainer(
         key: taskCardTintKey,
         duration: _settle,
         curve: Curves.easeOut,
@@ -475,15 +477,21 @@ class _ScheduleRow extends StatelessWidget {
           gradient: tint == null
               ? null
               : RadialGradient(
+                  focal: const AlignmentDirectional(-0.65, 0),
                   colors: [
                     tint!.withValues(alpha: 0.10),
                     tint!.withValues(alpha: 0),
                   ],
-                  stops: const [0.35, 1],
+                  stops: const [0.20, 1],
                 ),
         ),
-        child: leading,
       ),
+    ),
+  );
+
+  Widget _content() => Row(
+    children: [
+      SizedBox.square(dimension: 44, child: leading),
       const SizedBox(width: 4),
       Expanded(
         child: Column(
@@ -500,6 +508,18 @@ class _ScheduleRow extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [_fade(), _content()],
         ),
       ),
       if (flag != null) ...[const SizedBox(width: 10), flag!],
@@ -1105,7 +1125,7 @@ class CheckMark extends CustomPainter {
       old.progress != progress || old.color != color;
 }
 
-/// The checkbox, its stroke and the Schedule tint behind the leading icon.
+/// The checkbox, its stroke and the Schedule tint behind the icon and title.
 const taskCardTickKey = Key('task-card-tick');
 const taskCardMarkKey = Key('task-card-mark');
 const taskCardTintKey = Key('task-card-tint');

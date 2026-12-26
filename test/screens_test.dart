@@ -276,11 +276,16 @@ void main() {
       expect(gradient.colors.last.a, 0);
       final tick = tester.getRect(inRow(row, taskCardTickKey));
       expect(tick.size, const Size.square(44));
-      expect(tester.getRect(tint), tick);
-      expect(
-        tick.right,
-        lessThan(tester.getTopLeft(find.text(task.task.title)).dx),
-      );
+      final fade = tester.getRect(tint);
+      final title = tester.getRect(find.text(task.task.title));
+      expect(fade.centerLeft, tick.centerLeft);
+      expect(fade.height, tick.height);
+      expect(fade.right, greaterThan(title.center.dx));
+      if (row == ship) {
+        expect(fade.right, lessThan(tester.getTopLeft(clock).dx));
+      } else {
+        expect(fade.width, closeTo(240, 0.01));
+      }
     }
 
     // At 450 dpi the phone panel leaves 34 physical pixels on each side.
@@ -356,12 +361,13 @@ void main() {
       Finder tintOf(Finder row) =>
           find.descendant(of: row, matching: find.byKey(taskCardTintKey));
       final tint = tintOf(holiday);
-      expect(tester.getSize(tint), tester.getSize(tintOf(taskRow)));
-      expect(tester.getCenter(tint).dx, tester.getCenter(tintOf(taskRow)).dx);
+      final fade = tester.getRect(tint);
+      expect(fade.left, tester.getRect(tintOf(taskRow)).left);
       expect(
-        tester.getCenter(tint),
-        tester.getCenter(find.byIcon(Icons.cake_outlined)),
+        fade.contains(tester.getCenter(find.byIcon(Icons.cake_outlined))),
+        isTrue,
       );
+      expect(fade.contains(tester.getCenter(holidayTitle)), isTrue);
       final box =
           tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
       expect(

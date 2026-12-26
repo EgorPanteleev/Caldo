@@ -193,7 +193,9 @@ void main() {
       of: row,
       matching: find.byKey(taskCardTintKey),
     );
-    expect(tester.getCenter(tint), tester.getCenter(icon));
+    final fade = tester.getRect(tint);
+    expect(fade.contains(tester.getCenter(icon)), isTrue);
+    expect(fade.contains(tester.getCenter(holidayTitle)), isTrue);
     final box =
         tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
     expect(
