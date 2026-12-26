@@ -540,6 +540,12 @@ const Map<String, Object> es = {
   'agents': "Agentes",
   'newChat': "Nuevo chat",
   'chatCreate': "Crear",
+  'offlineTask': "Tarea sin conexión",
+  'offlineTaskHint':
+      "Se guarda en este dispositivo. No se iniciará al recuperar la conexión.",
+  'offlineTaskError':
+      "No se pudo acceder a las tareas sin conexión. Inténtalo de nuevo.",
+  'setupTaskChat': "Configurar chat",
   'agentsSignIn': "Inicia sesión para usar agentes",
   'agentsSignInHint':
       "Los agentes se ejecutan en tus ordenadores y llegan a la app a través de tu cuenta. Inicia sesión en Ajustes › Sincronización.",

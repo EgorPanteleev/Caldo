@@ -23,6 +23,7 @@ import 'package:caldo_worker/utils/chat_title.dart';
 import '../utils/platform.dart';
 import 'account.dart';
 import 'agent_catalog_source.dart';
+import 'agent_task_drafts.dart';
 import 'agents_watch.dart';
 import 'chat_cache.dart';
 import 'package:caldo_worker/services/chat_files.dart';
@@ -43,6 +44,7 @@ import 'terminal_feed.dart';
 import 'today_widget.dart';
 
 export 'package:caldo_worker/caldo_chat.dart' show ChatItem;
+export '../db/database.dart' show AgentTaskDraft;
 export '../models/agent_catalog.dart';
 export 'package:caldo_worker/models/chat_context.dart' show InfoSize;
 export '../models/failed_chat_reply.dart' show FailedChatReply;
@@ -646,6 +648,12 @@ class Agents extends ChangeNotifier {
 
   /// How much of each chat is unread on this account, for the list.
   final unread = ChatUnread();
+
+  late final taskDrafts = AgentTaskDrafts(
+    AppDatabase.instance,
+    () => chatCacheOwner(_client),
+  );
+  bool get canDraftTask => _client?.auth.currentUser != null;
 
   final _drafts = <String, ValueNotifier<String>>{};
   final _attachmentDrafts = <String, ValueNotifier<List<Attachment>>>{};
@@ -2002,6 +2010,7 @@ class Agents extends ChangeNotifier {
     String prompt = '',
     String? task,
     Task? selectedTask,
+    AgentTaskDraft? offlineTask,
     String? taskAgentLabel,
     bool waitForTaskDate = false,
     String? account,
@@ -2015,7 +2024,7 @@ class Agents extends ChangeNotifier {
   }) async {
     // Named here, not by the server: the chat opens at once, and its row,
     // its photos and files before it, goes up behind it ([_make]).
-    final id = Sealing.uuid();
+    final id = offlineTask?.id ?? Sealing.uuid();
     final made = <String, Object?>{
       'id': id,
       'mode': inChat ? 'chat' : 'terminal',
@@ -2046,7 +2055,12 @@ class Agents extends ChangeNotifier {
       // when none, as rules are.
       if (allowSets.isNotEmpty) 'allow_sets': allowSets,
       if (roles.isNotEmpty) 'roles': roles,
-      'prompt': prompt,
+      'prompt': offlineTask == null
+          ? prompt
+          : [
+              if (prompt.trim().isNotEmpty) prompt,
+              offlineTask.message,
+            ].join('\n\n'),
       // A task sent from Schedule or the calendar: the list marks the
       // chat as its task's, and the task's form opens it.
       'task_uuid': ?task,
@@ -2068,6 +2082,34 @@ class Agents extends ChangeNotifier {
       'cols': cols.clamp(10, 500),
       'rows': rows.clamp(5, 300),
     };
+    if (offlineTask != null) {
+      taskDrafts.checkOwner(offlineTask);
+      final kind = this
+          .worker(worker)
+          ?.agents
+          .where((a) => a.id == agent)
+          .firstOrNull;
+      if (!waiting ||
+          kind?.takesDraftTask != true ||
+          task != null ||
+          selectedTask != null ||
+          parent != null ||
+          files.isNotEmpty ||
+          offlineTask.message.trim().isEmpty) {
+        throw StateError('Choose an agent that can wait for Start.');
+      }
+      final row = await _openings.publishDraft(made);
+      taskDrafts.checkOwner(offlineTask);
+      final created = _chatFromRow(row);
+      _chatRows[id] = row;
+      _history.visit(id);
+      _replaceChat(id, created);
+      _rememberChat(id);
+      notifyListeners();
+      await taskDrafts.remove(offlineTask);
+      taskDrafts.checkOwner(offlineTask);
+      return created;
+    }
     if (selectedTask != null) {
       final scope = _taskDelivery.scope;
       if (scope == null) throw StateError('Sign in before assigning a task.');

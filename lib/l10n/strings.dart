@@ -277,6 +277,10 @@ class S {
   // ---- Agents --------------------------------------------------------------
   String get agents => _word('agents');
   String get newChat => _word('newChat');
+  String get offlineTask => _word('offlineTask');
+  String get offlineTaskHint => _word('offlineTaskHint');
+  String get offlineTaskError => _word('offlineTaskError');
+  String get setupTaskChat => _word('setupTaskChat');
   String get chatCreate => _word('chatCreate');
   String get agentsSignIn => _word('agentsSignIn');
   String get agentsSignInHint => _word('agentsSignInHint');

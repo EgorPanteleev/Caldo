@@ -28,6 +28,7 @@ import 'agent_routes.dart';
 import 'chat_model_picker.dart';
 import 'chat_rows.dart';
 import 'chat_terminal.dart';
+import 'offline_task_editor.dart';
 import 'project_folders.dart';
 
 /// The choices for a new chat, and the last ones made, which the next
@@ -50,6 +51,8 @@ class NewChatScreen extends StatefulWidget {
 
   final String draft;
 
+  final AgentTaskDraft? offlineTask;
+
   /// Copies made elsewhere in the app, owned by the form until it hands
   /// them to the new chat ([sendToAgent]).
   final List<Attachment> files;
@@ -63,6 +66,7 @@ class NewChatScreen extends StatefulWidget {
     this.parent,
     this.project,
     this.draft = '',
+    this.offlineTask,
     this.files = const [],
     this.showCreatedChat,
   });
@@ -119,6 +123,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// had picked full access for Codex before.
   final Map<String, Map> _byAgent = {};
 
+  AgentTaskDraft? _offlineTask;
+  bool _configuring = false;
+
   bool get _forTasks => widget.tasks.isNotEmpty;
 
   /// The chat a subchat is begun from, while it is listed.
@@ -151,6 +158,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   void initState() {
     super.initState();
     _files = widget.files;
+    _offlineTask = widget.offlineTask;
     _agents.addListener(_changed);
     _agents.watch();
     _options = _agents.readChatOptions();
@@ -283,6 +291,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
     for (final a in _w?.agents ?? const <AgentKind>[])
       if (widget.parent != null
           ? a.subchats
+          : _offlineTask != null
+          ? a.takesDraftTask
           : !_forTasks || (a.prompt != 'none' && a.id != 'shell'))
         a,
   ];
@@ -507,6 +517,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         rows: rows,
         inChat: kind.talks,
         waiting: _byHand,
+        offlineTask: _offlineTask,
       );
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
@@ -524,6 +535,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       }
     } catch (e) {
       if (!mounted) return;
+      if (_offlineTask != null) return _retryStart();
       setState(() => _starting = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
@@ -681,6 +693,20 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
+    final draft = _offlineTask;
+    if (draft != null && !_configuring) {
+      return OfflineTaskEditor(
+        draft: draft,
+        configure: (saved) {
+          setState(() {
+            _offlineTask = saved;
+            _configuring = true;
+            _pickWorker(_worker);
+          });
+          if (_agents.workers.isEmpty) unawaited(_agents.load());
+        },
+      );
+    }
     final w = _w;
     final kind = _kind;
     final project = _agents.project(_project);
@@ -707,6 +733,39 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 builder: (context, gutter) => ListView(
                   padding: EdgeInsets.fromLTRB(16 + gutter, 0, 16 + gutter, 24),
                   children: [
+                    if (draft != null)
+                      ChatRowGroup(
+                        footnote: s.chatWhatToDoHint,
+                        children: [
+                          SettingsRow.compact(
+                            icon: Icons.edit_outlined,
+                            title: s.offlineTask,
+                            value: draft.message,
+                            onTap: _starting
+                                ? null
+                                : () => setState(() => _configuring = false),
+                          ),
+                        ],
+                      )
+                    else if (!_forTasks &&
+                        widget.parent == null &&
+                        widget.draft.isEmpty &&
+                        _files.isEmpty &&
+                        _agents.canDraftTask)
+                      ChatRowGroup(
+                        children: [
+                          SettingsRow.compact(
+                            icon: Icons.cloud_off_outlined,
+                            title: s.offlineTask,
+                            value: s.offlineTaskHint,
+                            onTap: _starting
+                                ? null
+                                : () => setState(() {
+                                    _offlineTask = _agents.taskDrafts.create();
+                                  }),
+                          ),
+                        ],
+                      ),
                     if (_forTasks) ...[
                       AgentFormSection(s.tasks),
                       _TaskLines(tasks: widget.tasks),

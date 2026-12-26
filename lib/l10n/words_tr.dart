@@ -528,6 +528,11 @@ const Map<String, Object> tr = {
   'agents': "Ajanlar",
   'newChat': "Yeni sohbet",
   'chatCreate': "Oluştur",
+  'offlineTask': "Çevrimdışı görev",
+  'offlineTaskHint':
+      "Bu cihaza kaydedilir. Yeniden bağlanınca kendiliğinden başlamaz.",
+  'offlineTaskError': "Çevrimdışı görevlere erişilemedi. Tekrar deneyin.",
+  'setupTaskChat': "Sohbeti ayarla",
   'agentsSignIn': "Ajanları kullanmak için giriş yapın",
   'agentsSignInHint':
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",

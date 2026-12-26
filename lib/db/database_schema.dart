@@ -8,7 +8,7 @@ import 'sync_columns.dart';
 /// The on-disk schema shared by fresh installs and upgrades. Sqflite runs
 /// both callbacks in its database-opening transaction.
 abstract final class DatabaseSchema {
-  static const version = 24;
+  static const version = 25;
   static const lists = 'lists';
   static const tasks = 'tasks';
   static const completions = 'completions';
@@ -76,6 +76,7 @@ abstract final class DatabaseSchema {
     await _addCivilDates(db);
     await _addTaskDispatches(db);
     await _addSyncWindows(db);
+    await _addAgentDrafts(db);
     await db.insert(lists, {
       'name': 'Personal',
       'style_id': 'violet',
@@ -197,7 +198,19 @@ abstract final class DatabaseSchema {
     }
     if (oldVersion < 23) await _addTaskDispatches(db);
     if (oldVersion < 24) await _addSyncWindows(db);
+    if (oldVersion < 25) await _addAgentDrafts(db);
   }
+
+  // Local text only. Neither task sync nor a worker consumes this table.
+  static Future<void> _addAgentDrafts(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE agent_task_drafts (
+      owner TEXT NOT NULL,
+      id TEXT NOT NULL,
+      message TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (owner, id)
+    )
+  ''');
 
   /// Checkpoint downloads separately from the cursor that acknowledges a
   /// fully applied window. None of this bookkeeping is portable.

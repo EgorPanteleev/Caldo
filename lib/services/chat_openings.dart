@@ -94,6 +94,43 @@ class ChatOpenings {
       identical(opening.client, currentClient()) &&
       opening.client?.auth.currentUser?.id == opening.user;
 
+  /// Wait for confirmation before replacing a local task. A lost response
+  /// can leave this exact opening on the server. Never overwrite it on retry.
+  Future<Map<String, dynamic>> publishDraft(Map<String, Object?> made) async {
+    final client = currentClient()!;
+    final user = client.auth.currentUser?.id;
+    if (user == null ||
+        made['state'] != 'waiting' ||
+        made.containsKey('task_uuid')) {
+      throw StateError('A draft must wait for Start.');
+    }
+    try {
+      return await client.from('chats').insert(made).select().single();
+    } on PostgrestException catch (error) {
+      if (error.code != '23505' ||
+          !identical(client, currentClient()) ||
+          client.auth.currentUser?.id != user) {
+        rethrow;
+      }
+      final row = await client
+          .from('chats')
+          .select()
+          .eq('id', made['id']!)
+          .single();
+      for (final key in [
+        'id',
+        'worker_id',
+        'agent',
+        'project_id',
+        'account',
+        'prompt',
+      ]) {
+        if (row[key] != made[key]) rethrow;
+      }
+      return row;
+    }
+  }
+
   Future<Map<String, dynamic>> publish(
     String chat,
     PendingOpening opening, {

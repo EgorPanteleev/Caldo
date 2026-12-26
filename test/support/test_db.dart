@@ -32,8 +32,9 @@ Future<void> resetTestDatabase() async {
   await databaseFactory.deleteDatabase('$dir/caldo.db');
 }
 
-/// Removes the bounded-round journal from a fixture of an older version.
+/// Removes local drafts and the bounded-round journal from an older fixture.
 Future<void> dropSyncWindows(Database db) async {
+  await db.execute('DROP TABLE agent_task_drafts');
   await db.execute('DROP TABLE sync_pull_rows');
   for (final (table, column) in [
     ('tasks', 'list_id'),
