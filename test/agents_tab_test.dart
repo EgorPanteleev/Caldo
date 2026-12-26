@@ -5844,8 +5844,12 @@ void main() {
           final more = find.byIcon(Icons.code_rounded);
           final back = find.byIcon(Icons.keyboard_alt_outlined);
           final left = find.byIcon(Icons.keyboard_arrow_left_rounded);
+          final right = find.byIcon(Icons.keyboard_arrow_right_rounded);
+          final up = find.byIcon(Icons.keyboard_arrow_up_rounded);
+          final down = find.byIcon(Icons.keyboard_arrow_down_rounded);
+          final fixed = [tab, up, left, down, right, enter];
           final terminal = tester.widget<TerminalView>(view).terminal;
-          for (final width in [320, 390, 720]) {
+          for (final width in [320, 360, 390, 720]) {
             tester.view.physicalSize = Size(width * 3.0, 1920);
             await tester.pump();
             expect(taps, findsNWidgets(12));
@@ -5855,15 +5859,20 @@ void main() {
               expect(size.height, 48);
             }
             final rows = terminal.viewHeight;
-            final positions = [tab, left, enter].map(tester.getCenter).toList();
-            expect(
-              tester.getCenter(more).dy,
-              positions.first.dy - (width == 720 ? 0 : 48),
-            );
+            final positions = fixed.map(tester.getCenter).toList();
+            final centre = tester.getCenter(down);
+            expect(tester.getCenter(up).dx, closeTo(centre.dx, 0.01));
+            expect(tester.getCenter(up).dy, centre.dy - 48);
+            expect(tester.getCenter(left).dy, centre.dy);
+            expect(tester.getCenter(right).dy, centre.dy);
+            expect(tester.getCenter(left).dx, lessThan(centre.dx));
+            expect(tester.getCenter(right).dx, greaterThan(centre.dx));
+            final toggle = tester.getCenter(more);
             await tester.tap(more);
             await tester.pump();
             expect(terminal.viewHeight, rows);
-            expect([tab, left, enter].map(tester.getCenter), positions);
+            expect(fixed.map(tester.getCenter), positions);
+            expect(tester.getCenter(back), toggle);
             expect(taps, findsNWidgets(13));
             for (final tap in taps.evaluate()) {
               expect(tap.size!.width, greaterThanOrEqualTo(44));
@@ -5888,7 +5897,10 @@ void main() {
           for (final symbol in symbols) find.text(symbol),
           find.text('⇧tab'),
           tab,
+          find.byIcon(Icons.keyboard_arrow_up_rounded),
           find.byIcon(Icons.keyboard_arrow_left_rounded),
+          find.byIcon(Icons.keyboard_arrow_down_rounded),
+          find.byIcon(Icons.keyboard_arrow_right_rounded),
           find.byIcon(Icons.keyboard_alt_outlined),
           find.text('Ctrl+C'),
           find.text('esc'),
@@ -5901,7 +5913,10 @@ void main() {
           for (final symbol in symbols) ('keys', symbol),
           ('keys', '\x1b[Z'),
           ('keys', '\t'),
+          ('keys', '\x1b[A'),
           ('keys', '\x1b[D'),
+          ('keys', '\x1b[B'),
+          ('keys', '\x1b[C'),
           ('keys', '\x03'),
           ('keys', '\x1b'),
         ]);
