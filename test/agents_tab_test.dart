@@ -39,6 +39,7 @@ import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/talk_view.dart';
+import 'package:caldo/widgets/terminal_keys.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ClipRRectLayer;
@@ -5831,6 +5832,83 @@ void main() {
 
       final view = find.byType(TerminalView);
 
+      testWidgets(
+        'shell shortcuts leave room for fingers and keep navigation fixed',
+        (tester) async {
+          await openShell(tester);
+          final keys = find.byType(TerminalKeys);
+          final taps = find.descendant(
+            of: keys,
+            matching: find.byType(InkWell),
+          );
+          final more = find.byIcon(Icons.code_rounded);
+          final back = find.byIcon(Icons.keyboard_alt_outlined);
+          final left = find.byIcon(Icons.keyboard_arrow_left_rounded);
+          final terminal = tester.widget<TerminalView>(view).terminal;
+          for (final width in [320, 390, 720]) {
+            tester.view.physicalSize = Size(width * 3.0, 1920);
+            await tester.pump();
+            expect(taps, findsNWidgets(12));
+            for (final tap in taps.evaluate()) {
+              final size = tap.size!;
+              expect(size.width, greaterThanOrEqualTo(48));
+              expect(size.height, 48);
+            }
+            final rows = terminal.viewHeight;
+            final positions = [tab, left, enter].map(tester.getCenter).toList();
+            expect(
+              tester.getCenter(more).dy,
+              positions.first.dy - (width == 720 ? 0 : 48),
+            );
+            await tester.tap(more);
+            await tester.pump();
+            expect(terminal.viewHeight, rows);
+            expect([tab, left, enter].map(tester.getCenter), positions);
+            expect(taps, findsNWidgets(13));
+            for (final tap in taps.evaluate()) {
+              expect(tap.size!.width, greaterThanOrEqualTo(44));
+            }
+            await tester.tap(back);
+            await tester.pump();
+          }
+          expect(sent, isEmpty);
+          expect(tester.testTextInput.isVisible, isTrue);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+
+      testWidgets('symbols, Tab and cursor keys work together at the prompt', (
+        tester,
+      ) async {
+        await openShell(tester);
+        const symbols = ['_', '~', '|', '&', r'$'];
+        for (final key in [
+          find.text('-'),
+          find.byIcon(Icons.code_rounded),
+          for (final symbol in symbols) find.text(symbol),
+          find.text('⇧tab'),
+          tab,
+          find.byIcon(Icons.keyboard_arrow_left_rounded),
+          find.byIcon(Icons.keyboard_alt_outlined),
+          find.text('Ctrl+C'),
+          find.text('esc'),
+        ]) {
+          await tester.tap(key);
+          await tester.pump();
+        }
+        expect(sent, [
+          ('keys', '-'),
+          for (final symbol in symbols) ('keys', symbol),
+          ('keys', '\x1b[Z'),
+          ('keys', '\t'),
+          ('keys', '\x1b[D'),
+          ('keys', '\x03'),
+          ('keys', '\x1b'),
+        ]);
+        expect(tester.testTextInput.isVisible, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
       testWidgets('types at the prompt without submitting a line', (
         tester,
       ) async {
@@ -5844,11 +5922,7 @@ void main() {
         expect(sent, [('keys', 'c')]);
         ime.enterText('  d ');
         await tester.pump();
-        await tester.tap(find.byIcon(Icons.code_rounded));
-        await tester.pump();
         await tester.tap(find.text('/'));
-        await tester.pump();
-        await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
         await tester.pump();
         await tester.tap(tab);
         await tester.pump();
@@ -6016,13 +6090,9 @@ void main() {
           final input = await open(tester);
           await tester.enterText(field, 'cd ~?src');
           input.selection = const TextSelection(baseOffset: 4, extentOffset: 5);
-          await tester.tap(find.byIcon(Icons.code_rounded));
-          await tester.pump();
           await tester.tap(find.text('/'));
           expect(input.text, 'cd ~/src');
           expect(input.selection.extentOffset, 5);
-          await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
-          await tester.pump();
           await tester.tap(erase);
           expect(input.text, 'cd ~src');
           expect(sent, isEmpty);
@@ -6146,7 +6216,7 @@ void main() {
       final filters = tester.widgetList<BackdropFilter>(
         find.descendant(of: keys, matching: find.byType(BackdropFilter)),
       );
-      expect(filters, hasLength(10));
+      expect(filters, hasLength(12));
       final copy = tester
           .widget<BackdropFilter>(messageBarFilters)
           .backdropGroupKey;

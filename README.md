@@ -164,7 +164,7 @@ Update the worker and app independently. The local route needs both versions and
 
 ### Interactive terminal input
 
-Live shells open with the keyboard connected to the prompt. Type directly and use Tab for completion, the arrows for history or editing, and Enter to run a command. Tap the console to reopen the phone keyboard. The `<>` key switches to shell punctuation and Shift+Tab. The shell controls what appears on screen, so typing reflects the connection speed and password prompts can hide input.
+Live shells open with the keyboard connected to the prompt. Type directly and use Tab for completion, the arrows for history or editing, and Enter to run a command. Tap the console to reopen the phone keyboard. The shell has two rows of shortcuts on narrow screens and one on wide screens. Tap `/` or `-` directly. Tap `<>` for Shift+Tab and more punctuation, then the keyboard icon to switch back. Tab, the arrows and Enter stay in place. The shell controls what appears on screen, so typing reflects the connection speed and password prompts can hide input.
 
 Tap the pencil to draft a command, paste multiple lines or attach files. Tap the terminal icon to return to the prompt without sending the draft. Reopening a shell with a saved draft or attachment shows the command field. In the field, Tab and the on-screen arrows hand a plain single line to the prompt once. Multiline drafts, control characters and attachments stay in the field for explicit submission.
 
