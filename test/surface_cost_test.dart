@@ -6,6 +6,7 @@ import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/widgets/chat_header_glass.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
@@ -667,6 +668,103 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'shared chat glass keeps all four lenses and clear gaps',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 112);
+      addTearDown(tester.view.reset);
+      const pills = [
+        Rect.fromLTWH(8, 8, 48, 48),
+        Rect.fromLTWH(62, 8, 180, 48),
+        Rect.fromLTWH(248, 8, 104, 48),
+        Rect.fromLTWH(8, 62, 344, 38),
+      ];
+      final look = LookPreset.builtIn
+          .singleWhere((p) => p.name == 'Midnight Glass')
+          .look;
+      Future<List<int>> pixels({required bool shared}) async {
+        final boundary = GlobalKey();
+        final controls = Stack(
+          children: [
+            for (final rect in pills)
+              Positioned.fromRect(
+                rect: rect,
+                child: const Island.around(
+                  onGround: true,
+                  child: SizedBox.expand(),
+                ),
+              ),
+          ],
+        );
+        await pumpIn(
+          tester,
+          look,
+          () => RepaintBoundary(
+            key: boundary,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Colors.black),
+                for (var x = 0.0; x < 360; x += 24)
+                  Positioned(
+                    left: x,
+                    width: 10,
+                    top: 0,
+                    bottom: 0,
+                    child: const ColoredBox(color: Colors.white),
+                  ),
+                BackdropGroup(
+                  child: shared ? ChatHeaderGlass(child: controls) : controls,
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final box =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        return (await tester.runAsync(() async {
+          final image = await box.toImage();
+          try {
+            final data = (await image.toByteData(
+              format: ImageByteFormat.rawRgba,
+            ))!;
+            return data.buffer.asUint8List();
+          } finally {
+            image.dispose();
+          }
+        }))!;
+      }
+
+      final before = await pixels(shared: false);
+      final after = await pixels(shared: true);
+      for (final pill in pills) {
+        var delta = 0;
+        for (var y = pill.top.toInt(); y < pill.bottom; y++) {
+          for (var x = pill.left.toInt(); x < pill.right; x++) {
+            final i = (y * 360 + x) * 4;
+            for (var c = 0; c < 3; c++) {
+              delta += (before[i + c] - after[i + c]).abs();
+            }
+          }
+        }
+        // Allow for subpixel differences at the antialiased rim.
+        expect(
+          delta / (3 * pill.width * pill.height),
+          lessThan(3),
+          reason: '$pill',
+        );
+      }
+      for (final (x, y) in [(59, 32), (245, 32), (180, 59), (9, 9)]) {
+        final i = (y * 360 + x) * 4;
+        expect(after.sublist(i, i + 4), before.sublist(i, i + 4));
+      }
+    },
+    skip: !Effects.shaders,
+  );
 
   testWidgets('liquid glass softens a sharp backdrop across the lens', (
     tester,

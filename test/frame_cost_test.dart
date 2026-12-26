@@ -409,14 +409,18 @@ void main() {
           expect(layers, isEmpty);
           return;
         }
-        // Three header islands. Midnight also frosts the composer and
-        // applies a separate refraction shader on each header island.
+        // The three header islands share a frost and, with shaders, one
+        // lens. Midnight also frosts the composer on its own backdrop.
         final midnight = name == 'Midnight Glass';
         final lenses = layers
             .where((layer) => Effects.placedStage(layer.filter!))
             .length;
-        expect(lenses, midnight && Effects.shaders ? 3 : 0);
-        expect(layers.length - lenses, midnight ? 4 : 3);
+        expect(lenses, midnight && Effects.shaders ? 1 : 0);
+        // Without runtime shaders a lens keeps its per-island Gaussian.
+        expect(
+          layers.length - lenses,
+          midnight ? (Effects.shaders ? 2 : 4) : 1,
+        );
       }
 
       checkChatGlass();

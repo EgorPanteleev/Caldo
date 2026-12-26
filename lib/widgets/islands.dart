@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'chat_header_glass.dart';
 import 'control_motion.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
@@ -86,6 +87,10 @@ class Island extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Round past any height a piece of a head comes to, as the pills are.
+    if (!_track && onGround && surface == Surface.chatIslands) {
+      final shared = ChatHeaderGlass.island(context, child);
+      if (shared != null) return shared;
+    }
     if (!_track) return _shaped(context, BorderRadius.circular(99), child);
     final height = heightOf(context);
     return Padding(
