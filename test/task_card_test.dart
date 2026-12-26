@@ -77,11 +77,15 @@ void main() {
   }
 
   testWidgets(
-    'Schedule fades the task tint away on completion and back on reopen',
+    'Schedule keeps the checkbox colour as the row tint fades out and back',
     (tester) async {
       const color = Color(0xFF80C8FF);
       for (final done in [false, true, false]) {
         await pumpCard(tester, done: done, schedule: true, color: color);
+        await tester.pump(const Duration(milliseconds: 60));
+        final tick = square(tester);
+        expect((tick.border as Border).top.color, color);
+        expect(tick.color!.withValues(alpha: 1), color);
         await tester.pumpAndSettle();
         final box = tester.widget<AnimatedContainer>(
           find.byKey(taskCardTintKey),
@@ -89,14 +93,14 @@ void main() {
         final tint = (box.decoration as BoxDecoration).gradient;
         if (done) {
           expect(tint, isNull);
-          expect(square(tester).color, AppPalette.dark.faint);
+          expect(square(tester).color, color);
           expect(markDrawn(tester), 1);
         } else {
           expect(
             (tint as RadialGradient).colors.first,
             color.withValues(alpha: 0.10),
           );
-          expect((square(tester).border as Border).top.color, color);
+          expect(square(tester).color!.a, 0);
         }
       }
     },
@@ -120,6 +124,15 @@ void main() {
             (outline.computeLuminance() + 0.05) /
             (panel.computeLuminance() + 0.05);
         expect(light ? 1 / ratio : ratio, greaterThanOrEqualTo(3));
+        await pumpCard(
+          tester,
+          done: true,
+          schedule: true,
+          color: panel,
+          light: light,
+        );
+        await tester.pumpAndSettle();
+        expect(square(tester).color, outline);
       }
     },
   );
