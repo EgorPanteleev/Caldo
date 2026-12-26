@@ -623,7 +623,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             return KeyedSubtree(
               key: ValueKey(chat.id),
               child: !lines.draws
-                  ? probeRow(row)
+                  ? row
                   : Stack(
                       children: [
                         row,

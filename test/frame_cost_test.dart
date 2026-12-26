@@ -430,6 +430,8 @@ void main() {
         matching: find.byType(CustomScrollView),
       );
       final before = tester.widget<CustomScrollView>(transcript);
+      // Measuring the history extent must stay in layout during a fling.
+      expect(before.slivers.first, isA<SliverPadding>());
       await dragAndFling(
         tester,
         transcript,

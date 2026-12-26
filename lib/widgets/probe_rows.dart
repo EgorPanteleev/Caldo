@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../theme/effects.dart';
@@ -10,7 +11,17 @@ import 'surface_box.dart';
 abstract final class ProbeRows {
   static bool enabled = false;
 
-  static void begin() {
+  static int captures = 0, misses = 0, layouts = 0, groups = 0;
+  static int blockSize = 3;
+  static String get stats =>
+      'captures=$captures strips=$misses layouts=$layouts groups=$groups';
+  static void clearStats() {
+    captures = misses = layouts = groups = 0;
+  }
+
+  static void begin({int rowsPerImage = 3}) {
+    assert(rowsPerImage > 0);
+    blockSize = rowsPerImage;
     reset();
     enabled = true;
     Effects.probeSigma ??= Expando<double>();
@@ -24,7 +35,7 @@ abstract final class ProbeRows {
   // At most twelve strips, shared only at the same blur radius. The keyed
   // offset is in content coordinates, so a scroll can move an existing strip.
 
-  static final rows = <_PaintRow>{};
+  static final rows = <_RowGroup>{};
 
   static final drawings = Expando<ui.Picture>();
   static final tiles = <(int, int), ui.Image>{};
@@ -48,6 +59,7 @@ abstract final class ProbeRows {
     final key = (sig, start);
     final old = tiles[key];
     if (old != null) return old;
+    misses++;
     final y = start * step;
     final pad = sig * 3;
     final rec = ui.PictureRecorder();
@@ -67,10 +79,9 @@ abstract final class ProbeRows {
     final paint = Paint()..filterQuality = FilterQuality.low;
     for (final row in rows) {
       if (row.image == null) continue;
-      final box = row.box;
-      if (!box.attached || !box.hasSize) continue;
-      final top = box.localToGlobal(Offset.zero).dy + scroll;
-      final rect = Rect.fromLTWH(0, top, box.size.width, box.size.height);
+      if (!row.attached) continue;
+      final top = row.top!;
+      final rect = Rect.fromLTWH(0, top, row.size.width, row.size.height);
       if (rect.top < y + step + pad && rect.bottom > y - pad) {
         c.drawImageRect(row.image!, Offset.zero & row.source, rect, paint);
       }
@@ -150,61 +161,35 @@ abstract final class ProbeRows {
   }
 }
 
-Widget probeRow(Widget child) => ProbeRows.enabled ? _ProbeRow(child) : child;
-
-class _ProbeRow extends SingleChildRenderObjectWidget {
-  const _ProbeRow(Widget child) : super(child: child);
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RowBox(
-    MediaQuery.devicePixelRatioOf(context),
-    Scrollable.of(context).position,
-  );
-  @override
-  void updateRenderObject(BuildContext context, _RowBox box) {
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final position = Scrollable.of(context).position;
-    if (box.ratio == ratio && box.pos == position) return;
-    box.ratio = ratio;
-    box.pos = position;
-    box.markNeedsPaint();
-  }
-}
-
-class _RowBox extends RenderProxyBox {
-  double ratio;
-  ScrollPosition pos;
-  _RowBox(this.ratio, this.pos);
-  @override
-  bool get alwaysNeedsCompositing => true;
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final row = _PaintRow(this, offset);
-    context.pushLayer(
-      row,
-      super.paint,
-      Offset.zero,
-      childPaintBounds: Offset.zero & size,
-    );
-  }
-}
-
-// Retained until a descendant repaints. Render the updated row once, then
-// use its pixels at full resolution for the content and reduced for blur.
-class _PaintRow extends ContainerLayer {
-  final _RowBox box;
+// Each group contributes one full-resolution picture to the list and the
+// same pixels to every blur intersecting it. Flutter revisits this layer on
+// child paint changes, even when the scroll offset stays still.
+class _RowGroup extends ContainerLayer {
+  final List<RenderBox> children;
+  final bool up;
+  final Size size;
   final Offset offset;
+  final double ratio;
+  final ScrollPosition pos;
   ui.Image? image;
   late Size source;
   double? top;
-  _PaintRow(this.box, this.offset);
+  _RowGroup(
+    this.children,
+    this.up,
+    this.size,
+    this.offset,
+    this.ratio,
+    this.pos,
+  );
+
   void invalidate() {
     final y = top;
     if (y == null) return;
     ProbeRows.tiles.removeWhere((key, image) {
       final base = key.$2 * ProbeRows.step;
       final pad = key.$1 * 3;
-      if (y < base + ProbeRows.step + pad &&
-          y + source.height / box.ratio > base - pad) {
+      if (y < base + ProbeRows.step + pad && y + size.height > base - pad) {
         ProbeRows.drawings[image]?.dispose();
         image.dispose();
         return true;
@@ -215,14 +200,14 @@ class _PaintRow extends ContainerLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    final size = box.size;
-    final ratio = box.ratio;
-    ProbeRows.pos = box.pos;
+    ProbeRows.pos = pos;
     image?.dispose();
     invalidate();
+    final box = up ? children.last : children.first;
     top = box.localToGlobal(Offset.zero).dy + ProbeRows.scroll;
     source = size * ratio;
     invalidate();
+    ProbeRows.captures++;
     final src = ui.SceneBuilder();
     src.pushTransform(Matrix4.diagonal3Values(ratio, ratio, 1).storage);
     addChildrenToScene(src);
@@ -361,15 +346,37 @@ class ProbeSliver extends SliverList {
   }) : super.builder();
   @override
   RenderSliverList createRenderObject(BuildContext context) => ProbeRows.enabled
-      ? _ProbeListRender(childManager: context as SliverMultiBoxAdaptorElement)
+      ? _ProbeListRender(
+          Scrollable.of(context).position,
+          MediaQuery.devicePixelRatioOf(context),
+          childManager: context as SliverMultiBoxAdaptorElement,
+        )
       : super.createRenderObject(context);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
+    super.updateRenderObject(context, renderObject);
+    if (renderObject is _ProbeListRender) {
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      final pos = Scrollable.of(context).position;
+      if (ratio != renderObject.ratio || pos != renderObject.pos) {
+        renderObject.ratio = ratio;
+        renderObject.pos = pos;
+        renderObject.markNeedsLayout();
+      }
+    }
+  }
 }
 
 // Move a group of rows together until an edge approaches, or Flutter
 // requests fresh layout. This test exercises both sliver growth directions.
 class _ProbeListRender extends RenderSliverList {
-  _ProbeListRender({required super.childManager});
+  ScrollPosition pos;
+  double ratio;
+  _ProbeListRender(this.pos, this.ratio, {required super.childManager});
+  final blocks = <RenderBox, LayerHandle<_RowGroup>>{};
   final kept = LayerHandle<OffsetLayer>();
+  bool _refilling = false;
   double? width;
   double? origin;
   double? span;
@@ -377,8 +384,10 @@ class _ProbeListRender extends RenderSliverList {
   bool get alwaysNeedsCompositing => true;
   @override
   void markNeedsLayout() {
-    width = null;
-    origin = null;
+    if (!_refilling) {
+      width = null;
+      origin = null;
+    }
     super.markNeedsLayout();
   }
 
@@ -397,8 +406,10 @@ class _ProbeListRender extends RenderSliverList {
       final high = childScrollOffset(lastChild!)! + paintExtentOf(lastChild!);
       // Refill by roughly one new row. Waiting for the viewport to approach
       // the last mounted row caused batches of eight builds during a fling.
-      if ((low == 0 || start > low + 710) &&
-          end < high - 710 &&
+      final before = -c.cacheOrigin;
+      final after = c.remainingCacheExtent - before - c.remainingPaintExtent;
+      if ((low == 0 || start - low >= before - 10) &&
+          high - end >= after - 10 &&
           end <= geometry!.scrollExtent) {
         geometry = SliverGeometry(
           scrollExtent: geometry!.scrollExtent,
@@ -411,7 +422,13 @@ class _ProbeListRender extends RenderSliverList {
       }
     }
     if (width != c.crossAxisExtent) origin = null;
-    super.performLayout();
+    ProbeRows.layouts++;
+    _refilling = width == c.crossAxisExtent && origin != null;
+    try {
+      super.performLayout();
+    } finally {
+      _refilling = false;
+    }
     width = c.crossAxisExtent;
   }
 
@@ -419,6 +436,8 @@ class _ProbeListRender extends RenderSliverList {
   void paint(PaintingContext context, Offset offset) {
     final c = constraints;
     if (firstChild == null || c.axisDirection != AxisDirection.down) {
+      _clear();
+      origin = null;
       super.paint(context, offset);
       return;
     }
@@ -426,32 +445,82 @@ class _ProbeListRender extends RenderSliverList {
     final top = c.scrollOffset;
     final bottom = top + c.remainingPaintExtent;
     final dy = up ? geometry!.paintExtent + top : -top;
+    // A child's layout, order or metrics changed outside the scroll refill.
+    // Even groups with the same total height may now have different contents.
+    if (origin == null) _clear();
     final layer = kept.layer ??= OffsetLayer();
     layer.offset = offset + Offset(0, dy);
     if (origin != null &&
         span == c.remainingPaintExtent &&
-        (origin! - top).abs() < 150) {
+        (origin! - top).abs() < 195) {
       context.addLayer(layer);
       return;
     }
+    final stale = Map.of(blocks);
+    blocks.clear();
+    ProbeRows.groups++;
     origin = top;
     span = c.remainingPaintExtent;
     context.pushLayer(layer, (context, _) {
       var child = firstChild;
       while (child != null) {
+        final first = child;
         final start = childScrollOffset(child)!;
-        final stop = start + paintExtentOf(child);
-        if (stop >= top - 170 && start <= bottom + 170) {
-          context.paintChild(child, Offset(0, up ? -stop : start));
-        }
+        final parts = <RenderBox>[child];
+        var stop = start + paintExtentOf(child);
         child = childAfter(child);
+        while (child != null && indexOf(child) % ProbeRows.blockSize != 0) {
+          stop = childScrollOffset(child)! + paintExtentOf(child);
+          parts.add(child);
+          child = childAfter(child);
+        }
+        if (stop < top - 385 || start > bottom + 385 || stop <= start) continue;
+        final at = Offset(0, up ? -stop : start);
+        final size = Size(c.crossAxisExtent, stop - start);
+        final old = stale[first]?.layer;
+        if (old != null &&
+            old.size == size &&
+            old.offset == at &&
+            old.up == up &&
+            listEquals(parts, old.children)) {
+          blocks[first] = stale.remove(first)!;
+          context.addLayer(old);
+          continue;
+        }
+        final block = _RowGroup(parts, up, size, at, ratio, pos);
+        blocks[first] = LayerHandle<_RowGroup>(block);
+        context.pushLayer(
+          block,
+          (p, _) {
+            for (final box in parts) {
+              final y = childScrollOffset(box)!;
+              p.paintChild(
+                box,
+                Offset(0, up ? stop - y - paintExtentOf(box) : y - start),
+              );
+            }
+          },
+          Offset.zero,
+          childPaintBounds: Offset.zero & size,
+        );
       }
     }, Offset.zero);
+    for (final handle in stale.values) {
+      handle.layer = null;
+    }
+  }
+
+  void _clear() {
+    for (final handle in blocks.values) {
+      handle.layer = null;
+    }
+    blocks.clear();
+    kept.layer = null;
   }
 
   @override
   void dispose() {
-    kept.layer = null;
+    _clear();
     super.dispose();
   }
 }
