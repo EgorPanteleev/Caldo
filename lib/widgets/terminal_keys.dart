@@ -13,7 +13,7 @@ import 'surface_box.dart';
 
 typedef _Key = (String, IconData?, VoidCallback);
 
-/// Shells can switch between the prompt and a local command draft.
+/// Shells type at the prompt or edit a command opened from the chat menu.
 /// Other terminals keep their program keys separate from the draft.
 class TerminalKeys extends StatefulWidget {
   final void Function(TerminalKey key, {bool shift, bool ctrl}) onKey;
@@ -21,7 +21,7 @@ class TerminalKeys extends StatefulWidget {
   final ({
     TextEditingController? draft,
     ValueChanged<String> type,
-    VoidCallback toggle,
+    VoidCallback onPrompt,
   })?
   shell;
 
@@ -135,6 +135,11 @@ class _TerminalKeysState extends State<TerminalKeys> {
         },
       );
 
+      final backspace = (
+        labels.keyboardKeyBackspace,
+        Icons.backspace_outlined,
+        () => input == null ? onKey(TerminalKey.backspace) : _edit(input, ''),
+      );
       keys = _shellRows(
         [
           if (_symbols) ...[
@@ -154,29 +159,19 @@ class _TerminalKeysState extends State<TerminalKeys> {
           ] else ...[
             symbol('-'),
             input == null
-                ? (
-                    Surface.messageBar.label(s),
-                    Icons.edit_outlined,
-                    shell.toggle,
-                  )
-                : (s.chatAsTerminal, Icons.terminal_rounded, shell.toggle),
+                ? backspace
+                : (s.chatAsTerminal, Icons.terminal_rounded, shell.onPrompt),
           ],
         ],
         [
           tab,
           _symbols
               ? (labels.backButtonTooltip, Icons.keyboard_alt_outlined, _toggle)
-              : (labels.moreButtonTooltip, Icons.code_rounded, _toggle),
+              : (s.shellSymbols, Icons.code_rounded, _toggle),
           left,
           down,
           right,
-          input == null
-              ? enter
-              : (
-                  labels.keyboardKeyBackspace,
-                  Icons.backspace_outlined,
-                  () => _edit(input, ''),
-                ),
+          input == null ? enter : backspace,
         ],
       );
     }

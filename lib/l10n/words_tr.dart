@@ -647,6 +647,8 @@ const Map<String, Object> tr = {
   'chatOther': "Diğer…",
   'chatMessage': "Mesaj",
   'shellCommand': "Komut",
+  'shellCommandEditor': "Komut düzenleyici",
+  'shellSymbols': "Simgeler",
   'shellPlainLine':
       "Bu tuş için kontrol karakteri veya ek içermeyen tek bir satır kullanın.",
   'chatRanTools': ["{n} araç kullanıldı"],

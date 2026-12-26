@@ -690,6 +690,8 @@ const Map<String, Object> pl = {
   'chatOther': "Inny…",
   'chatMessage': "Wiadomość",
   'shellCommand': "Polecenie",
+  'shellCommandEditor': "Edytor poleceń",
+  'shellSymbols': "Symbole",
   'shellPlainLine':
       "Dla tego klawisza użyj jednego wiersza bez znaków sterujących i załączników.",
   'chatRanTools': [
