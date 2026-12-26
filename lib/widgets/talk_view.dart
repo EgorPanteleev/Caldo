@@ -24,6 +24,7 @@ import 'chat_bubbles.dart';
 import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
+import 'chat_working_dot.dart';
 import 'control_motion.dart';
 import 'desk.dart';
 import 'limit_ring.dart';
@@ -147,6 +148,7 @@ class TalkViewState extends State<TalkView>
   final _shutRuns = <String>{};
   final _runMotion = <String, _RunMotion>{};
   final _runPulls = <String, _RunPull>{};
+  late final _pulse = ChatPulse(vsync: this);
   late final _sendMotion = AnimationController(vsync: this, value: 1);
 
   /// Last item read across devices when this chat opened, if marked.
@@ -177,6 +179,7 @@ class TalkViewState extends State<TalkView>
   Timer? _saveRead;
   int _reported = -1;
   bool _visible = true;
+  bool _animate = false;
 
   /// Scrolled far enough up for the button down to be worth showing.
   bool _far = false;
@@ -211,9 +214,22 @@ class TalkViewState extends State<TalkView>
     widget.feed.pieces.addListener(_streamChanged);
   }
 
+  void _syncPulse() {
+    _pulse.active =
+        widget.working &&
+        !_streaming &&
+        !_far &&
+        _visible &&
+        _animate &&
+        WidgetsBinding.instance.framesEnabled;
+  }
+
   void _streamChanged() {
     final writing = widget.feed.pieces.value.isNotEmpty;
-    if (writing != _streaming) setState(() => _streaming = writing);
+    if (writing != _streaming) {
+      setState(() => _streaming = writing);
+      _syncPulse();
+    }
   }
 
   @override
@@ -447,6 +463,7 @@ class TalkViewState extends State<TalkView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncPulse();
     if (state == AppLifecycleState.resumed) {
       _trackRead();
     } else {
@@ -460,7 +477,9 @@ class TalkViewState extends State<TalkView>
     _visible =
         TickerMode.of(context) && ModalRoute.isCurrentOf(context) != false;
     _sendMotion.duration = controlMotionOf(context);
-    if (_sendMotion.duration == Duration.zero) {
+    _animate = _sendMotion.duration != Duration.zero;
+    _syncPulse();
+    if (!_animate) {
       _clearRunMotion();
       _sendMotion.value = 1;
     }
@@ -498,14 +517,13 @@ class TalkViewState extends State<TalkView>
       _atFoot = true;
       _place();
     } else if (oldWidget.sentFrom != widget.sentFrom) {
-      if (widget.sentFrom != null &&
-          _atFoot &&
-          _sendMotion.duration != Duration.zero) {
+      if (widget.sentFrom != null && _atFoot && _animate) {
         _sendMotion.forward(from: 0);
       } else {
         _sendMotion.value = 1;
       }
     }
+    _syncPulse();
   }
 
   @override
@@ -520,6 +538,7 @@ class TalkViewState extends State<TalkView>
     widget.feed.pieces.removeListener(_streamChanged);
     _clearRunMotion();
     _endHighlight?.cancel();
+    _pulse.dispose();
     _sendMotion.dispose();
     _downRevision.dispose();
     _scroll.dispose();
@@ -554,6 +573,7 @@ class TalkViewState extends State<TalkView>
     if (foot != _atFoot || far != _far) {
       _atFoot = foot;
       _far = far;
+      _syncPulse();
       _downRevision.value++;
     }
     _trackRead();
@@ -1019,7 +1039,7 @@ class TalkViewState extends State<TalkView>
           child: _Spaced(top: 14, child: _HistoryProgress()),
         )
       else if (widget.working && pieces.isEmpty)
-        const _TranscriptColumn(child: _Spaced(top: 14, child: _Working())),
+        _TranscriptColumn(child: _Spaced(top: 14, child: _Working(_pulse))),
     ],
   );
 
@@ -1210,6 +1230,7 @@ class TalkViewState extends State<TalkView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _RunHead(
+                    pulse: _pulse,
                     key: _toolAnchorKey(item, run: true),
                     run: run,
                     open: open,
@@ -1508,6 +1529,7 @@ class TalkViewState extends State<TalkView>
       onTap: () => _toggle(item.id),
     ),
     'tool' => ChatToolRow(
+      pulse: _pulse,
       key: _toolAnchorKey(item, run: false),
       name: '${item.body['name']}',
       line: '${item.body['line'] ?? ''}',
@@ -2677,20 +2699,20 @@ class _HistoryProgress extends StatelessWidget {
   );
 }
 
-/// A turn can run for minutes. Keep the working marks still so an idle
-/// transcript stops requesting frames, including with a tool open.
 class _Working extends StatelessWidget {
-  const _Working();
+  final Animation<double> pulse;
+
+  const _Working(this.pulse);
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return Row(
       children: [
-        Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted),
-        const SizedBox(width: 10),
+        ChatWorkingDot(pulse: pulse),
+        const SizedBox(width: 7),
         Text(
-          S.of(context).chatWorking,
+          S.of(context).chatRunning,
           style: TextStyle(color: p.faint, fontSize: 13),
         ),
       ],
@@ -2800,12 +2822,14 @@ class _RunPart extends StatelessWidget {
 }
 
 class _RunHead extends StatelessWidget {
+  final Animation<double> pulse;
   final TranscriptRun run;
   final bool open;
   final ValueChanged<BuildContext> onTap;
 
   const _RunHead({
     super.key,
+    required this.pulse,
     required this.run,
     required this.open,
     required this.onTap,
@@ -2868,7 +2892,7 @@ class _RunHead extends StatelessWidget {
               ),
               if (run.running || summary.failed) const SizedBox(width: 8),
               if (run.running)
-                Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted)
+                ChatWorkingDot(pulse: pulse)
               else if (summary.failed)
                 Icon(
                   Icons.error_outline_rounded,

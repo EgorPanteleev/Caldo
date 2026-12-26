@@ -710,7 +710,6 @@ const Map<String, Object> tr = {
   'chatNotAnswered': "Yanıtlanmadı",
   'chatPickAny': "Birden fazla seçilebilir",
   'chatThinking': "Düşünüyor",
-  'chatWorking': "Çalışıyor…",
   'chatFrom': "«{name}» sohbetinden",
   'chatFromOutside': "Bir asistandan",
   'chatFromEvent': "GitHub · {name}",

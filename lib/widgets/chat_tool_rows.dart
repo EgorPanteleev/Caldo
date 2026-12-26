@@ -4,6 +4,7 @@ import '../l10n/strings.dart';
 import '../presentation/transcript_layout.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
+import 'chat_working_dot.dart';
 import 'markdown_text.dart';
 import 'surface_box.dart';
 
@@ -88,6 +89,7 @@ class ChatThinkingRow extends StatelessWidget {
 /// line, a mark for how it went, and under it, opened, the whole of it and
 /// what came back.
 class ChatToolRow extends StatelessWidget {
+  final Animation<double> pulse;
   final String name;
   final String line;
   final String detail;
@@ -102,6 +104,7 @@ class ChatToolRow extends StatelessWidget {
 
   const ChatToolRow({
     super.key,
+    this.pulse = kAlwaysDismissedAnimation,
     required this.name,
     required this.line,
     required this.detail,
@@ -126,7 +129,7 @@ class ChatToolRow extends StatelessWidget {
           onTap: detail.isEmpty && output.isEmpty ? null : () => onTap(context),
           open: open,
           trailing: !done
-              ? Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted)
+              ? ChatWorkingDot(pulse: pulse)
               : failed
               ? Icon(
                   Icons.error_outline_rounded,

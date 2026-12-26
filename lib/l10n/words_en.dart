@@ -705,7 +705,6 @@ const Map<String, Object> en = {
   'chatNotAnswered': "Not answered",
   'chatPickAny': "Pick any",
   'chatThinking': "Thinking",
-  'chatWorking': "Working…",
   'chatFrom': "From chat “{name}”",
   'chatFromOutside': "From an assistant",
   'chatFromEvent': "GitHub · {name}",

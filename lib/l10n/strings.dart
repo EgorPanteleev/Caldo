@@ -562,7 +562,6 @@ class S {
   String get chatNotAnswered => _word('chatNotAnswered');
   String get chatPickAny => _word('chatPickAny');
   String get chatThinking => _word('chatThinking');
-  String get chatWorking => _word('chatWorking');
 
   /// Over a message another chat's agent sent: [name] is that chat's title.
   String chatFrom(String name) => _fill('chatFrom', {'name': name});

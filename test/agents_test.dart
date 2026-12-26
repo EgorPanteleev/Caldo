@@ -21,6 +21,7 @@ import 'package:caldo/services/chat_cache.dart';
 import 'package:caldo/services/chat_unread.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Surface;
+import 'package:caldo/widgets/chat_working_dot.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -2000,6 +2001,86 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('only the blue halo pulses while the chat is working', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('pulse', [
+      const ChatItem(id: 'u', seq: 0, kind: 'user', body: {'text': 'Look'}),
+    ]);
+    addTearDown(feed.dispose);
+    Future<void> show({
+      bool working = true,
+      bool reduce = false,
+      bool visible = true,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: TickerMode(
+            enabled: visible,
+            child: Scaffold(
+              body: TalkView(
+                feed: feed,
+                working: working,
+                onAnswer: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final dot = find.byType(ChatWorkingDot);
+    final paint = find.descendant(of: dot, matching: find.byType(CustomPaint));
+    void halo(double radius) => expect(
+      paint,
+      paints
+        ..circle(radius: radius)
+        ..circle(radius: 3.3, color: const Color(0xFF8FC2FF)),
+    );
+
+    await show();
+    await tester.pump();
+    halo(7);
+    final label = tester.getRect(find.text('Working'));
+    await tester.pump(const Duration(milliseconds: 550));
+    halo(5);
+    expect(tester.getRect(find.text('Working')), label);
+    await tester.pump(const Duration(milliseconds: 650));
+    halo(7);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(const Duration(milliseconds: 550));
+    halo(5);
+
+    await show(reduce: true);
+    halo(7);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.binding.transientCallbackCount, 0);
+    await show();
+    await tester.pump(const Duration(milliseconds: 550));
+    halo(5);
+    await show(visible: false);
+    halo(7);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.binding.transientCallbackCount, 0);
+
+    await show();
+    feed.pieces.value = {'reply': 'Here'};
+    await tester.pump(const Duration(seconds: 3));
+    expect(dot, findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+    feed.pieces.value = const {};
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    halo(5);
+    await show(working: false);
+    expect(dot, findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('a chat folds its runs of tools and marks what is new', (
     tester,
   ) async {
@@ -2069,7 +2150,10 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.pump();
     expect(find.text('b1.dart').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.hourglass_top_rounded), findsNWidgets(3));
+    final dots = tester.widgetList<ChatWorkingDot>(find.byType(ChatWorkingDot));
+    expect(dots, hasLength(3));
+    expect(dots.map((dot) => dot.pulse).toSet(), hasLength(1));
+    expect(find.text('Working'), findsOneWidget);
     expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

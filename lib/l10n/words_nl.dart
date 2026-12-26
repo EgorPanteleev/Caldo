@@ -724,7 +724,6 @@ const Map<String, Object> nl = {
   'chatNotAnswered': "Niet beantwoord",
   'chatPickAny': "Meerdere mogelijk",
   'chatThinking': "Denkt na",
-  'chatWorking': "Bezig…",
   'chatFrom': "Uit chat ‘{name}’",
   'chatFromOutside': "Van een assistent",
   'chatFromEvent': "GitHub · {name}",

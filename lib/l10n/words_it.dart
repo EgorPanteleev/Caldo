@@ -728,7 +728,6 @@ const Map<String, Object> it = {
   'chatNotAnswered': "Senza risposta",
   'chatPickAny': "Puoi sceglierne più di una",
   'chatThinking': "Sta pensando",
-  'chatWorking': "Al lavoro…",
   'chatFrom': "Dalla chat «{name}»",
   'chatFromOutside': "Da un assistente",
   'chatFromEvent': "GitHub · {name}",
