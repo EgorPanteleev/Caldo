@@ -461,12 +461,18 @@ class _NewChatScreenState extends State<NewChatScreen> {
             selectedProject == null ||
             !needsProjectSetup(_w!, selectedProject));
     ChatPolicy? pending;
+    Future<ChatOptions>? optionsForOpening;
     if (queue) {
       final policy = _policy;
-      if (_account != null && !_ready(_account) ||
-          policy.needsOptions &&
-              (_loadedOptions == null || !policy.ready(_loadedOptions!))) {
+      final loaded = _loadedOptions;
+      final optionsReady = loaded != null && policy.ready(loaded);
+      // The form can show a cached login through a failed refresh. Always
+      // verify a named login in the outbox before the first insert.
+      if (_account != null || policy.needsOptions && !optionsReady) {
         pending = policy;
+        if (policy.needsOptions && (loaded == null || optionsReady)) {
+          optionsForOpening = _options;
+        }
       }
     } else {
       if (_account != null && !_ready(_account)) {
@@ -581,7 +587,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         waiting: _byHand,
         offlineTask: _offlineTask,
         pendingPolicy: pending,
-        options: pending != null && _loadedOptions == null ? _options : null,
+        options: optionsForOpening,
       );
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
