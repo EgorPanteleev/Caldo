@@ -609,11 +609,11 @@ const Map<String, Object> nl = {
   'editRoles': "Rollen bewerken",
   'noRoles': "Nog geen rollen",
   'noRolesHint':
-      "Een rol is wat een chat krijgt: regels die hij volgt, opdrachten die hij mag uitvoeren en gebeurtenissen waarover hij hoort. Schrijf ze op hun pagina's, bundel ze onder een naam en geef de rol aan chats.",
+      "Maak een rol om regels, toestemmingssets en abonnementen in meerdere chats te gebruiken.",
   'roleHint':
-      "Bundelt regels, toestemmingssets en abonnementen onder één naam. Chats met deze rol krijgen wijzigingen in regels en sets bij hun volgende start.",
+      "Wijzigingen in regels en toestemmingen gelden zodra de chat opnieuw start.",
   'roleSubscriptionsHint':
-      "Een chat met deze rol wordt meteen geabonneerd en hoort alleen wat er daarna gebeurt.",
+      "Abonnementen gaan direct in en gelden alleen voor nieuwe gebeurtenissen.",
   'deleteRoleQuestion': "Deze rol verwijderen?",
   'deleteRoleHint':
       "Chats die hem hebben verliezen zijn regels, sets en abonnementen.",

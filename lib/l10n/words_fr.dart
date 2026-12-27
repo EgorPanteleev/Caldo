@@ -609,11 +609,11 @@ const Map<String, Object> fr = {
   'editRoles': "Modifier les rôles",
   'noRoles': "Aucun rôle pour l'instant",
   'noRolesHint':
-      "Un rôle est ce qu'on donne à un chat : les règles qu'il suit, les commandes qu'il peut lancer et les événements dont il est informé. Écrivez-les sur leurs pages, réunissez-les sous un nom et donnez le rôle aux chats.",
+      "Créez un rôle pour réutiliser les règles, les ensembles d’autorisations et les abonnements dans plusieurs chats.",
   'roleHint':
-      "Réunit règles, ensembles de permissions et abonnements sous un nom. Les chats ayant ce rôle reçoivent les changements de ses règles et ensembles à leur prochain démarrage.",
+      "Les modifications des règles et des autorisations s’appliquent au prochain démarrage du chat.",
   'roleSubscriptionsHint':
-      "Un chat ayant ce rôle est abonné aussitôt et n'est informé que de ce qui arrive ensuite.",
+      "Les abonnements prennent effet immédiatement et concernent uniquement les nouveaux événements.",
   'deleteRoleQuestion': "Supprimer ce rôle ?",
   'deleteRoleHint':
       "Les chats qui l'ont perdent ses règles, ensembles et abonnements.",

@@ -596,11 +596,11 @@ const Map<String, Object> tr = {
   'editRoles': "Rolleri düzenle",
   'noRoles': "Henüz rol yok",
   'noRolesHint':
-      "Rol, bir sohbete verilendir: uyduğu kurallar, çalıştırabileceği komutlar ve haberdar edildiği olaylar. Bunları kendi sayfalarında yazın, bir ad altında toplayın ve rolü sohbetlere verin.",
+      "Aynı kuralları, izin setlerini ve abonelikleri birden fazla sohbette kullanmak için bir rol oluşturun.",
   'roleHint':
-      "Kuralları, izin setlerini ve abonelikleri bir ad altında toplar. Bu role sahip sohbetler kural ve set değişikliklerini bir sonraki başlatmada alır.",
+      "Kural ve izin değişiklikleri sohbet yeniden başlatıldığında geçerli olur.",
   'roleSubscriptionsHint':
-      "Bu role sahip bir sohbet hemen abone olur ve yalnızca bundan sonra olanlardan haberdar edilir.",
+      "Abonelikler hemen başlar ve yalnızca yeni etkinlikleri kapsar.",
   'deleteRoleQuestion': "Bu rol silinsin mi?",
   'deleteRoleHint':
       "Ona sahip sohbetler kurallarını, setlerini ve aboneliklerini kaybeder.",

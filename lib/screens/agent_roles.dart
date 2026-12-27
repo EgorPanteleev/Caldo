@@ -45,38 +45,29 @@ class _RolesScreenState extends State<RolesScreen> {
         child: Column(
           children: [
             DeskColumn(
-              child: ScreenHeader(
+              child: AgentManageHeader(
                 title: s.agentRoles,
                 showBack: true,
-                actions: [
-                  IconButton(
-                    icon: Icon(Icons.rule_rounded, color: p.muted),
-                    tooltip: s.agentRules,
-                    onPressed: () => openRules(context),
+                add: (label: s.newRole, onTap: () => openRole(context)),
+                items: [
+                  (Icons.rule_rounded, s.agentRules, () => openRules(context)),
+                  (
+                    Icons.shield_outlined,
+                    s.permissionSets,
+                    () => openAllowSets(context),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.shield_outlined, color: p.muted),
-                    tooltip: s.permissionSets,
-                    onPressed: () => openAllowSets(context),
+                  (
+                    Icons.call_merge,
+                    s.keptSubscriptions,
+                    () => openKeptSubscriptions(context),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.call_merge, color: p.muted),
-                    tooltip: s.keptSubscriptions,
-                    onPressed: () => openKeptSubscriptions(context),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.add, color: p.muted),
-                    tooltip: s.newRole,
-                    onPressed: () => openRole(context),
-                  ),
-                  const SizedBox(width: 6),
                 ],
               ),
             ),
             Expanded(
               child: roles.isEmpty
                   ? EmptyState(
-                      icon: Icons.badge_outlined,
+                      icon: AgentIcons.roles,
                       title: s.noRoles,
                       message: s.noRolesHint,
                     )
@@ -116,51 +107,21 @@ Future<String?> openRole(BuildContext context, [AgentRole? role]) =>
       context,
     ).push(MaterialPageRoute<String>(builder: (_) => RoleScreen(role: role)));
 
-/// What [role] holds, by name, as its row says it.
+/// Keep long roles scannable. Open the role to see every selection by group.
 String _roleLine(S s, AgentRole role) {
   final agents = Agents.instance;
-  return [
+  final names = [
     for (final id in role.rules)
       if (agents.rule(id) case final rule?) agentRuleName(s, rule),
     for (final id in role.allowSets)
       if (agents.allowSet(id) case final set?) set.name,
     for (final id in role.subscriptions)
       if (agents.keptSubscription(id) case final kept?) kept.name,
-  ].join(' · ');
-}
-
-/// The roles to choose for a chat, as on its form and in its settings,
-/// with where they are written: a new one made here is chosen.
-List<Widget> rolePicks(
-  BuildContext context, {
-  required Set<String> chosen,
-  required ValueChanged<String> onToggle,
-}) {
-  final s = S.of(context);
-  final roles = Agents.instance.roles;
-  return [
-    AgentFormSection(s.agentRoles),
-    AgentFormChoices(
-      children: [
-        for (final role in roles)
-          AgentFormChoice(
-            label: role.name,
-            selected: chosen.contains(role.id),
-            onTap: () => onToggle(role.id),
-          ),
-        AgentFormChoice(
-          label: roles.isEmpty ? s.newRole : s.editRoles,
-          icon: roles.isEmpty ? Icons.add : Icons.edit_outlined,
-          selected: false,
-          onTap: () async {
-            if (roles.isNotEmpty) return openRoles(context);
-            final made = await openRole(context);
-            if (made != null) onToggle(made);
-          },
-        ),
-      ],
-    ),
   ];
+  return [
+    ...names.take(2),
+    if (names.length > 2) s.moreCount(names.length - 2),
+  ].join(' · ');
 }
 
 /// A row of a list of named things: the name over what it is.
@@ -312,9 +273,38 @@ class _RoleScreenState extends State<RoleScreen> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    void toggle(Set<String> ids, String id) => setState(() {
-      if (!ids.remove(id)) ids.add(id);
-    });
+    Widget choices({
+      required IconData icon,
+      required String title,
+      required Set<String> selected,
+      required List<Option<String>> options,
+      required String create,
+      required VoidCallback onCreate,
+      required String edit,
+      required VoidCallback onEdit,
+    }) => SettingsRow.compact(
+      icon: icon,
+      title: title,
+      value: options.isEmpty
+          ? create
+          : chatOptionNames(s, [
+              for (final option in options)
+                if (selected.contains(option.value)) option.label,
+            ]),
+      onTap: options.isEmpty
+          ? onCreate
+          : () => chooseChatOptions(
+              context,
+              title: title,
+              options: options,
+              chosen: selected,
+              onToggle: (id) => setState(() {
+                if (!selected.remove(id)) selected.add(id);
+              }),
+              more: (icon: Icons.edit_outlined, label: edit, onTap: onEdit),
+            ),
+    );
+
     return AppScaffold(
       backgroundColor: p.bg,
       body: SafeArea(
@@ -346,71 +336,65 @@ class _RoleScreenState extends State<RoleScreen> {
                     24 + KeyboardGap.of(context),
                   ),
                   children: [
-                    Text(
-                      s.roleHint,
-                      style: TextStyle(color: p.muted, fontSize: 13.5),
+                    ChatPanelField(
+                      controller: _name,
+                      label: s.permissionSetName,
                     ),
-                    AgentFormSection(s.permissionSetName),
-                    AgentFormField(controller: _name),
-                    AgentFormSection(s.agentRules),
-                    AgentFormChoices(
+                    ChatRowGroup(
+                      footnote: _subs.isEmpty
+                          ? s.roleHint
+                          : '${s.roleHint} ${s.roleSubscriptionsHint}',
                       children: [
-                        for (final rule in _agents.rules)
-                          AgentFormChoice(
-                            label: agentRuleName(s, rule),
-                            selected: _rules.contains(rule.id),
-                            onTap: () => toggle(_rules, rule.id),
-                          ),
-                        AgentFormChoice(
-                          label: _agents.rules.isEmpty
-                              ? s.newRule
-                              : s.editRules,
-                          icon: _agents.rules.isEmpty
-                              ? Icons.add
-                              : Icons.edit_outlined,
-                          selected: false,
-                          onTap: () => _agents.rules.isEmpty
-                              ? openRule(context)
-                              : openRules(context),
+                        choices(
+                          icon: Icons.rule_rounded,
+                          title: s.agentRules,
+                          selected: _rules,
+                          options: [
+                            for (final rule in _agents.rules)
+                              Option(rule.id, agentRuleName(s, rule)),
+                          ],
+                          create: s.newRule,
+                          onCreate: () => openRule(context),
+                          edit: s.editRules,
+                          onEdit: () => openRules(context),
                         ),
-                      ],
-                    ),
-                    ...allowSetPicks(
-                      context,
-                      chosen: _sets,
-                      onToggle: (id) => toggle(_sets, id),
-                    ),
-                    AgentFormSection(s.keptSubscriptions),
-                    AgentFormChoices(
-                      children: [
-                        for (final kept in _agents.subscriptions)
-                          AgentFormChoice(
-                            label: kept.name,
-                            selected: _subs.contains(kept.id),
-                            onTap: () => toggle(_subs, kept.id),
-                          ),
-                        AgentFormChoice(
-                          label: _agents.subscriptions.isEmpty
-                              ? s.newKeptSubscription
-                              : s.editKeptSubscriptions,
-                          icon: _agents.subscriptions.isEmpty
-                              ? Icons.add
-                              : Icons.edit_outlined,
-                          selected: false,
-                          onTap: () async {
-                            if (_agents.subscriptions.isNotEmpty) {
-                              return openKeptSubscriptions(context);
+                        choices(
+                          icon: Icons.shield_outlined,
+                          title: s.permissionSets,
+                          selected: _sets,
+                          options: [
+                            for (final set in _agents.allowSets)
+                              Option(set.id, set.name),
+                          ],
+                          create: s.newPermissionSet,
+                          onCreate: () async {
+                            final made = await openAllowSet(context);
+                            if (mounted && made != null) {
+                              setState(() => _sets.add(made));
                             }
-                            final made = await openKeptSubscription(context);
-                            if (made != null) toggle(_subs, made);
                           },
+                          edit: s.editPermissionSets,
+                          onEdit: () => openAllowSets(context),
+                        ),
+                        choices(
+                          icon: Icons.call_merge,
+                          title: s.keptSubscriptions,
+                          selected: _subs,
+                          options: [
+                            for (final kept in _agents.subscriptions)
+                              Option(kept.id, kept.name),
+                          ],
+                          create: s.newKeptSubscription,
+                          onCreate: () async {
+                            final made = await openKeptSubscription(context);
+                            if (mounted && made != null) {
+                              setState(() => _subs.add(made));
+                            }
+                          },
+                          edit: s.editKeptSubscriptions,
+                          onEdit: () => openKeptSubscriptions(context),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      s.roleSubscriptionsHint,
-                      style: TextStyle(color: p.faint, fontSize: 12.5),
                     ),
                     const SizedBox(height: 24),
                     SizedBox(

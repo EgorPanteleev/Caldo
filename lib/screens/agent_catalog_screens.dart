@@ -18,6 +18,7 @@ import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_usage.dart';
+import '../widgets/choice_sheet.dart' show Option;
 import '../widgets/colour_selector.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
@@ -26,11 +27,15 @@ import '../widgets/markdown_text.dart';
 import '../widgets/popups.dart';
 import '../widgets/quick_add_bar.dart' show KeyboardGap;
 import '../widgets/screen_header.dart';
+import '../widgets/settings_panel.dart';
 import '../widgets/surface_places.dart';
 import 'agent_chat_widgets.dart';
 import 'agent_form_controls.dart';
 import 'agent_labels.dart';
+import 'agent_manage_header.dart';
 import 'agent_routes.dart' show openNewChat;
+import 'chat_rows.dart'
+    show ChatPanelField, ChatRowGroup, chatOptionNames, chooseChatOptions;
 import 'chat_subscriptions.dart';
 import 'new_chat_screen.dart';
 import 'project_folders.dart';
@@ -44,9 +49,10 @@ part 'agent_roles.dart';
 part 'agent_rules.dart';
 part 'agent_workers.dart';
 
-/// Lucide folder, circle-user-round and server, shared with the chat forms.
+/// Shared by the Agents menus, empty screens and chat forms.
 abstract final class AgentIcons {
   static const projects = IconData(0xe0d7, fontFamily: 'Lucide');
   static const accounts = IconData(0xe462, fontFamily: 'Lucide');
+  static const roles = Icons.layers_outlined;
   static const workers = IconData(0xe153, fontFamily: 'Lucide');
 }
