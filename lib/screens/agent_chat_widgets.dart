@@ -751,8 +751,8 @@ class _UnreadBadge extends StatelessWidget {
 
   const _UnreadBadge({required this.count});
 
-  // Match the Schedule panel over Screens without painting grain or
-  // sampling a backdrop for each unread chat.
+  // Lighten the badge after blending translucent panel colours over
+  // Screens. Keep the badge flat to avoid a backdrop copy per chat.
   Color _fillOf(BuildContext context) {
     if (Theme.of(context).brightness == Brightness.light) {
       return const Color(0xff455968);
@@ -765,9 +765,10 @@ class _UnreadBadge extends StatelessWidget {
     final fill = panel.effects.isEmpty
         ? panel.colour
         : SurfaceBox.fillWithoutNoise(panel);
-    return fill.a == 1
+    final onGround = fill.a == 1
         ? fill
         : Color.alphaBlend(fill, SurfaceBox.groundColourOf(context));
+    return Color.lerp(onGround, Colors.white, 0.05)!;
   }
 
   @override
