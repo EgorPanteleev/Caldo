@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart'
-    show Brightness, Locale, ThemeMode, TimeOfDay;
+import 'package:flutter/material.dart' show Locale, ThemeMode, TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/holidays.dart';
@@ -14,7 +13,6 @@ import '../settings/settings_migrations.dart';
 import '../settings/settings_preferences.dart';
 import '../settings/settings_restore_journal.dart';
 import '../theme/app_theme.dart';
-import '../theme/effect_settings.dart' show Surface;
 import '../theme/look.dart';
 import '../theme/look_preset.dart';
 import '../utils/dates.dart';
@@ -416,22 +414,15 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Only untouched built-ins follow palette changes. Older Dark also
-  // shipped with the blur now kept as Dark Frost.
   Future<void> _upgradeBuiltIn(SharedPreferences prefs) async {
     final base = _namedBase;
-    if (base == null || !base.isBuiltIn) return;
-    final brightness = base.themeMode == ThemeMode.light
-        ? Brightness.light
-        : Brightness.dark;
-    if (_look.colourSet(Surface.replyCircle, brightness)) return;
-    bool matchesPrevious(LookPreset preset) => preset.matches(
-      _themeMode,
-      _accent,
-      _look.withColourOf(preset.look, Surface.replyCircle, brightness),
-    );
-    if (!matchesPrevious(base) &&
-        !(base.name == 'Dark' && matchesPrevious(LookPreset.darkFrost))) {
+    if (base == null ||
+        !SettingsMigrations.matchesPreviousBuiltIn(
+          base,
+          _themeMode,
+          _accent,
+          _look,
+        )) {
       return;
     }
     _look = Look.current = base.look;

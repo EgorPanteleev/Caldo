@@ -234,7 +234,7 @@ void main() {
     );
   });
 
-  test('each built-in has a distinct reply circle with a readable arrow', () {
+  test('each built-in has a distinct reply circle with a white arrow', () {
     final circles = <Color>{};
     for (final preset in LookPreset.builtIn) {
       final brightness = preset.themeMode == ThemeMode.light
@@ -246,10 +246,9 @@ void main() {
       expect(circle, isNot(preset.accent.color), reason: preset.name);
       expect(look.colourOf(Surface.replyIcon, brightness), isNull);
       final ink = ChatReplyIndicator.defaultInk(circle);
-      final luminance = [circle.computeLuminance(), ink.computeLuminance()]
-        ..sort();
+      expect(ink, Colors.white, reason: preset.name);
       expect(
-        (luminance.last + .05) / (luminance.first + .05),
+        1.05 / (circle.computeLuminance() + .05),
         greaterThanOrEqualTo(4.5),
         reason: preset.name,
       );
@@ -398,7 +397,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":11}');
+    expect(Look.defaults.toStorage(), '{"v":12}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -412,7 +411,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":11}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":12}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -495,7 +494,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":11}',
+      '{"v":12}',
     );
     // Only those that are coloured are read.
     expect(
