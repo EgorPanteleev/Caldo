@@ -96,6 +96,7 @@ class ScrollProbe extends StatefulWidget {
 
 class _ProbeState extends State<ScrollProbe> {
   final _page = GlobalKey();
+  var _listStorage = PageStorageBucket();
   final _report = StringBuffer();
   _Page? _showing;
   var _preset = LookPreset.builtIn.first;
@@ -186,6 +187,8 @@ class _ProbeState extends State<ScrollProbe> {
           _preset = LookPreset.builtIn.singleWhere((p) => p.name == name);
           Look.current = _preset.look;
           _showing = page;
+          // Each list sample starts at the top, independent of the last run.
+          if (page == _Page.list) _listStorage = PageStorageBucket();
         });
         await Future<void>.delayed(
           Duration(milliseconds: page == _Page.shell ? 200 : 450),
@@ -393,7 +396,10 @@ class _ProbeState extends State<ScrollProbe> {
                     color: i.isEven ? Colors.black : Colors.blueGrey,
                   ),
                 ),
-                _Page.list => const HomeScreen(start: AppScreen.agents),
+                _Page.list => PageStorage(
+                  bucket: _listStorage,
+                  child: const HomeScreen(start: AppScreen.agents),
+                ),
                 _Page.shell => const ChatScreen(chat: 'shell'),
                 _ => const ChatScreen(chat: 'chat-0'),
               },
