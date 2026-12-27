@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Locale, ThemeMode, TimeOfDay;
+import 'package:flutter/material.dart'
+    show Brightness, Locale, ThemeMode, TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/holidays.dart';
@@ -13,6 +14,7 @@ import '../settings/settings_migrations.dart';
 import '../settings/settings_preferences.dart';
 import '../settings/settings_restore_journal.dart';
 import '../theme/app_theme.dart';
+import '../theme/effect_settings.dart' show Surface;
 import '../theme/look.dart';
 import '../theme/look_preset.dart';
 import '../utils/dates.dart';
@@ -400,7 +402,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     await SettingsMigrations.taskColourToGroup(prefs);
     await SettingsMigrations.retireBackground(prefs);
-    await _upgradeDark(prefs);
+    await _upgradeBuiltIn(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
@@ -414,14 +416,22 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Only an untouched built-in Dark follows the change to solid surfaces.
-  // Named copies (even one called Dark) and edited pipelines stay as saved.
-  Future<void> _upgradeDark(SharedPreferences prefs) async {
+  // Only untouched built-ins follow palette changes. Older Dark also
+  // shipped with the blur now kept as Dark Frost.
+  Future<void> _upgradeBuiltIn(SharedPreferences prefs) async {
     final base = _namedBase;
-    if (base == null ||
-        !base.isBuiltIn ||
-        base.name != 'Dark' ||
-        !_matchesAppearance(LookPreset.darkFrost)) {
+    if (base == null || !base.isBuiltIn) return;
+    final brightness = base.themeMode == ThemeMode.light
+        ? Brightness.light
+        : Brightness.dark;
+    if (_look.colourSet(Surface.replyCircle, brightness)) return;
+    bool matchesPrevious(LookPreset preset) => preset.matches(
+      _themeMode,
+      _accent,
+      _look.withColourOf(preset.look, Surface.replyCircle, brightness),
+    );
+    if (!matchesPrevious(base) &&
+        !(base.name == 'Dark' && matchesPrevious(LookPreset.darkFrost))) {
       return;
     }
     _look = Look.current = base.look;
@@ -502,7 +512,7 @@ class SettingsProvider extends ChangeNotifier {
     await SettingsPreferences.restorePortable(prefs, values);
     _read(prefs);
     await SettingsMigrations.retireBackground(prefs);
-    await _upgradeDark(prefs);
+    await _upgradeBuiltIn(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;

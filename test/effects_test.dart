@@ -10,6 +10,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
+import 'package:caldo/widgets/chat_reply_indicator.dart';
 import 'package:flutter/material.dart'
     show Brightness, Color, ColorFilter, Colors, Rect, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
@@ -225,10 +226,34 @@ void main() {
       supplied.matches(
         midnight.themeMode,
         midnight.accent,
-        midnight.look.copyWith(showTabBarOutline: true),
+        midnight.look
+            .withColour(Surface.replyCircle, Brightness.dark, null)
+            .copyWith(showTabBarOutline: true),
       ),
       isTrue,
     );
+  });
+
+  test('each built-in has a distinct reply circle with a readable arrow', () {
+    final circles = <Color>{};
+    for (final preset in LookPreset.builtIn) {
+      final brightness = preset.themeMode == ThemeMode.light
+          ? Brightness.light
+          : Brightness.dark;
+      final look = preset.look;
+      final circle = look.colourOf(Surface.replyCircle, brightness)!;
+      expect(circles.add(circle), isTrue, reason: preset.name);
+      expect(circle, isNot(preset.accent.color), reason: preset.name);
+      expect(look.colourOf(Surface.replyIcon, brightness), isNull);
+      final ink = ChatReplyIndicator.defaultInk(circle);
+      final luminance = [circle.computeLuminance(), ink.computeLuminance()]
+        ..sort();
+      expect(
+        (luminance.last + .05) / (luminance.first + .05),
+        greaterThanOrEqualTo(4.5),
+        reason: preset.name,
+      );
+    }
   });
 
   test(
