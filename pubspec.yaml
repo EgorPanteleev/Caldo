@@ -131,7 +131,7 @@ flutter:
   # The agents' terminal. No-ligature cut: a terminal draws cell by cell.
   fonts:
     # lucide-static 1.96.0 without GSUB ligatures, cut with pyftsubset
-    # --unicodes=U+E0D7,U+E153,U+E462 for AgentIcons.
+    # --unicodes=U+E0D7,U+E153,U+E462,U+E5D5 for AgentIcons.
     - family: Lucide
       fonts:
         - asset: assets/fonts/Lucide.ttf
