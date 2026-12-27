@@ -540,6 +540,7 @@ const Map<String, Object> fr = {
       "Ce qu'il ouvre rejoint ce coffre, sous le mot de passe de ce coffre.",
   'agents': "Agents",
   'manageAgents': "Gérer",
+  'searchChats': "Rechercher des discussions",
   'newChat': "Nouveau chat",
   'chatCreate': "Créer",
   'offlineTask': "Tâche hors ligne",

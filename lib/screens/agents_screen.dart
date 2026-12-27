@@ -107,19 +107,70 @@ class AgentsScreenState extends State<AgentsScreen> {
   /// The tab bar's, whose plus starts a new chat here.
   BarFoot? _foot;
 
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searching = false;
+  String _query = '';
+
+  bool _handlesBack() => _picking() || _searching;
+
+  void searchChats() {
+    if (!_agents.signedIn) return;
+    setState(() {
+      _picked.clear();
+      _searching = true;
+    });
+    _searchFocus.requestFocus();
+  }
+
+  void _closeSearch() {
+    _searching = false;
+    _query = '';
+    _searchRows = null;
+    _search.clear();
+    _searchFocus.unfocus();
+  }
+
   List<Chat>? _familyChats;
   String? _familyProject;
+  String _familyQuery = '';
   List<(Chat, int)> _family = const [];
   AgentChatListRows? _visible;
+  List<(Chat, String)>? _searchRows;
 
   AgentChatListRows _rowsOf(String? project) {
     final chats = _agents.chats;
-    if (!identical(_familyChats, chats) || _familyProject != project) {
+    final changed =
+        !identical(_familyChats, chats) || _familyProject != project;
+    if (changed) _searchRows = null;
+    if (changed || _familyQuery != _query) {
       _familyChats = chats;
       _familyProject = project;
-      _family = Chat.families(
-        project == null ? chats : chats.where((c) => c.projectId == project),
-      );
+      _familyQuery = _query;
+      final scope = project == null
+          ? chats
+          : chats.where((c) => c.projectId == project);
+      if (_query.isEmpty) {
+        _family = Chat.families(scope);
+      } else {
+        // Search the whole project, including folded children. Keep matches
+        // flat so no parent can hide a hit or join Select all by accident.
+        final rows = _searchRows ??= [
+          for (final chat in scope)
+            (
+              chat,
+              [
+                chat.name,
+                unnamedChatLabel(chat),
+                ?chatProjectName(chat),
+              ].join('\n').toLowerCase(),
+            ),
+        ];
+        _family = [
+          for (final (chat, text) in rows)
+            if (text.contains(_query) || chat.id.startsWith(_query)) (chat, 0),
+        ];
+      }
       _visible = null;
     }
     return _visible ??= AgentChatListRows(_family, _folded);
@@ -169,7 +220,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     _agents.taskDrafts.addListener(_draftsChanged);
     Account.instance.server.addListener(_readDrafts);
     _readDrafts();
-    Selection.elsewhere.add(_picking);
+    Selection.elsewhere.add(_handlesBack);
     _follow();
     _readFolds();
   }
@@ -183,7 +234,9 @@ class AgentsScreenState extends State<AgentsScreen> {
     _agents.removeListener(_changed);
     _agents.taskDrafts.removeListener(_draftsChanged);
     Account.instance.server.removeListener(_readDrafts);
-    Selection.elsewhere.remove(_picking);
+    Selection.elsewhere.remove(_handlesBack);
+    _searchFocus.dispose();
+    _search.dispose();
     _foot?.detach(this);
     if (_watching) _agents.unwatch();
     _chatListScroll.dispose();
@@ -197,7 +250,16 @@ class AgentsScreenState extends State<AgentsScreen> {
   void _changed() {
     if (!mounted) return;
     if (_rememberList()) return;
-    setState(() => _picked.removeWhere((id) => _agents.chat(id) == null));
+    setState(() {
+      if (_picked.isEmpty) return;
+      if (_query.isEmpty) {
+        _picked.removeWhere((id) => _agents.chat(id) == null);
+      } else {
+        // A live rename can remove a selected chat from the results.
+        final matches = _rowsOf(_agents.project(_only)?.id);
+        _picked.removeWhere((id) => !matches.indices.containsKey(id));
+      }
+    });
   }
 
   /// Keep settings and resource samples from invalidating the list.
@@ -216,10 +278,12 @@ class AgentsScreenState extends State<AgentsScreen> {
       for (final w in _agents.workers)
         for (final a in w.agents) (w.id, a.id, a.label),
     ];
-    final same =
-        _lastList == list &&
-        listEquals(_lastWorkers, workers) &&
-        listEquals(_lastLabels, labels);
+    final sameLabels =
+        listEquals(_lastWorkers, workers) && listEquals(_lastLabels, labels);
+    final same = _lastList == list && sameLabels;
+    if (_searchRows != null && (_lastList?.$2 != list.$2 || !sameLabels)) {
+      _familyChats = null;
+    }
     _lastList = list;
     _lastWorkers = workers;
     _lastLabels = labels;
@@ -232,7 +296,10 @@ class AgentsScreenState extends State<AgentsScreen> {
     _watching = shown;
     // Off the tab, what was picked is put down, as tasks' are.
     setState(() {
-      if (!shown) _picked.clear();
+      if (!shown) {
+        _picked.clear();
+        _closeSearch();
+      }
     });
     shown ? _agents.watch() : _agents.unwatch();
     if (!shown) _agents.prepareShells(const []);
@@ -332,6 +399,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   }
 
   void _signedInOrOut() {
+    if (_searching) setState(_closeSearch);
     _readDrafts();
     if (_openedChat != null) {
       _chatPane.currentState?.popUntil((route) => route.isFirst);
@@ -378,7 +446,7 @@ class AgentsScreenState extends State<AgentsScreen> {
 
   Widget _detail() => NavigatorPopHandler<void>(
     onPopWithResult: (_) {
-      if (!_picking() && !TaskPanel.instance.isOpen) {
+      if (!_handlesBack() && !TaskPanel.instance.isOpen) {
         _chatPane.currentState?.maybePop();
       }
     },
@@ -550,10 +618,10 @@ class AgentsScreenState extends State<AgentsScreen> {
             end: _dividerWidth,
           )
         : EdgeInsetsDirectional.zero;
-    _lendPlus(lend: _canStart && !wide && _picked.isEmpty);
+    _lendPlus(lend: _canStart && !wide && !_handlesBack());
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
-    final drafts = only == null
+    final drafts = only == null && _query.isEmpty
         ? _agents.taskDrafts.rows
         : const <AgentTaskDraft>[];
     if (_watching) {
@@ -576,7 +644,9 @@ class AgentsScreenState extends State<AgentsScreen> {
         _agents.chats.isEmpty) {
       body = _empty(AgentIcons.workers, s.agentsNoWorker, s.agentsNoWorkerHint);
     } else if (drafts.isEmpty && rows.items.isEmpty && !hasOlder) {
-      body = only != null
+      body = _query.isNotEmpty
+          ? _empty(Icons.search, s.nothingFound, '')
+          : only != null
           ? _empty(AgentIcons.projects, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
@@ -584,6 +654,9 @@ class AgentsScreenState extends State<AgentsScreen> {
       final chats = DeskGutter(
         maxWidth: Desk.column + listInset.horizontal,
         builder: (context, gutter) => list(
+          key: _query.isEmpty
+              ? const PageStorageKey('agents-list')
+              : ValueKey(_query),
           controller: wide ? _chatListScroll : null,
           cacheExtent: ProbeRows.enabled ? 720 : GlassSliver.extentOf(context),
           padding: EdgeInsets.only(
@@ -784,8 +857,17 @@ class AgentsScreenState extends State<AgentsScreen> {
           : selection;
     } else if (!_agents.signedIn) {
       head = ScreenHeader(title: s.agents, menu: true);
+    } else if (_searching) {
+      head = ChatSearchHeader(
+        controller: _search,
+        focus: _searchFocus,
+        onChanged: (value) =>
+            setState(() => _query = value.trim().toLowerCase()),
+        onClose: () => setState(_closeSearch),
+      );
     } else {
       head = AgentManageHeader(
+        onSearch: searchChats,
         title: s.agents,
         menu: !projectRail,
         add: _canStart && wide ? (label: s.newChat, onTap: _new) : null,
@@ -822,12 +904,16 @@ class AgentsScreenState extends State<AgentsScreen> {
       ),
     );
     return PopScope(
-      canPop: picked.isEmpty,
+      canPop: !_handlesBack(),
       onPopInvokedWithResult: (didPop, _) {
         // Put down a moment later: the shell hears this Back too, and
         // must still see something picked, or it goes to the start screen.
         if (!didPop && picked.isNotEmpty) {
           scheduleMicrotask(() => mounted ? _drop() : null);
+        } else if (!didPop && _searching) {
+          scheduleMicrotask(() {
+            if (mounted) setState(_closeSearch);
+          });
         }
       },
       child: wide

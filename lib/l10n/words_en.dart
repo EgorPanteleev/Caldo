@@ -520,6 +520,7 @@ const Map<String, Object> en = {
       "What it opens moves into this vault, under this vault's password.",
   'agents': "Agents",
   'manageAgents': "Manage",
+  'searchChats': "Search chats",
   'newChat': "New chat",
   'chatCreate': "Create",
   'offlineTask': "Offline task",

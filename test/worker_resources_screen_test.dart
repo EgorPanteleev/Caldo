@@ -167,7 +167,7 @@ void main() {
     expect(find.byIcon(AgentIcons.projects), findsNothing);
     expect(find.byIcon(AgentIcons.accounts), findsNothing);
     expect(find.byIcon(AgentIcons.roles), findsNothing);
-    await tester.tap(find.text(s.manageAgents));
+    await tester.tap(find.byTooltip(s.manageAgents));
     await tester.pumpAndSettle();
     expect(find.byIcon(AgentIcons.projects), findsOneWidget);
     expect(find.byIcon(AgentIcons.accounts), findsOneWidget);

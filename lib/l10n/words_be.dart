@@ -555,6 +555,7 @@ const Map<String, Object> be = {
       "Усё, што ён адчыніць, пяройдзе ў гэты сейф, пад пароль гэтага сейфа.",
   'agents': "Агенты",
   'manageAgents': "Кіраванне",
+  'searchChats': "Пошук чатаў",
   'newChat': "Новы чат",
   'chatCreate': "Стварыць",
   'offlineTask': "Задача афлайн",

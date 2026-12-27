@@ -1078,7 +1078,7 @@ void main() {
         (s.agentProjects, ProjectsScreen),
         (s.agentRoles, RolesScreen),
       ]) {
-        await tester.tap(find.text(s.manageAgents));
+        await tester.tap(find.byTooltip(s.manageAgents));
         await tester.pumpAndSettle();
         expect(find.text(s.agentAccounts), findsNothing);
         await tester.tap(find.text(label));
@@ -1112,13 +1112,15 @@ void main() {
             ..loaded = false;
         });
         await pump(tester, 'en', const AgentsScreen(), wide: true);
-        expect(find.text(s.manageAgents), findsOneWidget);
+        expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
+        expect(find.text(s.manageAgents), findsNothing);
         final add = find.byTooltip(s.newChat);
         final top = tester.getCenter(add).dy;
         await tester.drag(find.byKey(agentsDividerKey), const Offset(-300, 0));
         await tester.pumpAndSettle();
         final manage = find.byTooltip(s.manageAgents);
         expect(tester.getCenter(manage).dy, top);
+        expect(tester.getCenter(find.byTooltip(s.searchChats)).dy, top);
         expect(tester.getCenter(add).dy, top);
         await tester.tap(manage);
         await tester.pumpAndSettle();
@@ -1130,6 +1132,87 @@ void main() {
         expect(find.text(s.agentRoles), findsNothing);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    testWidgets(
+      'chat search includes folded matches and keeps project and selection scoped',
+      (tester) async {
+        final s = S.forCode('en');
+        SharedPreferences.setMockInitialValues({
+          'agentsFolded': <String>['parent'],
+        });
+        Chat chat(
+          String id,
+          String title, {
+          String? parent,
+          String project = 'work',
+        }) => Chat(
+          id: id,
+          title: title,
+          firstMessageExcerpt: 'Repair the widget',
+          agent: 'codex',
+          parentId: parent,
+          projectId: project,
+          updatedAt: DateTime(2026),
+          state: ChatState.ended,
+        );
+        final agents = Agents.instance
+          ..signedInForTest = true
+          ..loaded = true
+          ..projects = const [AgentProject(id: 'work', name: 'Work')]
+          ..chats = [
+            chat('parent', 'Project plan'),
+            chat('child', '', parent: 'parent'),
+            chat('other', 'Another widget', project: 'home'),
+            chat('third', 'Widget design'),
+          ];
+        addTearDown(() {
+          agents
+            ..signedInForTest = null
+            ..loaded = false
+            ..chats = const [];
+        });
+        await pump(tester, 'en', const AgentsScreen());
+        await tester.pumpAndSettle();
+        final child = find.text('Repair the widget');
+        expect(child, findsNothing);
+        await tester.tap(find.byTooltip(s.searchChats));
+        await tester.pumpAndSettle();
+        final field = find.widgetWithText(TextField, s.searchChats);
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        await tester.enterText(field, '  WIDGet ');
+        await tester.pumpAndSettle();
+        expect(child, findsOneWidget);
+        expect(find.text('Project plan'), findsNothing);
+        expect(find.text('Another widget'), findsOneWidget);
+        await tester.tap(find.text('Work'));
+        await tester.pumpAndSettle();
+        expect(find.text('Another widget'), findsNothing);
+        await tester.longPress(child);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip(s.chatSelectAll));
+        await tester.pumpAndSettle();
+        expect(find.text(s.selectedCount(2)), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(child, findsOneWidget);
+        await tester.enterText(field, 'missing');
+        await tester.pumpAndSettle();
+        expect(find.text(s.nothingFound), findsOneWidget);
+        await tester.tap(find.byTooltip(s.clear));
+        await tester.pumpAndSettle();
+        expect(child, findsNothing);
+        expect(find.text('Project plan'), findsOneWidget);
+        await tester.enterText(field, 'child');
+        await tester.pumpAndSettle();
+        expect(child, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(child, findsNothing);
+        expect(find.text('Another widget'), findsNothing);
+        expect(Selection.anyActive, isFalse);
+      },
     );
 
     testWidgets('lends the tab bar its plus for a new chat', (tester) async {
@@ -1182,7 +1265,7 @@ void main() {
       await tester.longPress(find.text('Alpha'));
       await tester.pump();
       expect(foot.open, isNull);
-      expect(find.text(s.manageAgents), findsNothing);
+      expect(find.byTooltip(s.manageAgents), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pump();
       expect(foot.open, isNotNull);
@@ -4880,8 +4963,11 @@ void main() {
             },
           );
           final s = S.forCode('en');
-          String? hint() =>
-              tester.widget<TextField>(draftField).decoration!.hintText;
+          String? hint() {
+            final decoration = tester.widget<TextField>(draftField).decoration!;
+            return decoration.hintText ?? (decoration.hint as Text?)?.data;
+          }
+
           ChatItem message() => tester
               .widget<TalkView>(find.byType(TalkView))
               .feed
@@ -4920,7 +5006,7 @@ void main() {
 
           await waitFor('video');
           expect(requests, ['video']);
-          expect(hint(), s.chatMessage);
+          expect(hint(), '...');
           checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           expect(find.byIcon(Icons.stop_rounded), findsNothing);
@@ -4930,7 +5016,7 @@ void main() {
           await pump(tester, 'en', ChatScreen(chat: id));
           expect(message().id, original.id);
           expect(message().at, original.at);
-          expect(hint(), s.chatMessage);
+          expect(hint(), '...');
           checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           for (final file in files) {
@@ -4964,7 +5050,7 @@ void main() {
           }
           final expectedHint = state == ChatState.waiting
               ? s.chatStartRequested
-              : s.chatMessage;
+              : '...';
           // The upload advances to the next file with no chat screen open.
           await tester.pumpWidget(const SizedBox.shrink());
           video.complete(http.Response('{"Key":"me/$id/video"}', 200));
@@ -7861,7 +7947,7 @@ void main() {
         // Not signed in, as in a test: the tab says how to be.
         await pump(tester, code, const AgentsScreen());
         expect(find.text(s.agentsSignIn), findsOneWidget);
-        expect(find.text(s.manageAgents), findsNothing);
+        expect(find.byTooltip(s.manageAgents), findsNothing);
 
         Agents.instance.workers = [
           AgentWorker(

@@ -544,6 +544,7 @@ const Map<String, Object> de = {
       "Was es öffnet, kommt in diesen Tresor, unter dessen Passwort.",
   'agents': "Agenten",
   'manageAgents': "Verwalten",
+  'searchChats': "Chats durchsuchen",
   'newChat': "Neuer Chat",
   'chatCreate': "Anlegen",
   'offlineTask': "Offline-Aufgabe",
