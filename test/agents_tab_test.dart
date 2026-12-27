@@ -8936,7 +8936,11 @@ void main() {
         expect(find.text('65%'), findsOneWidget);
         expect(find.text('0%'), findsOneWidget);
         expect(find.text(s.usageResetSince), findsOneWidget);
-        final list = find.byType(Scrollable).first;
+        final list = find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first;
         await tester.scrollUntilVisible(
           find.text(s.accountSend),
           100,

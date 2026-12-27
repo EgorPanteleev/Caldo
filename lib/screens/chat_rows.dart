@@ -318,7 +318,7 @@ Future<void> chooseChatAccount(
             a.usage == null || limitsLine(s, a.usage!).isEmpty
                 ? accountTitle(a)
                 : '${accountTitle(a)} · ${limitsLine(s, a.usage!)}',
-            icon: Icons.account_circle_outlined,
+            icon: AgentIcons.accounts,
           ),
       Option(add, s.addAccount, icon: Icons.add),
     ],

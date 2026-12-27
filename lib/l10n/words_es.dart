@@ -876,6 +876,7 @@ const Map<String, Object> es = {
   'usageDays': "Límite de {n} días",
   'usageHoursLimit': "Límite de {n} horas",
   'usageWeekShort': "Semana",
+  'agentWorkers': "Ordenadores",
   'agentAccounts': "Cuentas",
   'addAccount': "Añadir cuenta",
   'accountsReinstall':

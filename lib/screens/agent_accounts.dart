@@ -533,7 +533,7 @@ class _NewAccountScreenState extends State<NewAccountScreen> {
                               label: worker.online
                                   ? worker.name
                                   : '${worker.name} · ${s.chatOffline}',
-                              icon: Icons.computer_outlined,
+                              icon: AgentIcons.workers,
                               selected: worker.id == _worker,
                               onTap: () => setState(() => _worker = worker.id),
                             ),
@@ -607,7 +607,7 @@ List<Widget> accountPicks(
           if (a.ready)
             AgentFormChoice(
               label: label(a),
-              icon: Icons.account_circle_outlined,
+              icon: AgentIcons.accounts,
               // None chosen is the worker's own.
               selected: chosen == a.id || (chosen == null && a == main),
               onTap: () => onPick(a.main ? null : a.id),

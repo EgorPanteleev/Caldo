@@ -21,6 +21,7 @@ import '../widgets/chat_usage.dart';
 import '../widgets/colour_selector.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
+import '../widgets/islands.dart';
 import '../widgets/markdown_text.dart';
 import '../widgets/popups.dart';
 import '../widgets/quick_add_bar.dart' show KeyboardGap;
@@ -42,3 +43,10 @@ part 'agent_projects.dart';
 part 'agent_roles.dart';
 part 'agent_rules.dart';
 part 'agent_workers.dart';
+
+/// Lucide folder, circle-user-round and server, shared with the chat forms.
+abstract final class AgentIcons {
+  static const projects = IconData(0xe0d7, fontFamily: 'Lucide');
+  static const accounts = IconData(0xe462, fontFamily: 'Lucide');
+  static const workers = IconData(0xe153, fontFamily: 'Lucide');
+}

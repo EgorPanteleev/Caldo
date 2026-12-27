@@ -573,14 +573,10 @@ class AgentsScreenState extends State<AgentsScreen> {
     } else if (drafts.isEmpty &&
         _agents.workers.isEmpty &&
         _agents.chats.isEmpty) {
-      body = _empty(
-        Icons.computer_outlined,
-        s.agentsNoWorker,
-        s.agentsNoWorkerHint,
-      );
+      body = _empty(AgentIcons.workers, s.agentsNoWorker, s.agentsNoWorkerHint);
     } else if (drafts.isEmpty && rows.items.isEmpty && !hasOlder) {
       body = only != null
-          ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
+          ? _empty(AgentIcons.projects, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
       final list = ProbeRows.enabled ? ProbeList.builder : GlassList.builder;
@@ -789,13 +785,13 @@ class AgentsScreenState extends State<AgentsScreen> {
       final actions = <Widget>[
         if (_agents.signedIn && !wide)
           IconButton(
-            icon: Icon(Icons.workspaces_outlined, color: p.muted),
+            icon: Icon(AgentIcons.projects, color: p.muted),
             tooltip: s.agentProjects,
             onPressed: () => openProjects(context),
           ),
         if (_agents.signedIn && _agents.workers.isNotEmpty)
           IconButton(
-            icon: Icon(Icons.computer_outlined, color: p.muted),
+            icon: Icon(AgentIcons.accounts, color: p.muted),
             tooltip: s.agentAccounts,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
@@ -1107,7 +1103,7 @@ class _ProjectRail extends StatelessWidget {
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     return _ProjectButton(
-                      icon: Icons.workspaces_outlined,
+                      icon: AgentIcons.projects,
                       label: s.allGroups,
                       tooltip: s.allProjects,
                       selected: only == null,

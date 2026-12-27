@@ -74,7 +74,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             Expanded(
               child: projects.isEmpty
                   ? EmptyState(
-                      icon: Icons.workspaces_outlined,
+                      icon: AgentIcons.projects,
                       title: s.noProjects,
                       message: s.noProjectsHint,
                     )

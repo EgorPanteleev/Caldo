@@ -93,7 +93,7 @@ void main() {
     expect(find.byIcon(Icons.more_vert), findsNWidgets(2));
   });
 
-  testWidgets('Accounts groups and aligns worker and account cards', (
+  testWidgets('Accounts and Workers separate logins from machine readings', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(340, 640);
@@ -164,30 +164,44 @@ void main() {
     );
     final s = S.forCode('en');
     final title = find.byKey(screenTitleKey);
-    await tester.tap(find.byTooltip('Accounts'));
+    expect(find.byIcon(AgentIcons.projects), findsOneWidget);
+    expect(find.byIcon(AgentIcons.accounts), findsOneWidget);
+    await tester.tap(find.byTooltip(s.agentAccounts));
     await tester.pumpAndSettle();
 
     expect(tester.widget<Text>(title).data, 'Accounts');
     expect(find.text('Desk'), findsOneWidget);
     expect(find.text('Away · offline'), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
-    expect(find.text('4.0 / 16.0 GiB'), findsOneWidget);
-    expect(find.text('GPU'), findsNWidgets(4));
-    expect(find.text('—'), findsNWidgets(10));
     double top(String label) => tester.getTopLeft(find.text(label)).dy;
     expect(top('Desk'), lessThan(top('Work login')));
     expect(top('Work login'), lessThan(top('Away · offline')));
     expect(top('Away · offline'), lessThan(top('Personal login')));
-    expect(top('Personal login'), lessThan(top('Upgraded server')));
+    expect(find.text('Upgraded server'), findsNothing);
+    expect(find.text('GPU'), findsNothing);
     Rect cardRect(String label, Type type) => tester.getRect(
       find.ancestor(of: find.text(label), matching: find.byType(type)).first,
     );
-    final workerCard = cardRect('Desk', DecoratedBox);
     final accountCard = cardRect('Work login', Material);
+    await tester.tap(find.byIcon(AgentIcons.workers));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(title).data, s.agentWorkers);
+    expect(find.byTooltip(s.addAccount), findsNothing);
+    expect(find.text('Work login'), findsNothing);
+    expect(find.text('Personal login'), findsNothing);
+    expect(find.text('Away · offline'), findsOneWidget);
+    expect(find.text('Upgraded server'), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.text('4.0 / 16.0 GiB'), findsOneWidget);
+    expect(find.text('GPU'), findsNWidgets(4));
+    expect(find.text('—'), findsNWidgets(10));
+    final workerCard = cardRect('Desk', DecoratedBox);
     expect(accountCard.left, workerCard.left);
     expect(accountCard.right, workerCard.right);
     expect(tester.takeException(), isNull);
 
+    await tester.tap(find.byIcon(AgentIcons.accounts));
+    await tester.pumpAndSettle();
+    expect(find.text('Work login'), findsOneWidget);
     await tester.tap(find.byTooltip(s.addAccount));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(title).data, s.addAccount);
@@ -211,11 +225,60 @@ void main() {
     navigator.pop();
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byIcon(AgentIcons.workers));
+    await tester.pumpAndSettle();
     agents.workers = [worker('Desk', now, null)];
     await agents.load();
     await tester.pump();
     expect(find.text('25%'), findsNothing);
     expect(find.text('GPU'), findsOneWidget);
+    await tester.tap(find.byIcon(AgentIcons.accounts));
+    await tester.pumpAndSettle();
+    expect(find.text('Work login'), findsOneWidget);
     expect(find.text('Personal login'), findsNothing);
+  });
+
+  testWidgets('checking workers keeps an unfinished sign-in', (tester) async {
+    final agents = Agents.instance;
+    final now = DateTime.now();
+    agents
+      ..workers = [
+        AgentWorker.fromJson({
+          'id': 'desk',
+          'name': 'Desk',
+          'seen_at': now.toIso8601String(),
+        }),
+      ]
+      ..accounts = [
+        AgentAccount(
+          id: 'login',
+          workerId: 'desk',
+          agent: 'claude',
+          state: AccountState.signingIn,
+          loginUrl: 'https://example.com/login',
+          created: now,
+        ),
+      ];
+    addTearDown(() {
+      agents
+        ..workers = const []
+        ..accounts = const [];
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [S.delegate],
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: const WorkersScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'abc');
+    await tester.tap(find.byIcon(AgentIcons.workers));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(find.byIcon(AgentIcons.accounts));
+    await tester.pumpAndSettle();
+    expect(find.text('abc'), findsOneWidget);
   });
 }

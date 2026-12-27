@@ -405,6 +405,7 @@ class _RenderSpread extends RenderBox
 class IslandTab extends StatelessWidget {
   /// The words; none for the plus that makes a new one.
   final String? label;
+  final IconData? icon;
   final Color? color;
   final bool selected;
   final VoidCallback onTap;
@@ -418,6 +419,7 @@ class IslandTab extends StatelessWidget {
   const IslandTab({
     super.key,
     required String this.label,
+    this.icon,
     this.color,
     required this.selected,
     required this.onTap,
@@ -430,6 +432,7 @@ class IslandTab extends StatelessWidget {
     required this.onTap,
     required String this.semanticLabel,
   }) : label = null,
+       icon = null,
        color = null,
        selected = false,
        dragging = false;
@@ -466,6 +469,14 @@ class IslandTab extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      if (icon != null) ...[
+                        Icon(
+                          icon,
+                          size: 18,
+                          color: selected ? p.text : p.muted,
+                        ),
+                        const SizedBox(width: 7),
+                      ],
                       if (color != null) ...[
                         Container(
                           width: 8,
