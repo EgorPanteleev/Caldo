@@ -2,6 +2,8 @@ import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effect_settings.dart' show Surface;
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,10 +17,10 @@ Chat _chat(String id, String title) => Chat(
   updatedAt: DateTime.utc(2026, 12, 21),
 );
 
-Widget _host(Widget child) => MaterialApp(
+Widget _host(Widget child, {ThemeData? theme}) => MaterialApp(
   locale: const Locale('en'),
   localizationsDelegates: const [S.delegate],
-  theme: AppTheme.dark(AppAccent.presets.first),
+  theme: theme ?? AppTheme.dark(AppAccent.presets.first),
   home: Scaffold(body: child),
 );
 
@@ -51,6 +53,46 @@ void main() {
     await tester.tap(title);
 
     expect(actions, ['open', 'pick', 'pick']);
+  });
+
+  testWidgets('unread badges follow Fields only in dark mode', (tester) async {
+    final chat = _chat('unread', 'Example chat');
+    Agents.instance.unread.set(chat.id, 8);
+    addTearDown(() => Agents.instance.unread.set(chat.id, 0));
+    final row = ChatListRow(
+      chat: chat,
+      picking: false,
+      picked: false,
+      onOpen: () {},
+      onPick: () {},
+    );
+
+    Future<void> check(ThemeData theme, Color fill, Color ink) async {
+      await tester.pumpWidget(_host(row, theme: theme));
+      await tester.pumpAndSettle();
+      final count = find.text('8');
+      final badge = find
+          .ancestor(of: count, matching: find.byType(DecoratedBox))
+          .first;
+      final decoration =
+          tester.widget<DecoratedBox>(badge).decoration as ShapeDecoration;
+      expect(decoration.color, fill);
+      expect(tester.widget<Text>(count).style!.color, ink);
+    }
+
+    final accent = AppAccent.presets.first;
+    await check(AppTheme.dark(accent), AppColors.darkField, Colors.white);
+    final look = Look.defaults.withColour(
+      Surface.field,
+      Brightness.dark,
+      Colors.white,
+    );
+    await check(
+      AppTheme.dark(accent, look: look),
+      Colors.white,
+      AppColors.darkBg,
+    );
+    await check(AppTheme.light(accent), const Color(0xff455968), Colors.white);
   });
 
   testWidgets('compact chat rows keep the same typeface as narrow rows', (
