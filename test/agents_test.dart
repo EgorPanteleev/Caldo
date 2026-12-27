@@ -1657,7 +1657,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       feed: feed,
       working: false,
       onAnswer: (_, _, _) {},
-      onMessage: (item, _, _) => messageActions.add(item.id),
+      onMessage: (item, _) => messageActions.add(item.id),
       onToggle: (item) => selected.add(item.id),
     );
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
@@ -3215,7 +3215,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
-            onMessage: (item, _, _) => tapped.add(item.id),
+            onMessage: (item, _) => tapped.add(item.id),
           ),
         ),
       ),

@@ -842,13 +842,11 @@ class _ChatScreenState extends State<ChatScreen> {
     ChatItem item,
     MessageTap tap, {
     required TalkFeed talk,
-    required bool read,
     required bool canEdit,
     required bool held,
     required bool canReply,
   }) async {
     final s = S.of(context);
-    final at = item.at;
     final outgoing = item.kind == 'user' && item.body['sender'] is! Map;
     final reactions = talk.canReact(item);
     final excerpt = canReply ? replyExcerpt(item) : '';
@@ -878,34 +876,6 @@ class _ChatScreenState extends State<ChatScreen> {
           ? _ReactionChoices(selected: item.reaction?.emoji)
           : null,
       items: [
-        if (outgoing && at != null) ...[
-          PopupMenuItem<String>(
-            enabled: false,
-            height: 36,
-            child: Row(
-              children: [
-                Icon(
-                  TalkFeed.pending(item)
-                      ? Icons.schedule_rounded
-                      : read
-                      ? Icons.done_all_rounded
-                      : Icons.done_rounded,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    Dates.time(
-                      at,
-                      h24: MediaQuery.alwaysUse24HourFormatOf(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (canCopy || excerpt.isNotEmpty) const PopupMenuDivider(),
-        ],
         if (excerpt.isNotEmpty)
           action('reply', Icons.reply_rounded, s.chatReply),
         if (canCopy) action('copy', Icons.copy_outlined, s.chatCopy),
@@ -2248,20 +2218,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                               : () => _replyTo(item, excerpt);
                                         }
                                       : null,
-                                  onMessage: (item, tap, read) =>
-                                      _messageTapped(
-                                        item,
-                                        tap,
-                                        talk: talk,
-                                        read: read,
-                                        held: heldTalk,
-                                        canReply: canReply,
-                                        canEdit:
-                                            canCompose &&
-                                            !_savingEdit &&
-                                            (!heldTalk ||
-                                                TalkFeed.pending(item)),
-                                      ),
+                                  onMessage: (item, tap) => _messageTapped(
+                                    item,
+                                    tap,
+                                    talk: talk,
+                                    held: heldTalk,
+                                    canReply: canReply,
+                                    canEdit:
+                                        canCompose &&
+                                        !_savingEdit &&
+                                        (!heldTalk || TalkFeed.pending(item)),
+                                  ),
                                 ),
                               )
                             : talks && chat.inChat
