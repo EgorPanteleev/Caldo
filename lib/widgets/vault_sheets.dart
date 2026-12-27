@@ -9,12 +9,17 @@ import '../providers/vault_provider.dart';
 import '../services/agents.dart' show openPage;
 import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
-import 'choice_sheet.dart';
-import 'popups.dart';
-import 'date_time_pickers.dart' show SheetAction, showAppSheet;
-import 'surface_places.dart';
 import '../theme/effects.dart';
-import 'surface_box.dart';
+import 'background_surface.dart';
+import 'choice_sheet.dart';
+import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'desk.dart';
+import 'form_actions.dart';
+import 'keyboard_lift.dart' show KeyboardRoom;
+import 'popups.dart';
+import 'screen_header.dart';
+import 'settings_panel.dart';
+import 'surface_places.dart';
 import 'vault_templates.dart';
 
 /// Copies [text] for a while (`VaultDevice.copy`) and says so.
@@ -245,22 +250,63 @@ class _Title extends StatelessWidget {
 
 // ---- A secret ----------------------------------------------------------------
 
-/// Locking closes the secret and anything it opened, including a type
-/// picker or generator above the editor. Hide the contents before dismissal.
+/// Hide the contents on lock, then close the page or sheet along with any
+/// picker, generator or password prompt above it.
 bool _stillOpen(BuildContext context) {
   final open = context.select<VaultProvider, bool>(
     (v) => v.state == VaultState.open,
   );
   if (!open) {
-    final sheet = ModalRoute.of(context)!;
+    final current = ModalRoute.of(context)!;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!sheet.isActive) return;
-      sheet.navigator!
-        ..popUntil((route) => route == sheet)
+      if (!current.isActive) return;
+      current.navigator!
+        ..popUntil((route) => route == current)
         ..pop();
     });
   }
   return open;
+}
+
+class _VaultPage extends StatelessWidget {
+  final String title;
+  final Widget child;
+  final Widget? actions;
+
+  const _VaultPage({required this.title, required this.child, this.actions});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_stillOpen(context)) return const SizedBox.shrink();
+    return AppScaffold(
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        maintainBottomViewPadding: true,
+        child: Column(
+          children: [
+            DeskColumn(child: ScreenHeader(title: title, showBack: true)),
+            Expanded(
+              child: DeskGutter(
+                builder: (context, gutter) => SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    16 + gutter,
+                    10,
+                    16 + gutter,
+                    24,
+                  ),
+                  child: child,
+                ),
+              ),
+            ),
+            if (actions case final buttons?) ...[
+              const KeyboardRoom(),
+              DeskColumn(child: buttons),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Shows [secret]: each line with a button to copy it, hidden ones behind
@@ -493,7 +539,9 @@ const secretGenerateKey = Key('secret-generate');
 
 /// Makes a secret, or changes [secret]; gives back the one saved.
 Future<Secret?> showSecretForm(BuildContext context, {Secret? secret}) =>
-    showAppSheet<Secret>(context, child: _SecretForm(secret: secret));
+    Navigator.of(context).push(
+      MaterialPageRoute<Secret>(builder: (_) => _SecretForm(secret: secret)),
+    );
 
 class _SecretForm extends StatefulWidget {
   final Secret? secret;
@@ -616,38 +664,49 @@ class _SecretFormState extends State<_SecretForm> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_stillOpen(context)) return const SizedBox.shrink();
     final s = S.of(context);
     final p = AppTheme.of(context);
     const gap = SizedBox(height: 10);
-    return Padding(
-      // A sheet is not lifted the way a screen is, so it makes the
-      // keyboard's room out of its own height.
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    return _VaultPage(
+      title: widget.secret == null ? s.vaultNew : s.vaultEdit,
+      actions: FormActions(
+        onCancel: _busy ? null : () => Navigator.of(context).pop(),
+        onSave: _busy ? null : _save,
+        wrapActions: (buttons) => _busy
+            ? const Center(
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_problem != null)
+                    Text(_problem!, style: TextStyle(color: AppColors.overdue)),
+                  buttons,
+                ],
+              ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _Title(widget.secret == null ? s.vaultNew : s.vaultEdit),
-                TextButton(
-                  onPressed: _busy ? null : _chooseKind,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_kind.icon, size: 18),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text(_kind.label(s))),
-                      const Icon(Icons.expand_more_rounded, size: 18),
-                    ],
-                  ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: _busy ? null : _chooseKind,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(_kind.icon, size: 18),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(_kind.label(s))),
+                    const Icon(Icons.expand_more_rounded, size: 18),
+                  ],
                 ),
-              ],
+              ),
             ),
             gap,
             FieldSurface(
@@ -829,24 +888,6 @@ class _SecretFormState extends State<_SecretForm> {
                 decoration: InputDecoration(labelText: s.vaultNotes),
               ),
             ),
-            if (_problem != null) ...[
-              const SizedBox(height: 8),
-              Text(_problem!, style: TextStyle(color: AppColors.overdue)),
-            ],
-            const SizedBox(height: 14),
-            _busy
-                ? const Center(
-                    child: SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : _Foot(
-                    left: s.cancel,
-                    onLeft: () => Navigator.of(context).pop(),
-                    right: s.save,
-                    onRight: _save,
-                  ),
           ],
         ),
       ),
@@ -991,8 +1032,9 @@ class _GeneratorState extends State<_Generator> {
 // ---- Settings ----------------------------------------------------------------
 
 /// The fingerprint, how soon it locks, and the master password.
-Future<void> showVaultSettings(BuildContext context) =>
-    showAppSheet<void>(context, child: const _VaultSettings());
+Future<void> showVaultSettings(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => const _VaultSettings()));
 
 class _VaultSettings extends StatelessWidget {
   const _VaultSettings();
@@ -1016,41 +1058,27 @@ class _VaultSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final p = AppTheme.of(context);
     final vault = context.watch<VaultProvider>();
-    if (vault.state != VaultState.open) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) Navigator.of(context).pop();
-      });
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _VaultPage(
+      title: s.vaultSettings,
+      child: SettingsPanel(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: _Title(s.vaultSettings),
-          ),
           if (vault.fingerAvailable)
-            SwitchListTile(
-              secondary: Icon(Icons.fingerprint_rounded, color: p.muted),
-              value: vault.fingerOn,
-              onChanged: (on) => _finger(context, on),
-              title: Text(s.vaultFingerSwitch),
-              subtitle: Text(
-                s.vaultFingerHint,
-                style: TextStyle(color: p.muted, fontSize: 13),
+            SettingsRow(
+              icon: Icons.fingerprint_rounded,
+              title: s.vaultFingerSwitch,
+              value: s.vaultFingerHint,
+              onTap: () => _finger(context, !vault.fingerOn),
+              trailing: Switch(
+                value: vault.fingerOn,
+                onChanged: (on) => _finger(context, on),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
-          ListTile(
-            leading: Icon(Icons.timer_outlined, color: p.muted),
-            title: Text(s.vaultLockAfter),
-            subtitle: Text(
-              lockName(s, vault.lockAfter),
-              style: TextStyle(color: p.muted, fontSize: 13),
-            ),
+          SettingsRow(
+            icon: Icons.timer_outlined,
+            title: s.vaultLockAfter,
+            value: lockName(s, vault.lockAfter),
             onTap: () async {
               final minutes = await choose(
                 context,
@@ -1064,9 +1092,9 @@ class _VaultSettings extends StatelessWidget {
               if (minutes != null) await vault.setLockAfter(minutes);
             },
           ),
-          ListTile(
-            leading: Icon(Icons.password_rounded, color: p.muted),
-            title: Text(s.vaultChangePassword),
+          SettingsRow(
+            icon: Icons.password_rounded,
+            title: s.vaultChangePassword,
             onTap: () =>
                 showAppSheet<void>(context, child: const _ChangePassword()),
           ),
