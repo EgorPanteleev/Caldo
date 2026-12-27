@@ -2016,7 +2016,7 @@ class _ChatScreenState extends State<ChatScreen> {
             showBack: !flush || !widget.paneRoot,
             onSettings: _settings,
             onActions: (button) =>
-                _actions(button, talks, asChat, direct: direct),
+                _actions(button, talks, asChat, direct: direct, flush: flush),
             selection: selecting
                 ? (
                     count: _selected.length,
@@ -2342,6 +2342,7 @@ class _ChatScreenState extends State<ChatScreen> {
     bool talks,
     bool asChat, {
     required bool direct,
+    required bool flush,
   }) async {
     final s = S.of(context);
     final p = AppTheme.of(context);
@@ -2376,6 +2377,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final chosen = await showCornerMenu<VoidCallback>(
       context: context,
       anchor: anchor,
+      matchAnchorRadius: !flush,
       items: [
         if (direct)
           item(
