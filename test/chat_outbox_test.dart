@@ -28,7 +28,9 @@ import 'support/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(initTestDatabase);
+  // Keep SQLite completions on the widget test's microtask queue so a pump
+  // drains each write without racing a background isolate against a timer.
+  setUpAll(() => initTestDatabase(singleIsolate: true));
   setUpAll(() => initializeDateFormatting());
   setUp(resetTestDatabase);
   final agents = Agents.instance;
@@ -191,6 +193,8 @@ void main() {
     agents.clientForTest = await signIn();
     agents.enableChatOutbox();
     await agents.load();
+    // Drain the worker cache write that load starts in the real test zone.
+    await (await db.database).rawQuery('SELECT 1');
   });
 
   tearDown(() async {
@@ -201,16 +205,6 @@ void main() {
       await client.dispose();
     }
   });
-
-  Future<void> pumpUntil(WidgetTester tester, bool Function() check) async {
-    for (var i = 0; i < 100 && !check(); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
-    expect(check(), isTrue);
-  }
 
   Future<void> showEnded(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -233,11 +227,12 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Resume');
       await tester.pump();
       await tester.tap(find.byTooltip(s.chatSendNow));
-      await pumpUntil(tester, () => attempts.isNotEmpty);
+      await tester.pump();
+      expect(attempts, hasLength(1));
       expect(controls, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       sendReply!.complete();
-      await pumpUntil(tester, () => controls.isNotEmpty);
+      await tester.pump();
       final restart = jsonDecode(controls.single) as Map;
       expect(restart['chat_id'], 'ended');
       expect(restart['kind'], 'start');
@@ -324,10 +319,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text(s.chatCreate));
-    await pumpUntil(
-      tester,
-      () => find.byType(ChatScreen).evaluate().isNotEmpty,
-    );
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     return tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
   }
@@ -364,7 +356,8 @@ void main() {
       expect(attempts, isEmpty);
 
       refresh.complete('signed_out');
-      await pumpUntil(tester, () => agents.chat(id)?.state == ChatState.failed);
+      await tester.pump();
+      expect(agents.chat(id)?.state, ChatState.failed);
       expect(agents.canLaunch(id), isFalse);
       expect(openings, isEmpty);
       expect(attempts, isEmpty);
@@ -381,14 +374,13 @@ void main() {
     rememberLogin();
     final first = openingReply = Completer<void>();
     final id = await createChat(tester);
-    await pumpUntil(tester, () => openings.isNotEmpty);
     expect(openings.single['account'], 'extra');
     openingReply = null;
     loginState = Completer<String>()..complete('signed_out');
     first.completeError(http.ClientException('Lost reply'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 9));
-    await pumpUntil(tester, () => agents.canLaunch(id));
+    expect(agents.canLaunch(id), isTrue);
     expect(openings, hasLength(2));
     expect(openings.last, openings.first);
     expect(controls, isEmpty);
@@ -436,7 +428,7 @@ void main() {
     online = true;
     stalled.complete();
     await tester.pump();
-    await pumpUntil(tester, () => receipts.length == 2);
+    expect(receipts, hasLength(2));
     expect(openings.single['state'], 'waiting');
     expect(openings.single['id'], id);
     expect(openings.single['account'], 'extra');
@@ -558,12 +550,7 @@ void main() {
       await tester.pump();
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     }
-    for (var i = 0; i < 100 && agents.canLaunch('waiting'); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
+    expect(agents.canLaunch('waiting'), isFalse);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.textContaining('First', findRichText: true), findsWidgets);
     expect(find.textContaining('Second', findRichText: true), findsWidgets);
@@ -572,12 +559,7 @@ void main() {
     expect(controls, isEmpty);
     online = true;
     await tester.pump(const Duration(seconds: 10));
-    for (var i = 0; i < 100 && !agents.canLaunch('waiting'); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
+    expect(agents.canLaunch('waiting'), isTrue);
     expect(receipts, hasLength(2));
     expect(find.byTooltip(s.chatStartNow), findsOneWidget);
     expect(controls, isEmpty);

@@ -10,9 +10,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Points sqflite at the host's sqlite and at a directory of this suite's
 /// own, so test files running in parallel never share a database file.
-Future<void> initTestDatabase() async {
+Future<void> initTestDatabase({bool singleIsolate = false}) async {
   sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
+  databaseFactory = singleIsolate
+      ? databaseFactoryFfiNoIsolate
+      : databaseFactoryFfi;
   final directory = await Directory.systemTemp.createTemp('caldo_test');
   addTearDown(() async {
     await AppDatabase.instance.close();
