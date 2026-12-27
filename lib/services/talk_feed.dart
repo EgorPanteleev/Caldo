@@ -37,6 +37,28 @@ class TalkFeed extends ChangeNotifier {
   Future<void>? _cacheRead;
   Future<void> get cacheReady => _cacheRead ?? Future.value();
 
+  ChatPlace? _place;
+  ChatPlace? get place => _place;
+  Future<void>? _findingPlace;
+  Future<void>? get findingPlace => _findingPlace;
+
+  void rememberPlace(ChatPlace? place) {
+    final last = _place;
+    if (_cacheRetired || (last == null && place == null)) return;
+    if (place != null &&
+        last != null &&
+        place.id == last.id &&
+        place.seq == last.seq &&
+        place.offset == last.offset &&
+        setEquals(place.open, last.open) &&
+        setEquals(place.openRuns, last.openRuns) &&
+        setEquals(place.shutRuns, last.shutRuns)) {
+      return;
+    }
+    _place = place;
+    if (_canCache) unawaited(_disk!.rememberPlace(_cacheOwner!, chat, place));
+  }
+
   /// History came from a snapshot. Only fresh server pages establish
   /// coverage, even after live items have replaced cached versions.
   bool get openedFromCache => _openedFromCache;
@@ -251,10 +273,17 @@ class TalkFeed extends ChangeNotifier {
         loaded = true;
       }
     }
-    if (_canCache && (_cachedIds.isEmpty || items.isEmpty)) {
-      _cacheRead = _readCachedHistory(
-        before: _cachedIds.isEmpty ? null : _transcript.items.first,
-      );
+    if (_canCache) {
+      final latest = _cachedIds.isEmpty || items.isEmpty
+          ? _readCachedHistory(
+              before: _cachedIds.isEmpty ? null : _transcript.items.first,
+            )
+          : null;
+      final place = _restorePlace(
+        latest,
+      ).whenComplete(() => _findingPlace = null);
+      _findingPlace = place;
+      _cacheRead = Future.wait<void>([?latest, place]);
     }
     _rows = client
         .channel('caldo-talk-$chat')
@@ -376,7 +405,33 @@ class TalkFeed extends ChangeNotifier {
     }
   }
 
-  Future<void> _readCachedHistory({ChatItem? before}) async {
+  /// A return to distant history should cost one local page, even offline.
+  /// Leave the latest page and its server cursor in charge of reconciliation.
+  Future<void> _restorePlace(Future<void>? latest) async {
+    final saved = await _disk!.readPlace(_cacheOwner!, chat);
+    if (saved == null || _closed || !_canCache) return;
+    await latest;
+    if (_closed || !_canCache) return;
+    // Include neighbours above the anchor for day and group boundaries.
+    if (!_historyComplete &&
+        (items.isEmpty ||
+            items.first.seq >= saved.seq - 1 ||
+            !items.any((item) => item.id == saved.id))) {
+      await _readCachedHistory(from: saved.seq - _recentCount ~/ 3);
+    }
+    if (!_closed && _canCache) _place = saved;
+  }
+
+  /// A saved viewport and the newest page need not touch. The intervening
+  /// messages may already be available on this device while offline.
+  Future<void> fillGap(int after) async {
+    if (_canCache && !_readingCache && !reaches(seq: after)) {
+      await (_cacheRead = _readCachedHistory(from: after + 1));
+    }
+    if (!_closed) await readBack(seq: after);
+  }
+
+  Future<void> _readCachedHistory({ChatItem? before, int? from}) async {
     _readingCache = true;
     final serverCursor = _before;
     final entrance = _showHistoryAfter;
@@ -384,16 +439,20 @@ class TalkFeed extends ChangeNotifier {
       _cacheOwner!,
       chat,
       before: before,
+      from: from,
       limit: _recentCount,
     );
     // The disk page can beat the network by a full slide. Hold its
     // layout too, rechecking live rows and server coverage on arrival.
     if (entrance != null) await entrance;
     _readingCache = false;
-    if (_closed || !_canCache || _before != serverCursor || _historyComplete) {
+    if (_closed ||
+        !_canCache ||
+        (from == null && _before != serverCursor) ||
+        _historyComplete) {
       return;
     }
-    _cacheExhausted = saved.length < _recentCount;
+    if (from == null) _cacheExhausted = saved.length < _recentCount;
     final known = _transcript.items.map((item) => item.id).toSet();
     final missing = <ChatItem>[];
     final deletions = <ChatItem>[];
@@ -404,7 +463,7 @@ class TalkFeed extends ChangeNotifier {
         _unconfirmedBroadcasts.remove(item.id);
         deletions.add(item);
       } else if (!known.contains(item.id) &&
-          (serverCursor == null || item.seq < serverCursor)) {
+          (_before == null || item.seq < _before!)) {
         missing.add(item);
       } else {
         continue;
@@ -417,9 +476,9 @@ class TalkFeed extends ChangeNotifier {
       _transcript.take(deletions, history: true);
       _showPieces();
     }
-    if (serverCursor == null) _openedFromCache = true;
+    if (_before == null) _openedFromCache = true;
     loaded = true;
-    if (items.isEmpty && !_cacheExhausted) {
+    if (from == null && items.isEmpty && !_cacheExhausted) {
       return _readCachedHistory(before: saved.first);
     }
     notifyListeners();

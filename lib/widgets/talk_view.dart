@@ -17,6 +17,7 @@ import 'package:caldo_worker/mcp/allows.dart' show refusedByAuto;
 import '../models/chat_quote.dart';
 import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
+import '../services/chat_cache.dart' show ChatPlace;
 import 'package:caldo_worker/services/chat_files.dart';
 import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
@@ -105,9 +106,8 @@ class TalkView extends StatefulWidget {
   /// Room left at the top and foot of the list.
   final EdgeInsets padding;
 
-  /// Where the chat was last read on the account, so it opens at what came
-  /// while it was left, marked, and keeps how far it is read now; null to
-  /// open at the foot and mark nothing.
+  /// The account's read marker for the divider and ongoing read progress.
+  /// It also decides where to open when there is no saved local position.
   final ChatUnread? unread;
 
   /// Lines of its own among what was said, by when; those after the last
@@ -158,7 +158,7 @@ class TalkViewState extends State<TalkView>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   late final _scroll = _TalkScrollController(
     () => _atFoot,
-    () => _placing ? widget.padding.top + 8 : null,
+    _openingTop,
     () => _historyExtent,
     _toolScrollCorrection,
   );
@@ -189,12 +189,36 @@ class TalkViewState extends State<TalkView>
   bool _waitingForUnreadHistory = false;
 
   bool get _loadingHistory {
+    if (_findingPlace) return true;
+    if (_openedAtPlace) return false;
     final feed = widget.feed;
     if (feed.openedFromCache) return !_placed && _seen == null;
     return feed.loadingLatest || (feed.loaded && !_placed);
   }
 
-  /// Opened at the first thing unread, held at the top until laid out.
+  bool _findingPlace = false;
+  bool _openedAtPlace = false;
+  ChatPlace? _saved;
+  final _labels = <String, GlobalKey>{};
+  var _historyStart = GlobalKey();
+  List<int> _rows = const [];
+  int _splitRow = 0;
+
+  // Day and unread labels can change between visits. Anchor the contents
+  // under those labels, even part way through a very tall answer.
+  double _labelHeight(String id) {
+    final box = _labels[id]?.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.size.height : 0;
+  }
+
+  double? _openingTop() {
+    if (!_placing) return null;
+    final saved = _saved;
+    if (saved == null) return widget.padding.top + 8;
+    return widget.padding.top + saved.offset - _labelHeight(saved.id);
+  }
+
+  /// Hold the opening row at its chosen height until laid out.
   bool _placing = false;
 
   /// The latest item the reader has had in view; what comes after it is
@@ -215,8 +239,9 @@ class TalkViewState extends State<TalkView>
   var _liveStart = GlobalKey();
 
   /// History grows up from this sequence, newer rows down. The split starts
-  /// at the unread marker or the foot, and can move to a tapped tool in history.
+  /// at the saved row, unread marker or foot and can move to a tool or reply.
   int? _splitSeq;
+  String? _boundaryId;
   String? _replyBoundary;
   String? _highlighted;
   Timer? _endHighlight;
@@ -268,8 +293,8 @@ class TalkViewState extends State<TalkView>
     _place();
   }
 
-  /// Where the chat opens: at its foot, as it always did, with nothing
-  /// unread said of it; else at the first thing unread, read back to.
+  /// Prefer this device's last viewport to the account's furthest read.
+  /// A reader who left at the foot still opens at the first unread reply.
   void _place() {
     final unread = widget.unread;
     final feed = widget.feed;
@@ -277,8 +302,35 @@ class TalkViewState extends State<TalkView>
     _reported = -1;
     unread?.opened(feed.chat);
     unread?.addListener(_readElsewhere);
+    final finding = feed.findingPlace;
+    if (finding != null) {
+      _findingPlace = true;
+      unawaited(
+        finding.then((_) {
+          if (!mounted || widget.feed != feed) return;
+          setState(_startOpening);
+        }),
+      );
+      return;
+    }
+    _startOpening();
+  }
+
+  void _startOpening() {
+    _findingPlace = false;
+    final feed = widget.feed;
+    final unread = widget.unread;
+    final saved = feed.place;
+    if (saved != null && feed.items.any((item) => item.id == saved.id)) {
+      _openedAtPlace = true;
+      _saved = saved;
+      _open.addAll(saved.open);
+      _openRuns.addAll(saved.openRuns);
+      _shutRuns.addAll(saved.shutRuns);
+    }
     if (unread == null ||
-        (feed.loaded &&
+        (!_openedAtPlace &&
+            feed.loaded &&
             !feed.openedFromCache &&
             unread.unreadOf(feed.chat) == 0)) {
       _placed = true;
@@ -334,7 +386,7 @@ class TalkViewState extends State<TalkView>
       setState(() {
         if (_waitingForUnreadHistory) {
           _historyEnd = null;
-          if (_replyBoundary == null) _splitSeq = null;
+          if (_replyBoundary == null && !_openedAtPlace) _splitSeq = null;
         }
         _waitingForUnreadHistory = !reached;
         _placeAtSeen(feed, latest);
@@ -494,6 +546,7 @@ class TalkViewState extends State<TalkView>
       _trackRead();
     } else {
       _keepSeen();
+      if (_visible) _keepPlace(widget);
     }
   }
 
@@ -515,7 +568,15 @@ class TalkViewState extends State<TalkView>
   void didUpdateWidget(TalkView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.feed != widget.feed) {
+      _keepPlace(oldWidget);
       _keepSeen(oldWidget.feed);
+      _findingPlace = false;
+      _openedAtPlace = false;
+      _saved = null;
+      _labels.clear();
+      _open.clear();
+      _openRuns.clear();
+      _shutRuns.clear();
       oldWidget.unread?.removeListener(_readElsewhere);
       if (oldWidget.unread?.owner == _readOwner) {
         oldWidget.unread?.closed(oldWidget.feed.chat);
@@ -526,6 +587,7 @@ class TalkViewState extends State<TalkView>
       widget.feed.addListener(_changed);
       _historyEnd = null;
       _splitSeq = null;
+      _boundaryId = null;
       _replyBoundary = null;
       _jump++;
       _endHighlight?.cancel();
@@ -553,6 +615,66 @@ class TalkViewState extends State<TalkView>
   }
 
   @override
+  void deactivate() {
+    // At disposal the lazy rows and their viewport have already unmounted.
+    _keepPlace(widget);
+    super.deactivate();
+  }
+
+  void _keepPlace(TalkView view) {
+    if (_findingPlace || _placing || _splitSeq == null || !_scroll.hasClients) {
+      return;
+    }
+    final at = _scroll.position;
+    if (!at.hasContentDimensions) return;
+    if (at.extentAfter <= 0.5) {
+      view.feed.rememberPlace(null);
+      return;
+    }
+    // Both halves are lazy. Inspect only mounted rows, in reading order.
+    final header = view.padding.top;
+    for (final history in [true, false]) {
+      final key = history ? _historyStart : _liveStart;
+      final list = key.currentContext?.findRenderObject();
+      if (list is! RenderSliverMultiBoxAdaptor) continue;
+      // During deactivation the viewport is detached. Its centre sits
+      // at anchor 1, with history measured upwards from that boundary.
+      final boundary = at.viewportDimension - at.pixels;
+      for (
+        var box = history ? list.lastChild : list.firstChild;
+        box != null;
+        box = history ? list.childBefore(box) : list.childAfter(box)
+      ) {
+        final i = list.indexOf(box);
+        final index = _rows[history ? _splitRow - 1 - i : _splitRow + i];
+        final item = _layout.items[index];
+        final distance = list.childScrollOffset(box)!;
+        final top = history
+            ? boundary - distance - box.size.height
+            : boundary + distance;
+        if (!top.isFinite ||
+            top + box.size.height <= header ||
+            TalkFeed.pending(item)) {
+          continue;
+        }
+        final run = _layout.runOf[index];
+        view.feed.rememberPlace((
+          id: item.id,
+          seq: item.seq,
+          offset: top + _labelHeight(item.id) - header,
+          open: {..._open},
+          openRuns: {
+            ..._openRuns,
+            if (run != null && _layout.open(run)) run.id,
+          },
+          shutRuns: {..._shutRuns},
+        ));
+        return;
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _keepSeen();
     widget.unread?.removeListener(_readElsewhere);
@@ -574,6 +696,10 @@ class TalkViewState extends State<TalkView>
   void _changed() {
     // Its first page come: where it opens can be told now.
     final feed = widget.feed;
+    if (_findingPlace) {
+      setState(() {});
+      return;
+    }
     if (!_placed) _previewCached(feed);
     if (!_placed || (_waitingForUnreadHistory && feed.reaches())) {
       unawaited(_openUnread());
@@ -671,7 +797,8 @@ class TalkViewState extends State<TalkView>
     _endHighlight?.cancel();
     setState(() {
       _splitSeq = item.seq;
-      _replyBoundary = item.id;
+      _boundaryId = _replyBoundary = item.id;
+      _historyStart = GlobalKey();
       _liveStart = GlobalKey();
       _atFoot = false;
       _placing = true;
@@ -753,7 +880,8 @@ class TalkViewState extends State<TalkView>
       // row so even a long run can open below it without laying out its end.
       if (index < _split && _splitSeq != null) {
         _splitSeq = item.seq;
-        _replyBoundary = null;
+        _boundaryId = _replyBoundary = null;
+        _historyStart = GlobalKey();
         _liveStart = GlobalKey();
         _movingBoundary = true;
       }
@@ -883,18 +1011,33 @@ class TalkViewState extends State<TalkView>
       markTime: (mark) => mark.at,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
     );
-    // Opened at what came while it was left, its line at the top; else at
-    // the foot, after the latest.
+    // Put the saved item at the sliver boundary so no height estimates
+    // above it affect its position. A missing item falls back to unread.
     if (_splitSeq == null &&
-        (ready || (_seen != null && _layout.newCount > 0))) {
-      final first = _layout.newCount > 0 ? _layout.newAt : null;
+        (_openedAtPlace || ready || (_seen != null && _layout.newCount > 0))) {
+      final saved = _saved;
+      int? first;
+      if (saved != null) {
+        final found = items.indexWhere((item) => item.id == saved.id);
+        if (found >= 0) {
+          first = _layout.hidden(found) ? _layout.runOf[found]!.start : found;
+        }
+        if (first == found) {
+          _boundaryId = saved.id;
+        } else {
+          _saved = null;
+        }
+      }
+      first ??= _layout.newCount > 0 ? _layout.newAt : null;
       _splitSeq = first == null ? end + 1 : items[first].seq;
       if (first != null) {
         _placing = true;
         _atFoot = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || widget.feed != feed) return;
           _placing = false;
-          if (mounted) _scrolled();
+          _saved = null;
+          _scrolled();
         });
       } else {
         _atFoot = true;
@@ -903,12 +1046,12 @@ class TalkViewState extends State<TalkView>
     // Keep the boundary through feed updates so paging above it and receiving
     // messages below it preserve the scroll offsets on both sides.
     final boundary = _splitSeq ?? end + 1;
-    // A queued original can acquire a different sequence on confirmation.
-    var firstLive = _replyBoundary == null
+    // Sequences can tie and a queued original can change its sequence.
+    var firstLive = _boundaryId == null
         ? -1
-        : items.indexWhere((item) => item.id == _replyBoundary);
+        : items.indexWhere((item) => item.id == _boundaryId);
     if (firstLive < 0) {
-      _replyBoundary = null;
+      _boundaryId = _replyBoundary = null;
       firstLive = items.indexWhere((item) => item.seq >= boundary);
     } else {
       _splitSeq = items[firstLive].seq;
@@ -917,6 +1060,8 @@ class TalkViewState extends State<TalkView>
     final rows = _layout.rowIndices(moving: _runMotion.containsKey);
     final firstRow = rows.indexWhere((index) => index >= _split);
     final split = firstRow < 0 ? rows.length : firstRow;
+    _rows = rows;
+    _splitRow = split;
     // A folded header represents everything up to the next visible row.
     // Keep these positions with the sliver even as the feed changes.
     _liveThrough = [
@@ -973,7 +1118,7 @@ class TalkViewState extends State<TalkView>
           measure: (extent) => _historyExtent = extent,
         ),
         (ProbeRows.enabled ? ProbeSliver.builder : GlassSliver.builder)(
-          key: ObjectKey(_liveStart),
+          key: _historyStart,
           itemCount: split,
           findChildIndexCallback: (key) {
             final i = indices[key];
@@ -1029,7 +1174,20 @@ class TalkViewState extends State<TalkView>
       },
     );
     final messages = SelectionArea(
-      child: GlassBody(child: widget.wrapScroll?.call(scroll) ?? scroll),
+      child: NotificationListener<ScrollEndNotification>(
+        onNotification: (event) {
+          // A desktop window may close without disposing the route.
+          if (event.depth == 0) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && widget.feed == feed && _visible) {
+                _keepPlace(widget);
+              }
+            });
+          }
+          return false;
+        },
+        child: GlassBody(child: widget.wrapScroll?.call(scroll) ?? scroll),
+      ),
     );
     return LayoutBuilder(
       builder: (context, box) {
@@ -1169,20 +1327,18 @@ class TalkViewState extends State<TalkView>
           _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
         if (news > 0) _TranscriptColumn(child: _NewSince(count: news)),
       ];
+      final heading = Column(
+        key: _labels.putIfAbsent(item.id, GlobalKey.new),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: labels,
+      );
       tile = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (run != null && i != run.start)
-            _RunReveal(
-              motion: motion,
-              open: layout.open(run),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: labels,
-              ),
-            )
+            _RunReveal(motion: motion, open: layout.open(run), child: heading)
           else
-            ...labels,
+            heading,
           KeyedSubtree(key: const ValueKey('item'), child: tile),
         ],
       );
@@ -2716,7 +2872,7 @@ class _HistoryGapState extends State<_HistoryGap> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      await widget.feed.readBack(seq: widget.after);
+      await widget.feed.fillGap(widget.after);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
