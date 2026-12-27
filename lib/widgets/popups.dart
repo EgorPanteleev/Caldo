@@ -105,6 +105,8 @@ const menuMotion = AnimationStyle(
 const _chatPopupOpening = Duration(milliseconds: 200);
 const _chatPopupCorners = BorderRadius.all(Radius.circular(28));
 
+Radius _islandRadius(Size size) => Radius.circular(size.shortestSide / 2);
+
 RoundedRectangleBorder _chatMenuShape(PopupMenuThemeData theme) {
   final shape = theme.shape;
   return RoundedRectangleBorder(
@@ -607,10 +609,12 @@ class _MessageMenuLayout extends FlowDelegate {
 }
 
 /// A scrollable popup growing down from the island in the navigator overlay.
+/// Use [matchAnchorRadius] when the island remains visible behind the popup.
 Future<T?> showIslandPopup<T>({
   required BuildContext context,
   required Rect anchor,
   required Widget child,
+  bool matchAnchorRadius = false,
   bool scrollsItself = false,
   Color? colour,
   List<Effect>? effects,
@@ -624,6 +628,9 @@ Future<T?> showIslandPopup<T>({
     _IslandPopupRoute<T>(
       requestFocus: popupRequestFocus(context),
       anchor: anchor,
+      radius: matchAnchorRadius
+          ? _islandRadius(anchor.size)
+          : _chatPopupCorners.topLeft,
       content: SurfaceBox(
         surface: Surface.popups,
         colour: colour,
@@ -642,12 +649,14 @@ Future<T?> showIslandPopup<T>({
 
 class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
   final Rect anchor;
+  final Radius radius;
   final Widget content;
   final bool reduceMotion;
 
   _IslandPopupRoute({
     super.requestFocus,
     required this.anchor,
+    required this.radius,
     required this.content,
     required this.barrierLabel,
     required this.reduceMotion,
@@ -706,7 +715,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
                   clipper: IslandReveal(
                     anchor.shift(-bounds.topLeft),
                     animation.drive(CurveTween(curve: Curves.easeOutCubic)),
-                    radius: _chatPopupCorners.topLeft,
+                    radius: radius,
                   ),
                   child: RepaintBoundary(child: content),
                 ),
@@ -740,7 +749,7 @@ class IslandReveal extends CustomClipper<RRect> {
     // painted. It may have been covered when the window was resized.
     final island = closingBounds?.call() ?? anchor;
     return RRect.lerp(
-      RRect.fromRectAndRadius(island, Radius.circular(island.shortestSide / 2)),
+      RRect.fromRectAndRadius(island, _islandRadius(island.size)),
       RRect.fromRectAndRadius(Offset.zero & size, radius),
       progress.value,
     )!;
@@ -895,7 +904,7 @@ class _CornerClip extends CustomClipper<RRect> {
 
   @override
   RRect getClip(Size size) {
-    final radius = Radius.circular(island.shortestSide / 2);
+    final radius = _islandRadius(island);
     final start = RRect.fromRectAndRadius(
       Offset(size.width - island.width, 0) & island,
       radius,

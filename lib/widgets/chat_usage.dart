@@ -149,6 +149,7 @@ class ChatUsageBrief extends StatelessWidget {
 Future<void> showChatUsage(
   BuildContext context, {
   Rect? anchor,
+  bool matchAnchorRadius = false,
   required Listenable changes,
   required ChatUsage? Function() read,
   String? Function()? account,
@@ -170,6 +171,7 @@ Future<void> showChatUsage(
     return showIslandPopup<void>(
       context: context,
       anchor: anchor,
+      matchAnchorRadius: matchAnchorRadius,
       child: content,
     );
   }

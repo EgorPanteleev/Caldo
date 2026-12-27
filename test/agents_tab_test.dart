@@ -9937,10 +9937,10 @@ void main() {
 
         Finder revealFor(Finder child) =>
             find.ancestor(of: child, matching: find.byType(ClipRRect)).first;
-        Rect openingOf(Finder reveal) =>
+        RRect outlineOf(Finder reveal) =>
             (tester.renderObject(reveal).debugLayer! as ClipRRectLayer)
-                .clipRRect!
-                .outerRect;
+                .clipRRect!;
+        Rect openingOf(Finder reveal) => outlineOf(reveal).outerRect;
 
         final usage = find.byType(ChatUsageStrip);
         final usageIsland = tester.getRect(usage);
@@ -9948,15 +9948,28 @@ void main() {
         await tester.pump();
         final details = find.text(s.usageTitle);
         final usageReveal = revealFor(details);
+        void checkUsageCorners() {
+          final outline = outlineOf(usageReveal);
+          final radius = Radius.circular(usageIsland.shortestSide / 2);
+          expect(outline.outerRect.topLeft, usageIsland.topLeft);
+          expect(outline.outerRect.topRight, usageIsland.topRight);
+          expect(outline.tlRadius, radius);
+          expect(outline.trRadius, radius);
+        }
+
         expect(openingOf(usageReveal), usageIsland);
         await tester.pump(const Duration(milliseconds: 60));
-        expect(openingOf(usageReveal).topLeft, usageIsland.topLeft);
+        checkUsageCorners();
         expect(openingOf(usageReveal).height, greaterThan(usageIsland.height));
         await tester.pumpAndSettle();
+        checkUsageCorners();
         expect(tester.getTopLeft(details).dy, lessThan(usageIsland.bottom));
         expect(find.text('80%'), findsOneWidget);
         expect(find.text('62%'), findsOneWidget);
         await tester.tapAt(const Offset(2, 2));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        checkUsageCorners();
         await tester.pumpAndSettle();
         expect(details, findsNothing);
 
