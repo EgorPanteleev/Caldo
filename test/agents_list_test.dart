@@ -56,6 +56,7 @@ void main() {
   Completer<void>? accountsHeld;
   var withHistory = false;
   var historyFailed = false;
+  var chatsFailed = false;
   final removedHistory = <String>{};
   const recentAt = '2026-11-25T10:00:00.123456Z';
   const reconnectAt = '2026-11-26T10:00:00.654321Z';
@@ -105,6 +106,7 @@ void main() {
     accountsHeld = null;
     withHistory = false;
     historyFailed = false;
+    chatsFailed = false;
     removedHistory.clear();
     client = SupabaseClient(
       'https://example.invalid',
@@ -117,7 +119,16 @@ void main() {
         asked.add(request.url.toString());
         final path = request.url.path;
         final query = request.url.queryParameters;
-        if (path == '/rest/v1/chats') await chatsHeld?.future;
+        if (path == '/rest/v1/chats') {
+          await chatsHeld?.future;
+          if (chatsFailed || historyFailed && query.containsKey('id')) {
+            return http.Response(
+              '{"message":"Could not read chats"}',
+              400,
+              request: request,
+            );
+          }
+        }
         if (path == '/rest/v1/agent_accounts') await accountsHeld?.future;
         if (path == '/rest/v1/workers') {
           return http.Response(
@@ -208,6 +219,7 @@ void main() {
 
   tearDown(() async {
     Agents.instance.clientForTest = null;
+    await Agents.instance.load();
     await client.dispose();
   });
 
@@ -347,8 +359,110 @@ void main() {
     },
   );
 
+  List<Map<String, String>> chatQueries() => [
+    for (final url in asked.map(Uri.parse))
+      if (url.path == '/rest/v1/chats') url.queryParameters,
+  ];
+
+  Future<void> waitForList(bool Function() ready) async {
+    for (var i = 0; i < 200 && !ready(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(ready(), isTrue);
+  }
+
+  test('opening Agents during startup shows the server list first', () async {
+    final cache = await openChatCache();
+    final owner = chatCacheOwner(client)!;
+    await cache.rememberChat(owner, 'new', _chat('new', state: 'running'));
+    await cache.rememberChat(owner, 'deleted', _chat('deleted'));
+    latest = 2;
+    final agents = Agents.instance;
+    chatsHeld = Completer<void>();
+    final states = <ChatState?>[];
+    void changed() {
+      if (agents.loaded) states.add(agents.chat('new')?.state);
+    }
+
+    agents.addListener(changed);
+    addTearDown(() => agents.removeListener(changed));
+    final reading = agents.load();
+    try {
+      await waitForList(() => chatQueries().any((q) => q.containsKey('id')));
+      expect(agents.chat('deleted'), isNull);
+      expect(agents.chat('new'), isNull);
+      expect(agents.loaded, isFalse);
+    } finally {
+      chatsHeld!.complete();
+      await reading;
+    }
+    expect(states, isNotEmpty);
+    expect(states, everyElement(ChatState.finished));
+    expect(agents.chat('new001'), isNotNull);
+    expect(agents.chat('deleted'), isNull);
+    expect((await cache.readChats(owner)).single['id'], 'new');
+  });
+
   test(
-    'the list opens viewed chats from disk while the server is pending',
+    'entering Agents shares the pending read on launch and resume',
+    () async {
+      latest = 2;
+      final agents = Agents.instance;
+      for (final resumed in [false, true]) {
+        asked.clear();
+        if (resumed) newer++;
+        chatsHeld = Completer<void>();
+        agents.readAhead(resumed: resumed);
+        await waitForList(() => chatQueries().isNotEmpty);
+        agents.readAhead();
+        agents.watch();
+        try {
+          expect(agents.loaded, isFalse);
+          chatsHeld!.complete();
+          await waitForList(() => agents.loaded);
+          expect(chatQueries(), hasLength(1));
+          expect(agents.chats, hasLength(resumed ? 3 : 2));
+        } finally {
+          agents.unwatch();
+        }
+      }
+    },
+  );
+
+  test('unverified saved rows stay out of a successful list', () async {
+    final cache = await openChatCache();
+    final owner = chatCacheOwner(client)!;
+    await cache.rememberChat(owner, 'unknown', _chat('unknown'));
+    await cache.rememberChat(owner, 'new', _chat('new', state: 'running'));
+    final agents = Agents.instance;
+    historyFailed = true;
+    await agents.load();
+    expect(agents.chat('new')?.state, ChatState.finished);
+    expect(agents.chat('unknown'), isNull);
+    chatsFailed = true;
+    await agents.load();
+    expect(agents.chat('new')?.state, ChatState.finished);
+    expect(agents.chat('unknown'), isNotNull);
+  });
+
+  test('a failed list read makes saved chats available offline', () async {
+    final cache = await openChatCache();
+    final owner = chatCacheOwner(client)!;
+    await cache.rememberChat(owner, 'offline', _chat('offline'));
+    chatsFailed = true;
+    final agents = Agents.instance;
+    await agents.load();
+    expect(agents.loaded, isTrue);
+    expect(agents.error, isNotNull);
+    expect(agents.chat('offline')?.name, 'offline');
+    chatsFailed = false;
+    await agents.load();
+    expect(agents.chat('offline'), isNull);
+    expect(agents.chat('new'), isNotNull);
+  });
+
+  test(
+    'a stalled server still lets saved chats open before it answers',
     () async {
       final cache = await openChatCache();
       final owner = chatCacheOwner(client)!;
@@ -518,11 +632,6 @@ void main() {
     expect(agents.chats.map((c) => c.id), isNot(contains('made')));
     expect(asked.where((u) => u.contains('/rest/v1/chats')), isEmpty);
   });
-
-  List<Map<String, String>> chatQueries() => [
-    for (final url in asked.map(Uri.parse))
-      if (url.path == '/rest/v1/chats') url.queryParameters,
-  ];
 
   test(
     'history reads one bounded page with precise timestamp and ID ties',

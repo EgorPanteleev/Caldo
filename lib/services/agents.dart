@@ -622,8 +622,8 @@ class DraftChatConflict implements Exception {
 }
 
 /// The account's workers and chats, read from the server while the Agents
-/// tab is on show and kept up by realtime. Opened chats can appear from disk
-/// while the list refreshes.
+/// tab is on show and kept up by realtime. Saved conversations remain available
+/// if the server is slow or unreachable.
 class Agents extends ChangeNotifier {
   Agents._();
   static final instance = Agents._();
@@ -702,8 +702,10 @@ class Agents extends ChangeNotifier {
       Account.instance.server,
     ]),
     client: () => _client,
-    refresh: ({required recheckWorkers}) =>
-        unawaited(load(recheckWorkers: recheckWorkers)),
+    refresh: ({required recheckWorkers}) {
+      if (recheckWorkers && _readingAhead && _isListClient(_client)) return;
+      unawaited(load(recheckWorkers: recheckWorkers));
+    },
     readProjects: () => unawaited(loadProjects()),
     changed: _heardRow,
     reloadAccounts: _reloadAccounts,
@@ -764,7 +766,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _bindMessages() {
-    if (_outbox == null && _client != null) unawaited(load());
+    if (_outbox == null && _client != null) unawaited(_load(ahead: true));
     if (_client == null) _retireMessages();
   }
 
@@ -887,11 +889,14 @@ class Agents extends ChangeNotifier {
       _outbox?.waiting(chat) != true &&
       !(_outbox?.offline ?? false);
 
-  /// The list read once ahead of being looked at, as the app opens: the
-  /// tab, first opened, then shows it at once rather than a spinner.
-  void readAhead() {
-    if (loaded || _watch.watching || _client == null) return;
-    unawaited(load());
+  // Opening the tab can join the read started by the outbox or on resume.
+  bool _readingAhead = false;
+
+  void readAhead({bool resumed = false}) {
+    if (_watch.watching || _client == null) return;
+    if (_isListClient(_client) && (_readingAhead || loaded && !resumed)) return;
+    if (resumed) loaded = false;
+    unawaited(_load(ahead: true));
   }
 
   /// Kept up to date while anything is looking: the tab, an open chat.
@@ -1080,6 +1085,7 @@ class Agents extends ChangeNotifier {
   var _history = ChatListHistory();
   Future<List<ChatListRow>>? _cacheListRead;
   bool _cacheListLoaded = false;
+  final _savedChats = <String, ChatListRow>{};
   final _forgotWhileRestoring = <String>{};
 
   bool openedPull(String chat) => switch (_chatRows[chat]?['chat_pulls']) {
@@ -1137,6 +1143,7 @@ class Agents extends ChangeNotifier {
     _sendQueue.forget(id);
     if (_outbox case final box? when box.has(id)) unawaited(box.forget(id));
     _history.forget(id);
+    _savedChats.remove(id);
     if (ChatHistoryCache.instance.enabled && !_cacheListLoaded) {
       _forgotWhileRestoring.add(id);
     }
@@ -1179,7 +1186,7 @@ class Agents extends ChangeNotifier {
     ));
     if (!current()) return;
     _cacheListLoaded = true;
-    var changed = false;
+    _cacheListRead = null;
     for (final row in rows) {
       final id = row['id'];
       if (id is! String ||
@@ -1193,20 +1200,29 @@ class Agents extends ChangeNotifier {
       } on TypeError {
         continue;
       }
-      _chatRows[id] = row;
+      // Each saved row dates from the last time that particular chat
+      // was open. Check its ID without publishing a partial list.
+      _savedChats[id] = row;
       _history.visit(id);
-      changed = true;
     }
     _forgotWhileRestoring.clear();
-    if (changed) {
-      _chatsFromRows();
-      loaded = true;
-      notifyListeners();
-    }
   }
 
-  Future<void> load({bool recheckWorkers = false}) async {
+  void _showSavedChats() {
+    if (_savedChats.isEmpty) return;
+    for (final MapEntry(:key, :value) in _savedChats.entries) {
+      _chatRows.putIfAbsent(key, () => value);
+    }
+    _savedChats.clear();
+    _chatsFromRows();
+  }
+
+  Future<void> load({bool recheckWorkers = false}) =>
+      _load(recheckWorkers: recheckWorkers);
+
+  Future<void> _load({bool recheckWorkers = false, bool ahead = false}) async {
     final revision = ++_loadRevision;
+    _readingAhead = ahead;
     final client = _client;
     final account = client?.auth.currentUser?.id;
     if (!_isListClient(client)) {
@@ -1231,14 +1247,15 @@ class Agents extends ChangeNotifier {
         chats = const [];
         workers = const [];
         _workerRows.clear();
-        loaded = false;
       }
+      if (chats.isEmpty) loaded = false;
       _listClient = client;
       _listAccount = account;
       unread.bind(client);
       _history = ChatListHistory();
       _cacheListRead = null;
       _cacheListLoaded = false;
+      _savedChats.clear();
       _forgotWhileRestoring.clear();
     }
     if (client == null) {
@@ -1264,6 +1281,7 @@ class Agents extends ChangeNotifier {
       } catch (failure) {
         if (!current()) return;
         _retireMessages();
+        _readingAhead = false;
         error = failure;
         _checkingWorkers = false;
         loaded = true;
@@ -1304,13 +1322,26 @@ class Agents extends ChangeNotifier {
     // A reconnect may have missed updates or deletions in older pages.
     // Recheck one slice per refresh, rotating by insertion order.
     final checked = <String, ChatListRow?>{};
+    ChatListRow? known(String id) => _chatRows[id] ?? _savedChats[id];
+    Timer? fallback;
     Future<List<Map<String, dynamic>>?> readHistory() async {
       if (ChatHistoryCache.instance.enabled) {
         await _restoreChatList(client, current);
       }
       if (!current()) return null;
+      // A stalled connection must not lock people out of offline chats.
+      if (ahead || !loaded || _savedChats.isNotEmpty) {
+        fallback = Timer(const Duration(seconds: 3), () {
+          if (!current()) return;
+          _readingAhead = false;
+          if (_savedChats.isEmpty && (loaded || chats.isEmpty)) return;
+          _showSavedChats();
+          loaded = true;
+          notifyListeners();
+        });
+      }
       checked.addEntries(
-        _history.nextRefresh.map((id) => MapEntry(id, _chatRows[id])),
+        _history.nextRefresh.map((id) => MapEntry(id, known(id))),
       );
       if (checked.isEmpty) return null;
       try {
@@ -1332,7 +1363,7 @@ class Agents extends ChangeNotifier {
       if (history != null) {
         final found = {for (final row in history) row['id'] as String: row};
         for (final MapEntry(key: id, value: was) in checked.entries) {
-          if (!identical(_chatRows[id], was) || _unmade.containsKey(id)) {
+          if (!identical(known(id), was) || _unmade.containsKey(id)) {
             continue;
           }
           if (found[id] case final row?) {
@@ -1361,6 +1392,9 @@ class Agents extends ChangeNotifier {
       for (final MapEntry(:key, :value) in kept.entries) {
         _chatRows.putIfAbsent(key, () => value);
       }
+      // Keep unchecked older conversations available for offline use
+      // until their turn in the bounded history refresh.
+      _savedChats.removeWhere((id, _) => _chatRows.containsKey(id));
       _chatsFromRows();
       _publishWidgetChats();
       unawaited(unread.update(client, chats, live: true));
@@ -1369,7 +1403,11 @@ class Agents extends ChangeNotifier {
     } catch (e) {
       if (!current()) return;
       error = e;
+      _showSavedChats();
+    } finally {
+      fallback?.cancel();
     }
+    _readingAhead = false;
     _checkingWorkers = false;
     loaded = true;
     notifyListeners();

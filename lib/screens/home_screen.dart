@@ -398,7 +398,11 @@ class _HomeScreenState extends State<HomeScreen>
     _checkFullScreen();
     Reminders.instance.recheckExact();
     _catchUp();
-    Backup.autoIfDue(context.read<SettingsProvider>());
+    final settings = context.read<SettingsProvider>();
+    Backup.autoIfDue(settings);
+    if (!settings.hiddenScreens.contains(AppScreen.agents)) {
+      Agents.instance.readAhead(resumed: true);
+    }
     // Another device may have changed things while this one was away.
     Sync.instance.run();
     // And a release may have come out.
