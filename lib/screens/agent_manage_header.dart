@@ -7,13 +7,12 @@ import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/surface_places.dart';
 
-/// Keep creation one tap away. Give the other destinations labels in the
-/// same corner menu on Agents and Roles.
+/// Keep frequent actions beside the corner menu on Agents and Roles.
 class AgentManageHeader extends StatelessWidget {
   final String title;
   final bool menu;
   final bool showBack;
-  final VoidCallback? onSearch;
+  final List<(IconData, String, VoidCallback)> actions;
   final ({String label, VoidCallback onTap})? add;
   final List<(IconData, String, VoidCallback)> items;
 
@@ -22,7 +21,7 @@ class AgentManageHeader extends StatelessWidget {
     required this.title,
     this.menu = false,
     this.showBack = false,
-    this.onSearch,
+    this.actions = const [],
     required this.add,
     required this.items,
   });
@@ -33,18 +32,18 @@ class AgentManageHeader extends StatelessWidget {
       // Allow for the title and the buttons before fitting the label.
       final room = box.maxWidth - (add == null ? 0 : 48) - (showBack ? 32 : 0);
       final compact =
-          onSearch != null ||
+          actions.isNotEmpty ||
           room < 144 + MediaQuery.textScalerOf(context).scale(14) * 9;
-      return ScreenHeader(
+      final header = ScreenHeader(
         title: title,
         menu: menu,
         showBack: showBack,
         actions: [
-          if (onSearch != null)
+          for (final (icon, label, action) in actions)
             IconButton(
-              tooltip: S.of(context).searchChats,
-              icon: Icon(Icons.search, color: AppTheme.of(context).muted),
-              onPressed: onSearch,
+              tooltip: label,
+              icon: Icon(icon, color: AppTheme.of(context).muted),
+              onPressed: action,
             ),
           _ManageAgents(compact: compact, items: items),
           if (add case final action?)
@@ -54,6 +53,20 @@ class AgentManageHeader extends StatelessWidget {
               onPressed: action.onTap,
             ),
         ],
+      );
+      // At the minimum desktop pane width (240), four 48pt buttons
+      // would leave only 16pt for the title. Keep their full height.
+      if (actions.length < 2 || add == null || box.maxWidth >= 288) {
+        return header;
+      }
+      return IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            visualDensity: const VisualDensity(horizontal: -3),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+        ),
+        child: header,
       );
     },
   );

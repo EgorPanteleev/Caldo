@@ -165,14 +165,9 @@ void main() {
     final s = S.forCode('en');
     final title = find.byKey(screenTitleKey);
     expect(find.byIcon(AgentIcons.projects), findsNothing);
-    expect(find.byIcon(AgentIcons.accounts), findsNothing);
-    expect(find.byIcon(AgentIcons.roles), findsNothing);
-    await tester.tap(find.byTooltip(s.manageAgents));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(AgentIcons.projects), findsOneWidget);
     expect(find.byIcon(AgentIcons.accounts), findsOneWidget);
-    expect(find.byIcon(AgentIcons.roles), findsOneWidget);
-    await tester.tap(find.text(s.agentAccounts));
+    expect(find.byIcon(AgentIcons.roles), findsNothing);
+    await tester.tap(find.byTooltip(s.agentAccounts));
     await tester.pumpAndSettle();
 
     expect(tester.widget<Text>(title).data, 'Accounts');
