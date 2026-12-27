@@ -8,6 +8,7 @@ import 'package:supabase/supabase.dart';
 
 import '../db/database.dart';
 import 'chat_cache.dart';
+import 'chat_policy.dart';
 import 'chat_uploads.dart';
 
 bool temporaryChatError(Object error) =>
@@ -20,11 +21,38 @@ bool temporaryChatError(Object error) =>
 /// An empty key is reserved for a chat created in the waiting state.
 /// Only ordinary conversation lines may follow it, never worker controls.
 class ChatPost {
-  ChatPost(this.chat, this.key, this.message, this.files, this.at);
+  ChatPost(this.chat, this.key, this._message, this.files, this.at);
+
+  ChatPost.waiting(Map<String, Object?> made, this.policy, this.options)
+    : chat = made['id'] as String,
+      key = '',
+      files = const [],
+      at = DateTime.now(),
+      _message = jsonEncode(
+        policy == null ? made : {'made': made, 'policy': policy},
+      );
 
   final String chat;
   final String key;
-  final String message;
+  String _message;
+  String get message => _message;
+  ChatPolicy? policy;
+  Future<ChatOptions>? options;
+
+  /// Keep checks outside the fields sent to Postgres. Older outbox rows
+  /// contain only the fields and are already ready for publication.
+  Map<String, dynamic> restoreOpening() {
+    final row = jsonDecode(message) as Map<String, dynamic>;
+    if (row case {
+      'made': final Map<String, dynamic> made,
+      'policy': final Map saved,
+    }) {
+      policy = ChatPolicy.fromJson(saved);
+      return made;
+    }
+    return row;
+  }
+
   final List<Attachment> files;
   final DateTime at;
   bool get opening => key.isEmpty;
@@ -181,6 +209,24 @@ class ChatOutbox {
       'files': jsonEncode(post.files),
     });
     (_pending[post.chat] ??= {})[post.key] = post;
+  }
+
+  /// Freeze the exact insert before trying it. Recomputing a role opening
+  /// after a lost reply would conflict with the already accepted chat.
+  Future<bool> resolve(ChatPost post, Map<String, Object?> made) async {
+    final db = await AppDatabase.instance.database;
+    if (!active || first(post.chat) != post || !post.opening) return false;
+    final message = jsonEncode(made);
+    final count = await db.update(
+      'chat_outbox',
+      {'message': message},
+      where: 'owner = ? AND chat = ? AND key = ?',
+      whereArgs: [owner, post.chat, post.key],
+    );
+    if (!active || first(post.chat) != post || count != 1) return false;
+    post._message = message;
+    post.policy = null;
+    return true;
   }
 
   Future<void> remove(ChatPost post) async {
