@@ -55,7 +55,7 @@ void main() {
     expect(actions, ['open', 'pick', 'pick']);
   });
 
-  testWidgets('unread badges match the Schedule panel only in dark mode', (
+  testWidgets('dark unread badges mix 5% white into the visible panel colour', (
     tester,
   ) async {
     final chat = _chat('unread', 'Example chat');
@@ -83,7 +83,11 @@ void main() {
     }
 
     final accent = AppAccent.presets.first;
-    await check(AppTheme.dark(accent), AppColors.darkPanel, Colors.white);
+    await check(
+      AppTheme.dark(accent),
+      Color.lerp(AppColors.darkPanel, Colors.white, 0.05)!,
+      Colors.white,
+    );
     final previous = Look.current;
     addTearDown(() => Look.current = previous);
     const translucent = Color(0x80004488);
@@ -95,7 +99,11 @@ void main() {
       );
       await check(
         AppTheme.dark(accent, look: Look.current),
-        Color.alphaBlend(panel, AppColors.darkBg),
+        Color.lerp(
+          Color.alphaBlend(panel, AppColors.darkBg),
+          Colors.white,
+          0.05,
+        )!,
         panel == Colors.white ? AppColors.darkBg : Colors.white,
       );
     }
