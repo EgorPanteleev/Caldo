@@ -151,13 +151,28 @@ void main() {
     });
 
     test('nothing typed into a secret is written down as typed', () async {
-      await vault.create('master pass');
-      await vault.save(mail);
+      // A short PIN can occur in timestamps, and plain words in base64.
+      final entry = mail.copyWith(
+        title: 'Private mail',
+        fields: const [
+          SecretField(name: 'Door code', value: '0451-8296', hidden: true),
+        ],
+      );
+      const master = 'master pass';
+      await vault.create(master);
+      await vault.save(entry);
       final raw = jsonEncode([
         ...await db.getSecrets(),
         ...await db.getVaultKeys(),
       ]);
-      for (final word in ['Mail', 'egor@', 'horse', '0451', 'master pass']) {
+      for (final word in [
+        entry.title,
+        entry.login,
+        entry.password,
+        entry.fields.single.name,
+        entry.fields.single.value,
+        master,
+      ]) {
         expect(raw, isNot(contains(word)));
       }
     });
