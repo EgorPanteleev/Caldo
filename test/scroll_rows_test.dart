@@ -345,6 +345,86 @@ void main() {
     );
   }
 
+  testWidgets('glass mirrors the list edges and averages thin strokes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(960, 1800);
+    addTearDown(tester.view.reset);
+    final capture = GlobalKey();
+    final footer = ValueNotifier(0.0);
+    addTearDown(footer.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: ScrollGlass(
+          enabled: true,
+          child: RepaintBoundary(
+            key: capture,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GlassBody(
+                  child: GlassList.builder(
+                    itemCount: 2,
+                    itemBuilder: (_, i) => i == 0
+                        ? GlassRow(
+                            child: CustomPaint(
+                              size: const Size(320, 600),
+                              painter: _FineLines(),
+                            ),
+                          )
+                        : ValueListenableBuilder(
+                            valueListenable: footer,
+                            builder: (_, height, _) => SizedBox(height: height),
+                          ),
+                  ),
+                ),
+                Builder(
+                  builder: (context) => GlassSample(
+                    source: ScrollGlass.of(context)!,
+                    sigma: 16,
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<int Function(int, int)> readPixels() async {
+      final box = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(capture),
+      );
+      return (await tester.runAsync(() async {
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData())!;
+          final width = image.width;
+          return (int x, int y) => data.getUint8((y * width + x) * 4);
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    expect(tester.layers.whereType<GlassLayer>().single.sampled, isTrue);
+    final sample = await readPixels();
+    expect(sample(0, 0), greaterThan(245));
+    expect(sample(319, 599), greaterThan(245));
+    expect(sample(160, 288), closeTo(128, 12));
+    expect(sample(160, 420), closeTo(128, 16));
+
+    // The row did not change, but its foot now blends into the ground.
+    footer.value = 100;
+    await tester.pump();
+    final updated = await readPixels();
+    expect(updated(160, 599), closeTo(140, 16));
+  });
+
   testWidgets(
     'moving pages have independent samples and an oversized row falls back locally',
     (tester) async {
@@ -398,4 +478,22 @@ void main() {
       await check(120, true);
     },
   );
+}
+
+class _FineLines extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = Colors.white;
+    canvas.drawColor(Colors.black, BlendMode.src);
+    // A black/white edge at a strip join, then equal black and white
+    // strokes aligned so a single sample per two points sees only white.
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 320, 288), ink);
+    for (var x = 0.5; x < size.width; x += 2) {
+      canvas.drawRect(Rect.fromLTWH(x, 350, 1, 150), ink);
+    }
+    canvas.drawRect(const Rect.fromLTWH(0, 500, 320, 100), ink);
+  }
+
+  @override
+  bool shouldRepaint(_FineLines oldDelegate) => false;
 }

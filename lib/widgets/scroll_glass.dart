@@ -1,4 +1,5 @@
 import 'dart:developer' show Timeline;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -208,6 +209,7 @@ class _BodyLayer extends ContainerLayer {
       }
       final pos = row.box.position;
       if (visible == 0) {
+        strips._updateLimits(pos);
         strips.pos = pos;
         strips.inset = box.dayPager
             ? box.size.height - pos.viewportDimension
@@ -700,6 +702,22 @@ class GlassStrips {
   double inset = 0;
   double get scroll => pos?.hasPixels == true ? pos!.pixels - inset : 0;
 
+  // Mirror the ends of the scrollable content, keeping each strip fixed
+  // as the viewport moves. A resize or edit can move either end.
+  double _first = double.negativeInfinity, _last = double.infinity;
+  void _updateLimits(ScrollPosition position) {
+    final first = position.minScrollExtent;
+    final last = position.maxScrollExtent + position.viewportDimension;
+    if (_first != first) {
+      _invalidate(math.min(first, _first), math.max(first, _first));
+      _first = first;
+    }
+    if (_last != last) {
+      _invalidate(math.min(last, _last), math.max(last, _last));
+      _last = last;
+    }
+  }
+
   int misses = 0;
   void reset() {
     pos = null;
@@ -729,22 +747,27 @@ class GlassStrips {
     final c = Canvas(rec);
     c.scale(scale);
     c.translate(0, -y);
+    // Give the Gaussian neighbouring rows across joins, but mirror the
+    // real edges like the live backdrop instead of blurring in the ground.
+    final bounds = Rect.fromLTRB(
+      0,
+      math.max(y - pad, _first),
+      width,
+      math.min(y + height + pad, _last),
+    );
     c.saveLayer(
-      Rect.fromLTWH(
-        -pad.toDouble(),
-        y - pad,
-        width + pad * 2,
-        height + pad * 2,
-      ),
+      bounds,
       Paint()
         ..imageFilter = ui.ImageFilter.blur(
           sigmaX: sig.toDouble(),
           sigmaY: sig.toDouble(),
-          tileMode: TileMode.clamp,
+          tileMode: TileMode.mirror,
         ),
     );
+    c.clipRect(bounds, doAntiAlias: false);
     c.drawColor(ground, BlendMode.src);
-    final paint = Paint()..filterQuality = FilterQuality.low;
+    // A single bilinear sample can miss entire strokes at this reduction.
+    final paint = Paint()..filterQuality = FilterQuality.medium;
     for (final panel in _panels) {
       if (panel.shape.top < y + height + pad && panel.shape.bottom > y - pad) {
         c.drawRRect(panel.shape, Paint()..color = panel.colour);
