@@ -10038,10 +10038,13 @@ void main() {
 
         final pill = menuOutline();
         expect(pill.outerRect, island);
+        final radius = Radius.circular(island.shortestSide / 2);
+        expect(pill.trRadius, radius);
         expect(pill.contains(island.center), isTrue);
         expect(pill.contains(island.topLeft + const Offset(5, 5)), isFalse);
         final rowSize = tester.getSize(find.text(s.chatMute));
         await tester.pump(const Duration(milliseconds: 50));
+        expect(menuOutline().trRadius, radius);
         final growing = menuOutline().outerRect;
         expect(growing.topRight, island.topRight);
         expect(growing.width, greaterThan(island.width));
@@ -10051,6 +10054,7 @@ void main() {
         final menu = tester.getRect(menuClip);
         final open = menuOutline();
         expect(open.outerRect, menu);
+        expect(open.trRadius, radius);
         expect(open.contains(menu.topLeft + const Offset(5, 5)), isFalse);
         expect(open.contains(menu.topLeft + const Offset(12, 12)), isTrue);
         expect(menu.topRight, island.topRight);

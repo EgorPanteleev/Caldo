@@ -756,18 +756,21 @@ class IslandReveal extends CustomClipper<RRect> {
 
 /// A menu that opens from the pill at [anchor] into a rounded rectangle.
 /// Its top right corner stays on the island's unless it needs room to fit.
+/// Use [matchAnchorRadius] when the pill remains visible behind the menu.
 /// [items] as in [showAppMenu], on the menus' surface; a tap on one pops
 /// the menu with its value.
 Future<T?> showCornerMenu<T>({
   required BuildContext context,
   required Rect anchor,
   required List<PopupMenuEntry<T>> items,
+  bool matchAnchorRadius = false,
 }) {
   final navigator = Navigator.of(context);
   return navigator.push(
     _CornerMenuRoute<T>(
       requestFocus: popupRequestFocus(context),
       anchor: anchor,
+      matchAnchorRadius: matchAnchorRadius,
       items: items,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
@@ -778,6 +781,7 @@ Future<T?> showCornerMenu<T>({
 
 class _CornerMenuRoute<T> extends PopupRoute<T> {
   final Rect anchor;
+  final bool matchAnchorRadius;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes themes;
   final bool reduceMotion;
@@ -785,6 +789,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   _CornerMenuRoute({
     super.requestFocus,
     required this.anchor,
+    required this.matchAnchorRadius,
     required this.items,
     required this.themes,
     required this.barrierLabel,
@@ -824,7 +829,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
     final theme = PopupMenuTheme.of(context);
     final card = _chatMenuShape(theme);
     final motion = reduceMotion ? kAlwaysCompleteAnimation : animation;
-    final clip = _CornerClip(anchor.size, motion);
+    final clip = _CornerClip(anchor.size, motion, matchAnchorRadius);
     final media = MediaQuery.of(context);
     final padding = media.padding + media.viewInsets;
     return themes.wrap(
@@ -883,22 +888,30 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
 class _CornerClip extends CustomClipper<RRect> {
   final Size island;
   final Animation<double> motion;
+  final bool matchAnchorRadius;
 
-  _CornerClip(this.island, this.motion) : super(reclip: motion);
+  _CornerClip(this.island, this.motion, this.matchAnchorRadius)
+    : super(reclip: motion);
 
   @override
-  RRect getClip(Size size) => RRect.lerp(
-    RRect.fromRectAndRadius(
+  RRect getClip(Size size) {
+    final radius = Radius.circular(island.shortestSide / 2);
+    final start = RRect.fromRectAndRadius(
       Offset(size.width - island.width, 0) & island,
-      Radius.circular(island.shortestSide / 2),
-    ),
-    _chatPopupCorners.toRRect(Offset.zero & size),
-    motion.value,
-  )!;
+      radius,
+    );
+    final end = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      matchAnchorRadius ? radius : _chatPopupCorners.topLeft,
+    );
+    return RRect.lerp(start, end, motion.value)!;
+  }
 
   @override
   bool shouldReclip(_CornerClip old) =>
-      island != old.island || motion != old.motion;
+      island != old.island ||
+      motion != old.motion ||
+      matchAnchorRadius != old.matchAnchorRadius;
 }
 
 class _CornerShadow extends CustomPainter {
