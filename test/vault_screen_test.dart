@@ -18,7 +18,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/test_db.dart';
 
-/// The vault's faces and sheets, on a small phone in every language: a
+/// The vault's screens and sheets, on a small phone in every language: a
 /// word that does not fit is an overflow, which fails the test.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -116,7 +116,9 @@ void main() {
       await tester.tap(find.byTooltip(s.vaultSettings));
       await settle(tester);
       expect(find.text(s.vaultChangePassword), findsOneWidget);
-      Navigator.of(tester.element(find.text(s.vaultChangePassword))).pop();
+      expect(find.text(s.vaultSettings), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.byIcon(Icons.arrow_back));
       await settle(tester);
 
       await tester.tap(find.byTooltip(s.vaultLock));
@@ -135,6 +137,53 @@ void main() {
     await tester.tap(button);
     await settle(tester);
   }
+
+  testWidgets('New secret keeps its header and actions above the keyboard', (
+    tester,
+  ) async {
+    await pumpVault(tester, 'en');
+    await tester.runAsync(() => vault.create('master pass'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('New secret'));
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('New secret'), findsOneWidget);
+    final back = find.byIcon(Icons.arrow_back);
+    final header = tester.getRect(back);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 840);
+    await settle(tester);
+    await tester.ensureVisible(field('Notes'));
+    await settle(tester);
+    expect(tester.getRect(back), header);
+    expect(tester.getBottomLeft(find.text('Save')).dy, lessThan(360));
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('Give it a name').hitTestable(), findsOneWidget);
+    await tester.enterText(field('Notes'), 'Unsaved');
+    await tester.tap(back);
+    await settle(tester);
+    expect(vault.secrets, isEmpty);
+    expect(find.byTooltip('New secret'), findsOneWidget);
+  });
+
+  testWidgets('locking closes Vault settings and its password prompt', (
+    tester,
+  ) async {
+    await pumpVault(tester, 'en');
+    await tester.runAsync(() => vault.create('master pass'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Vault settings'));
+    await settle(tester);
+    await tapText(tester, 'Change master password');
+    expect(field('Current password'), findsOneWidget);
+
+    vault.lock();
+    await tester.pumpAndSettle();
+    expect(field('Current password'), findsNothing);
+    expect(find.text('Vault settings'), findsNothing);
+    expect(find.byKey(vaultPasswordKey).hitTestable(), findsOneWidget);
+  });
 
   testWidgets(
     'a card keeps masked fields through save, lock and a type change',
@@ -353,7 +402,7 @@ Future<void> until(WidgetTester tester, bool Function() done) async {
   expect(done(), isTrue);
 }
 
-/// Advances the sheet transitions after the caller has awaited the write.
+/// Advances the route transitions after the caller has awaited the write.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
