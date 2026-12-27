@@ -914,7 +914,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         // is left for another.
         if (w != null && kind.accounts)
           SettingsRow.compact(
-            icon: Icons.account_circle_outlined,
+            icon: AgentIcons.accounts,
             title: s.chatAccount,
             value: chatAccountName(s, w, kind, _account),
             onTap: changes

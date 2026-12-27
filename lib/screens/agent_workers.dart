@@ -15,6 +15,7 @@ class _WorkersScreenState extends State<WorkersScreen> {
   final _accountAnchors = <String, GlobalKey>{};
   static const _hiddenKey = 'hiddenAgentAccounts';
   Set<String>? _hidden;
+  bool _showWorkers = false;
   Timer? _tick;
 
   @override
@@ -96,22 +97,77 @@ class _WorkersScreenState extends State<WorkersScreen> {
     ],
   );
 
+  Widget _accounts(S s, bool canAdd, EdgeInsets padding) {
+    final hidden = _hidden;
+    if (hidden == null) return const SizedBox.shrink();
+    final accountsByWorker = <String, List<AgentAccount>>{};
+    final hiddenByWorker = <String, List<AgentAccount>>{};
+    for (final account in _agents.accounts) {
+      final byWorker = hidden.contains(account.id)
+          ? hiddenByWorker
+          : accountsByWorker;
+      (byWorker[account.workerId] ??= []).add(account);
+    }
+    final groups = [
+      for (final worker in _agents.workers)
+        if (accountsByWorker.containsKey(worker.id) ||
+            hiddenByWorker.containsKey(worker.id))
+          worker,
+    ];
+    if (groups.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: padding,
+          child: canAdd
+              ? TextButton.icon(
+                  onPressed: _addAccount,
+                  icon: const Icon(Icons.add),
+                  label: Text(s.addAccount),
+                )
+              : Text(s.accountsReinstall, textAlign: TextAlign.center),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      primary: false,
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final worker in groups)
+            Padding(
+              key: ValueKey(worker.id),
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _WorkerName(worker),
+                  for (final account
+                      in accountsByWorker[worker.id] ?? const <AgentAccount>[])
+                    Padding(
+                      key: _accountAnchors[account.id] ?? ValueKey(account.id),
+                      padding: const EdgeInsets.only(top: 6),
+                      child: _AccountCard(
+                        account: account,
+                        worker: worker,
+                        onHide: () => _setHidden(account.id, true),
+                      ),
+                    ),
+                  if (hiddenByWorker[worker.id] case final hidden?)
+                    _hiddenAccounts(s, hidden),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final canAdd = _accountWorkers(_agents).isNotEmpty;
-    final accountsByWorker = <String, List<AgentAccount>>{};
-    final hiddenByWorker = <String, List<AgentAccount>>{};
-    if (_hidden case final hidden?) {
-      for (final account in _agents.accounts) {
-        final byWorker = hidden.contains(account.id)
-            ? hiddenByWorker
-            : accountsByWorker;
-        (byWorker[account.workerId] ??= []).add(account);
-      }
-    }
-
     return AppScaffold(
       backgroundColor: p.bg,
       body: SafeArea(
@@ -120,10 +176,10 @@ class _WorkersScreenState extends State<WorkersScreen> {
           children: [
             DeskColumn(
               child: ScreenHeader(
-                title: s.agentAccounts,
+                title: _showWorkers ? s.agentWorkers : s.agentAccounts,
                 showBack: true,
                 actions: [
-                  if (canAdd)
+                  if (!_showWorkers && canAdd)
                     IconButton(
                       icon: Icon(Icons.add, color: p.muted),
                       tooltip: s.addAccount,
@@ -132,68 +188,63 @@ class _WorkersScreenState extends State<WorkersScreen> {
                 ],
               ),
             ),
+            DeskColumn(
+              child: Island(
+                child: IslandRow(
+                  children: [
+                    IslandTab(
+                      icon: AgentIcons.accounts,
+                      label: s.agentAccounts,
+                      selected: !_showWorkers,
+                      onTap: () => setState(() => _showWorkers = false),
+                    ),
+                    IslandTab(
+                      icon: AgentIcons.workers,
+                      label: s.agentWorkers,
+                      selected: _showWorkers,
+                      onTap: () => setState(() => _showWorkers = true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             Expanded(
               child: _agents.workers.isEmpty
                   ? EmptyState(
-                      icon: Icons.computer_outlined,
+                      icon: AgentIcons.workers,
                       title: s.agentsNoWorker,
                       message: s.agentsNoWorkerHint,
                     )
                   : DeskGutter(
-                      builder: (context, gutter) => SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
+                      builder: (context, gutter) {
+                        final padding = EdgeInsets.fromLTRB(
+                          16 + gutter,
+                          16,
                           16 + gutter,
                           8,
-                          16 + gutter,
-                          8,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        );
+                        return Stack(
+                          fit: StackFit.expand,
                           children: [
-                            for (final worker in _agents.workers)
-                              Padding(
-                                key: ValueKey(worker.id),
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _WorkerCard(worker: worker),
-                                    for (final account
-                                        in accountsByWorker[worker.id] ??
-                                            const <AgentAccount>[])
-                                      Padding(
-                                        key:
-                                            _accountAnchors[account.id] ??
-                                            ValueKey(account.id),
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: _AccountCard(
-                                          account: account,
-                                          worker: worker,
-                                          onHide: () =>
-                                              _setHidden(account.id, true),
-                                        ),
-                                      ),
-                                    if (hiddenByWorker[worker.id]
-                                        case final hidden?)
-                                      _hiddenAccounts(s, hidden),
-                                  ],
-                                ),
-                              ),
-                            if (!canAdd && _agents.accounts.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: Text(
-                                  s.accountsReinstall,
-                                  style: TextStyle(
-                                    color: p.muted,
-                                    fontSize: 13,
-                                  ),
-                                ),
+                            // Preserve a partly entered sign-in code across tabs.
+                            Visibility(
+                              visible: !_showWorkers,
+                              maintainState: true,
+                              child: _accounts(s, canAdd, padding),
+                            ),
+                            if (_showWorkers)
+                              ListView.separated(
+                                key: const PageStorageKey('workers'),
+                                padding: padding,
+                                itemCount: _agents.workers.length,
+                                itemBuilder: (_, i) =>
+                                    _WorkerCard(worker: _agents.workers[i]),
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
                               ),
                           ],
-                        ),
-                      ),
+                        );
+                      },
                     ),
             ),
           ],
@@ -201,6 +252,24 @@ class _WorkersScreenState extends State<WorkersScreen> {
       ),
     );
   }
+}
+
+class _WorkerName extends StatelessWidget {
+  const _WorkerName(this.worker);
+
+  final AgentWorker worker;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    worker.online
+        ? worker.name
+        : '${worker.name} · ${S.of(context).chatOffline}',
+    style: TextStyle(
+      color: AppTheme.of(context).text,
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+    ),
+  );
 }
 
 class _WorkerCard extends StatelessWidget {
@@ -238,14 +307,7 @@ class _WorkerCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              worker.online ? worker.name : '${worker.name} · ${s.chatOffline}',
-              style: TextStyle(
-                color: p.text,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            _WorkerName(worker),
             const SizedBox(height: 10),
             Wrap(
               spacing: 24,

@@ -890,7 +890,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         footnote: s.chatOwnFolderHint,
                         children: [
                           SettingsRow.compact(
-                            icon: Icons.workspaces_outlined,
+                            icon: AgentIcons.projects,
                             title: s.chatProject,
                             value: project?.name.trim() ?? s.chatNoProject,
                             onTap: _chooseProject,
@@ -992,7 +992,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     // A subchat runs on its parent's computer.
     if (widget.parent == null && _agents.workers.isNotEmpty)
       SettingsRow.compact(
-        icon: Icons.computer_outlined,
+        icon: AgentIcons.workers,
         title: s.chatWorker,
         value: w == null
             ? s.none
@@ -1011,7 +1011,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   worker.online
                       ? worker.name
                       : '${worker.name} · ${s.chatOffline}',
-                  icon: Icons.computer_outlined,
+                  icon: AgentIcons.workers,
                 ),
             ],
           );
@@ -1082,7 +1082,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         ),
       if (w != null && kind.accounts)
         SettingsRow.compact(
-          icon: Icons.account_circle_outlined,
+          icon: AgentIcons.accounts,
           title: s.chatAccount,
           value: chatAccountName(
             s,

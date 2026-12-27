@@ -126,9 +126,15 @@ flutter:
     - assets/icon/claude.png
     - assets/icon/codex.png
     - assets/icon/codex_mark.png
+    - assets/fonts/Lucide-LICENSE.txt
 
   # The agents' terminal. No-ligature cut: a terminal draws cell by cell.
   fonts:
+    # lucide-static 1.96.0 without GSUB ligatures, cut with pyftsubset
+    # --unicodes=U+E0D7,U+E153,U+E462 for AgentIcons.
+    - family: Lucide
+      fonts:
+        - asset: assets/fonts/Lucide.ttf
     - family: JetBrains Mono
       fonts:
         - asset: assets/fonts/JetBrainsMonoNL-Regular.ttf
