@@ -367,6 +367,7 @@ Future<T?> showMessageMenu<T>({
   PopupMenuEntry<T>? reactions,
   bool alignRight = true,
 }) {
+  if (items.isEmpty && reactions == null) return Future.value();
   final navigator = Navigator.of(bubble);
   final box = bubble.findRenderObject()! as RenderBox;
   final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
@@ -477,7 +478,9 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
           );
           // Keep the whole menu scrollable together in a very short window.
           final separate =
-              reactions != null && media.size.height - insets.vertical >= 150;
+              reactions != null &&
+              items.isNotEmpty &&
+              media.size.height - insets.vertical >= 150;
           return Semantics(
             role: SemanticsRole.menu,
             scopesRoute: true,

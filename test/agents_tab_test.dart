@@ -5725,7 +5725,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('the message popup shows the stamp and opens copy and edit', (
+    testWidgets('the message popup leaves time and ticks on the bubble', (
       tester,
     ) async {
       final now = DateTime.now();
@@ -5739,6 +5739,12 @@ void main() {
             'kind': 'user',
             'body': {'text': 'Original message'},
             'at': at.toIso8601String(),
+          },
+          {
+            'id': 'm1',
+            'seq': 1,
+            'kind': 'text',
+            'body': {'text': 'Got it'},
           },
         ],
       );
@@ -5765,9 +5771,19 @@ void main() {
       final menu = find.byWidgetPredicate(
         (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
       );
+      for (final mark in [
+        find.text(stamp),
+        find.byIcon(Icons.done_all_rounded),
+      ]) {
+        expect(
+          find.descendant(of: find.byType(TalkView), matching: mark),
+          findsOneWidget,
+        );
+        expect(find.descendant(of: menu, matching: mark), findsNothing);
+      }
       expect(
-        find.descendant(of: menu, matching: find.text(stamp)),
-        findsOneWidget,
+        find.descendant(of: menu, matching: find.byType(PopupMenuDivider)),
+        findsNothing,
       );
       final copy = find.descendant(
         of: menu,

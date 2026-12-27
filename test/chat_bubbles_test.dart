@@ -51,7 +51,7 @@ void main() {
             padding: const EdgeInsets.only(top: 80),
             onAnswer: (_, _, _) {},
             onToggle: (_) {},
-            onMessage: (_, _, _) => menus++,
+            onMessage: (_, _) => menus++,
           ),
         ),
       );

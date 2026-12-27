@@ -396,6 +396,30 @@ void main() {
     expect(await chosen, 1);
   });
 
+  testWidgets('messages without actions never open an empty panel', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    final menu = find.byWidgetPredicate(
+      (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
+    );
+    final empty = showMessageMenu<int>(bubble: context, items: const []);
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(await empty, isNull);
+
+    final choice = showMessageMenu<int>(
+      bubble: context,
+      reactions: const PopupMenuItem(value: 2, child: Text('React')),
+      items: const [],
+    );
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    await tester.tap(find.text('React'));
+    await tester.pumpAndSettle();
+    expect(await choice, 2);
+  });
+
   testWidgets('message panels stack beside the undimmed bubble', (
     tester,
   ) async {

@@ -118,7 +118,7 @@ class TalkView extends StatefulWidget {
   final VoidCallback? Function(ChatItem item, TranscriptRun? run)? replyAction;
 
   /// Opens the actions for a message.
-  final void Function(ChatItem item, MessageTap tap, bool read)? onMessage;
+  final void Function(ChatItem item, MessageTap tap)? onMessage;
 
   final Set<String> selected;
   final ValueChanged<ChatItem>? onToggle;
@@ -1456,7 +1456,7 @@ class TalkViewState extends State<TalkView>
         at: at,
         stamp: stamp,
         holdForMenu: !_canSelect(item),
-        onActions: _messageActions(item, i),
+        onActions: _messageActions(item),
       );
       return Padding(
         key: ValueKey(item.id),
@@ -1490,7 +1490,7 @@ class TalkViewState extends State<TalkView>
             group: group,
             files: item.body['files'],
             at: stamp ? at : null,
-            onActions: _messageActions(item, i),
+            onActions: _messageActions(item),
           )
         : _shown(item, i, live, group: group);
     return Padding(
@@ -1541,7 +1541,7 @@ class TalkViewState extends State<TalkView>
   VoidCallback? _toggleAction(ChatItem item) =>
       _canSelect(item) ? () => widget.onToggle!(item) : null;
 
-  ValueChanged<MessageTap>? _messageActions(ChatItem item, int i) =>
+  ValueChanged<MessageTap>? _messageActions(ChatItem item) =>
       widget.onMessage != null &&
           TranscriptLayout.isMessage(item) &&
           (_canSelect(item) ||
@@ -1551,7 +1551,7 @@ class TalkViewState extends State<TalkView>
               (item.kind == 'user' &&
                   item.body['sender'] is! Map &&
                   item.at != null))
-      ? (tap) => widget.onMessage!(item, tap, _layout.answered(i))
+      ? (tap) => widget.onMessage!(item, tap)
       : null;
 
   Widget _messageRow(
@@ -1590,7 +1590,7 @@ class TalkViewState extends State<TalkView>
     final reaction = item.reaction?.emoji;
     final chip = reaction == null
         ? null
-        : column(_reaction(item, i, reaction, right));
+        : column(_reaction(item, reaction, right));
     if (!_messageBand(i)) {
       return _withReaction(bubble, chip);
     }
@@ -1656,8 +1656,8 @@ class TalkViewState extends State<TalkView>
           children: [bubble, chip],
         );
 
-  Widget _reaction(ChatItem item, int i, String emoji, bool right) {
-    final actions = _messageActions(item, i);
+  Widget _reaction(ChatItem item, String emoji, bool right) {
+    final actions = _messageActions(item);
     return Align(
       alignment: right ? _outgoingAlignment : Alignment.centerLeft,
       child: SelectionContainer.disabled(
@@ -1710,7 +1710,7 @@ class TalkViewState extends State<TalkView>
       uploaded: _uploadOf(item),
       edited: item.body['edited'] == true,
       lift: _liftFor(item.id),
-      onTap: _messageActions(item, i),
+      onTap: _messageActions(item),
       onQuote: _quoteAction(item),
     ),
     'thinking' => ChatThinkingRow(
