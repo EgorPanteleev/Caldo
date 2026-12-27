@@ -1875,8 +1875,8 @@ class _SwipeReply extends StatefulWidget {
 class _SwipeReplyState extends State<_SwipeReply>
     with SingleTickerProviderStateMixin {
   static const _commitDistance = 40.0;
-  static const _reveal = 32.0;
-  static const _stretch = 24.0;
+  static const _freeTravel = 64.0;
+  static const _stretch = 48.0;
   late final AnimationController _pull;
   Offset? _start;
   bool _fullyRevealed = false;
@@ -1884,7 +1884,7 @@ class _SwipeReplyState extends State<_SwipeReply>
   @override
   void initState() {
     super.initState();
-    const limit = _reveal + _stretch;
+    const limit = _freeTravel + _stretch;
     final run = widget.run;
     if (run == null) {
       _pull = AnimationController(vsync: this, upperBound: limit);
@@ -1924,22 +1924,19 @@ class _SwipeReplyState extends State<_SwipeReply>
   void _update(DragUpdateDetails details) {
     final start = _start;
     if (start == null) return;
-    final travel = start - details.globalPosition;
-    final slop = computeHitSlop(
-      details.kind ?? PointerDeviceKind.touch,
-      MediaQuery.maybeGestureSettingsOf(context),
-    );
-    // Follow the finger until the arrow is visible, then ease into resistance.
-    final pull = max(0.0, travel.dx - slop);
-    final extra = pull - _reveal;
-    if (extra >= 0 && !_fullyRevealed) {
+    // _ReplyDrag already checks touch slop. Track the full swipe past the
+    // reply threshold before easing into resistance on longer pulls.
+    final pull = max(0.0, start.dx - details.globalPosition.dx);
+    final revealed = pull >= _commitDistance;
+    if (revealed && !_fullyRevealed) {
       unawaited(HapticFeedback.heavyImpact());
     }
-    _fullyRevealed = extra >= 0;
+    _fullyRevealed = revealed;
     if (MediaQuery.disableAnimationsOf(context)) return;
+    final extra = pull - _freeTravel;
     _pull.value = extra <= 0
         ? pull
-        : _reveal + _stretch * extra / (_stretch + extra);
+        : _freeTravel + _stretch * extra / (_stretch + extra);
   }
 
   void _settle() {
@@ -2015,7 +2012,7 @@ class _SwipeReplyState extends State<_SwipeReply>
                   right: 16 + (pull - 24) / 2,
                   child: ExcludeSemantics(
                     child: Transform.scale(
-                      scale: min(1.0, pull / _reveal),
+                      scale: min(1.0, pull / _commitDistance),
                       child: Icon(
                         Icons.reply_rounded,
                         size: 24,

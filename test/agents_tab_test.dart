@@ -4020,9 +4020,9 @@ void main() {
         final target = expanded ? saidInTalk('file 2') : header;
         final before = frame(header).expandToInclude(frame(target));
         final drag = await tester.startGesture(tester.getCenter(target));
-        await drag.moveBy(const Offset(-80, 0));
+        await drag.moveBy(const Offset(-60, 0));
         await tester.pump();
-        expect(frame(header).left, lessThan(before.left));
+        expect(frame(header).left, closeTo(before.left - 60, .1));
         expect(frame(target).left, frame(header).left);
         expect(
           tester.getCenter(find.byIcon(Icons.reply_rounded)).dy,
@@ -4257,28 +4257,31 @@ void main() {
       }
 
       expect(await pull(6), 0);
-      expect(await pull(11), closeTo(3, 0.1));
-      expect(await pull(26), closeTo(18, 0.1));
+      expect(await pull(11), closeTo(11, 0.1));
+      expect(await pull(26), closeTo(26, 0.1));
       final bubble = find.ancestor(
         of: message,
         matching: find.byType(ChatBubbleFrame),
       );
       final arrow = find.byIcon(Icons.reply_rounded);
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
-      expect(await pull(39), closeTo(31, .1));
+      expect(await pull(39), closeTo(39, .1));
       expect(vibrations, isEmpty);
-      expect(await pull(40), closeTo(32, .1));
+      expect(await pull(40), closeTo(40, .1));
       expect(vibrations, [impact]);
-      expect(await pull(60), greaterThan(32));
+      expect(await pull(64), closeTo(64, .1));
+      expect(await pull(96), inExclusiveRange(80, 96));
+      expect(await pull(60), closeTo(60, .1));
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
       expect(vibrations, [impact]);
 
       // Keep the finger down through a partial retreat and a full one.
-      expect(await pull(26), closeTo(18, .1));
+      expect(await pull(26), closeTo(26, .1));
       expect(vibrations, [impact]);
       await pull(45);
       expect(vibrations, [impact, impact]);
-      expect(await pull(6), 0);
+      expect(await pull(6), closeTo(6, .1));
+      expect(await pull(0), 0);
       expect(arrow, findsNothing);
       await pull(39);
       expect(vibrations, [impact, impact]);
