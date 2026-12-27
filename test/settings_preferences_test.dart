@@ -7,9 +7,10 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/settings/settings_migrations.dart';
 import 'package:caldo/settings/settings_preferences.dart';
 import 'package:caldo/settings/settings_restore_journal.dart';
+import 'package:caldo/theme/effect_settings.dart' show Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -120,14 +121,48 @@ void main() {
     },
   );
 
+  test('untouched built-ins pick up their reply circles on load', () async {
+    addTearDown(() => Look.current = Look.defaults);
+    for (final preset in LookPreset.builtIn) {
+      final brightness = preset.themeMode == ThemeMode.light
+          ? Brightness.light
+          : Brightness.dark;
+      final old = preset.look.withColour(Surface.replyCircle, brightness, null);
+      SharedPreferences.setMockInitialValues({
+        'look_preset_base_selection': ['built-in', preset.name],
+        'theme_mode': preset.themeMode.name,
+        'accent_id': preset.accent.id,
+        'app_look': old.toStorage(),
+      });
+      final settings = SettingsProvider();
+      addTearDown(settings.dispose);
+      await settings.load();
+      expect(settings.presetInForce, same(preset), reason: preset.name);
+      final prefs = await SharedPreferences.getInstance();
+      expect(SettingsPreferences.appearance(prefs).look, preset.look);
+    }
+  });
+
   test('only untouched built-in Dark drops Frost on upgrade', () async {
     addTearDown(() => Look.current = Look.defaults);
     final dark = LookPreset.builtIn.singleWhere((p) => p.name == 'Dark');
-    final old = LookPreset.darkFrost.named('Dark');
+    final frost = LookPreset.darkFrost;
+    final old = LookPreset(
+      name: 'Dark',
+      themeMode: frost.themeMode,
+      accent: frost.accent,
+      look: frost.look.withColour(Surface.replyCircle, Brightness.dark, null),
+    );
     final edited = old.look.copyWith(corners: 23);
+    final custom = dark.look.withColour(
+      Surface.replyCircle,
+      Brightness.dark,
+      const Color(0xFF123456),
+    );
     for (final (source, before, after) in [
       ('built-in', old.look, dark.look),
       ('built-in', edited, edited),
+      ('built-in', custom, custom),
       ('saved', old.look, old.look),
     ]) {
       SharedPreferences.setMockInitialValues({

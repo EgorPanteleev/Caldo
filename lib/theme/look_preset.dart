@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
 
 import 'app_theme.dart';
 import 'effect_settings.dart';
@@ -39,14 +39,22 @@ class LookPreset {
       // use their opaque stock fills without a blur.
       look: const Look(
         showTabBarOutline: false,
-        colours: {'dark.islands': 0x8C2C2C31, 'dark.chatIslands': 0x8C2C2C31},
+        colours: {
+          'dark.islands': 0x8C2C2C31,
+          'dark.chatIslands': 0x8C2C2C31,
+          'dark.replyCircle': 0xFF655CD6,
+        },
       ),
     ),
     LookPreset(
       name: 'Light',
       themeMode: ThemeMode.light,
       accent: AppAccent.byId('violet'),
-      look: _frosted,
+      look: _frosted.withColour(
+        Surface.replyCircle,
+        Brightness.light,
+        const Color(0xFF7442AE),
+      ),
     ),
     ..._builtInCollection,
     darkFrost,
@@ -72,7 +80,11 @@ class LookPreset {
     name: 'Dark Frost',
     themeMode: ThemeMode.dark,
     accent: AppAccent.byId('violet'),
-    look: _frosted,
+    look: _frosted.withColour(
+      Surface.replyCircle,
+      Brightness.dark,
+      const Color(0xFFD6D9FF),
+    ),
   );
 
   /// Dark Frost's and Light's: a plain blur on a pipeline without a colour of its
