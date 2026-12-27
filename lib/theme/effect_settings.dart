@@ -132,6 +132,10 @@ enum Surface {
   /// accent in the absence of a custom colour.
   sendButton(SurfaceGroup.chat, palette: 'panelHi'),
 
+  /// Reply arrows share an optional colour. Only the swipe has a circle.
+  replyIcon(SurfaceGroup.chat, fixed: Color(0xFFFFFFFF), effects: false),
+  replyCircle(SurfaceGroup.chat, effects: false),
+
   /// The usage limit and auto-resume card at the foot of the transcript.
   usageLimit(SurfaceGroup.chat, palette: 'panel'),
 

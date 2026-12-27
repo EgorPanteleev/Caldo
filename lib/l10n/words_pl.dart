@@ -1150,6 +1150,8 @@ const Map<String, Object> pl = {
   'fx_surface_messageBar': "Pasek wiadomości",
   'fx_surface_usageLimit': "Karta limitu użycia",
   'fx_surface_sendButton': "Przycisk wysyłania",
+  'fx_surface_replyIcon': "Ikona odpowiedzi",
+  'fx_surface_replyCircle': "Koło pod ikoną odpowiedzi",
   'fx_surface_bubble': "Twoje wiadomości",
   'fx_surface_chatCards': "Karty w czacie",
   'fx_surface_subchatLines': "Linie łączące podczaty",

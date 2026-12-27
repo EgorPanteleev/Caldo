@@ -1132,6 +1132,8 @@ const Map<String, Object> ru = {
   'fx_surface_messageBar': "Строка сообщения",
   'fx_surface_usageLimit': "Карточка лимита использования",
   'fx_surface_sendButton': "Кнопка отправки",
+  'fx_surface_replyIcon': "Значок ответа",
+  'fx_surface_replyCircle': "Круг под значком ответа",
   'fx_surface_bubble': "Ваши сообщения",
   'fx_surface_chatCards': "Карточки в чате",
   'fx_surface_subchatLines': "Линии связи подчатов",

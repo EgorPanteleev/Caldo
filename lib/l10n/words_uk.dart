@@ -1140,6 +1140,8 @@ const Map<String, Object> uk = {
   'fx_surface_messageBar': "Рядок повідомлення",
   'fx_surface_usageLimit': "Картка ліміту використання",
   'fx_surface_sendButton': "Кнопка надсилання",
+  'fx_surface_replyIcon': "Піктограма відповіді",
+  'fx_surface_replyCircle': "Коло під піктограмою відповіді",
   'fx_surface_bubble': "Ваші повідомлення",
   'fx_surface_chatCards': "Картки в чаті",
   'fx_surface_subchatLines': "Лінії зв’язку підчатів",

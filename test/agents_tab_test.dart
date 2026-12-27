@@ -4212,6 +4212,54 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    testWidgets('Reply arrows share ink while the swipe has its own circle', (
+      tester,
+    ) async {
+      final saved = Look.current;
+      addTearDown(() => Look.current = saved);
+      const ink = Color(0xFF235742);
+      const circle = Color(0xFFDEFAEE);
+      Look.current = Look.defaults
+          .withColour(Surface.replyIcon, Brightness.dark, ink)
+          .withColour(Surface.replyCircle, Brightness.dark, circle);
+      const id = 'reply-colours';
+      await openBegun(tester, id: id, items: selectionRows);
+      final message = saidInTalk('Last reply');
+      final arrow = find.byIcon(Icons.reply_rounded);
+      final finger = await tester.startGesture(tester.getCenter(message));
+      await finger.moveBy(const Offset(-60, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<Icon>(arrow).color, ink);
+      final disk = find.descendant(
+        of: find.byType(ChatReplyIndicator),
+        matching: find.byType(CustomPaint),
+      );
+      expect(
+        disk,
+        paints
+          ..circle(color: circle)
+          ..circle(style: PaintingStyle.stroke),
+      );
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(tester.widget<Icon>(arrow).color, ink);
+      Agents.instance.replyDraftOf(id).value = null;
+      await tester.pump();
+      await tapAction(tester, message);
+      expect(tester.widget<Icon>(arrow).color, ink);
+      await tapAction(tester, find.text('Reply'));
+      Agents.instance.replyDraftOf(id).value = null;
+      await tester.pump();
+      await pickMessages(tester);
+      final action = find.byWidgetPredicate(
+        (w) => w is MessageActionIcon && w.glyph == MessageGlyph.reply,
+      );
+      expect(IconTheme.of(tester.element(action)).color, ink);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('a gradual left swipe tracks the finger at phone touch slop', (
       tester,
     ) async {

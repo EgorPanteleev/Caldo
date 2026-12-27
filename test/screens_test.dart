@@ -1737,6 +1737,62 @@ void main() {
     expect(find.text('Project colour'), findsNWidgets(2));
   });
 
+  testWidgets('Reply icon and circle preview, save and reset independently', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pick(String hex) async {
+      await tap('Colour');
+      await tester.enterText(find.byType(TextField), hex);
+      await tester.pumpAndSettle();
+      await tap('Save');
+    }
+
+    await tap('Appearance');
+    await tap('Surfaces');
+    await tester.scrollUntilVisible(
+      find.text('Reply icon'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Reply icon'));
+    await tester.pumpAndSettle();
+    await tap('Reply icon');
+    Color? arrow() =>
+        tester.widget<Icon>(find.byIcon(Icons.reply_rounded)).color;
+    expect(arrow(), Colors.white);
+    await tap('Reply circle');
+    await pick('#FFFFFF');
+    expect(arrow(), ListStyle.markOn(Colors.white));
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
+    await pick('#173E75');
+    const ink = Color(0xFF173E75);
+    expect(arrow(), ink);
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final look = Look.fromStorage(saved['app_look']);
+    expect(look.colourOf(Surface.replyIcon, Brightness.dark), ink);
+    expect(look.colourOf(Surface.replyCircle, Brightness.dark), Colors.white);
+    expect(look.colourOf(Surface.replyIcon, Brightness.light), isNull);
+    expect(look.colourOf(Surface.replyCircle, Brightness.light), isNull);
+
+    await tap('Reply circle');
+    await tap('Back to default');
+    expect(arrow(), ink);
+    expect(Look.current.colourOf(Surface.replyCircle, Brightness.dark), isNull);
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
+    await tap('Back to default');
+    expect(arrow(), Colors.white);
+    expect(Look.current.colourOf(Surface.replyIcon, Brightness.dark), isNull);
+  });
+
   testWidgets('Appearance previews, saves and resets Gallery placeholders', (
     tester,
   ) async {
@@ -2041,6 +2097,7 @@ void main() {
       Surface.actionBars: s.lookSampleDone,
       Surface.messageBar: s.chatMessage,
       Surface.sendButton: s.chatMessage,
+      Surface.replyIcon: s.lookSampleTask,
       Surface.usageLimit: s.chatLimitTitle,
       Surface.panel: s.agents,
       Surface.calendar: '18',
@@ -2060,6 +2117,7 @@ void main() {
       (s) =>
           s != Surface.islandSelection &&
           s != Surface.dayViewSelection &&
+          s != Surface.replyCircle &&
           s != Surface.chatIslands,
     )) {
       final islands = surface == Surface.islands;

@@ -13,6 +13,7 @@ import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_bubble_frame.dart';
 import '../widgets/chat_composer.dart';
+import '../widgets/chat_reply_indicator.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_send_surface.dart';
 import '../widgets/day_view_switch.dart';
@@ -127,6 +128,20 @@ class SurfacesPreview extends StatelessWidget {
     ),
     Surface.actionBars => _actionBars(context, p),
     Surface.messageBar || Surface.sendButton => _messageBar(context, p),
+    Surface.replyIcon || Surface.replyCircle => _ground(
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: _bubble(p, S.of(context).lookSampleTask)),
+              ChatReplyIndicator.preview(context),
+            ],
+          ),
+        ),
+      ),
+    ),
     Surface.usageLimit => _usageLimit(context, p),
     Surface.galleryPlaceholders => _galleryPlaceholder(context),
     Surface.panel => _panel(context, p),
@@ -1431,6 +1446,20 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
+  Widget _bubble(AppPalette p, String text) => ChatBubbleFrame(
+    right: true,
+    child: _on(
+      Surface.bubble,
+      colour: p.panelHi,
+      Padding(
+        padding:
+            const EdgeInsets.fromLTRB(14, 8, 14, 9) +
+            ChatBubbleFrame.inset(true),
+        child: _word(p, text, Surface.text),
+      ),
+    ),
+  );
+
   /// A chat: the user's own message, and what an agent shows beside its
   /// words — a tool at work, and a block of code.
   Widget _chat(BuildContext context, AppPalette p) {
@@ -1444,19 +1473,7 @@ class SurfacesPreview extends StatelessWidget {
           children: [
             Align(
               alignment: Alignment.centerRight,
-              child: ChatBubbleFrame(
-                right: true,
-                child: _on(
-                  Surface.bubble,
-                  colour: p.panelHi,
-                  Padding(
-                    padding:
-                        const EdgeInsets.fromLTRB(14, 8, 14, 9) +
-                        ChatBubbleFrame.inset(true),
-                    child: _word(p, s.lookSampleTask, Surface.text),
-                  ),
-                ),
-              ),
+              child: _bubble(p, s.lookSampleTask),
             ),
             const SizedBox(height: 8),
             _on(
