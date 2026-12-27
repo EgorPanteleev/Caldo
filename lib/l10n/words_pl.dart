@@ -847,7 +847,6 @@ const Map<String, Object> pl = {
   'chatLaterEdit': "Edytuj",
   'chatEdit': "Edytuj",
   'chatEdited': "edytowano",
-  'chatEditedNote': "Edytowano: „{text}”",
   'chatEditFailed': "Nie udało się zapisać zmian. Nadal są w edytorze.",
   'chatEditing': "Edytowanie",
   'deleteMessagesQuestion': [

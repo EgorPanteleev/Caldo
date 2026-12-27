@@ -69,20 +69,25 @@ class TalkFeed extends ChangeNotifier {
   bool _cacheExhausted = false;
   bool _cacheRetired = false;
   final ChatTranscript _transcript;
-  // Keep deleted positions in history and on disk for pagination, replay
-  // and pending-send reconciliation. Only the visible list skips them.
+  // Deletions and the worker's edit notices still occupy positions in
+  // history and on disk. Show edits only on the original message.
+  bool _hasHidden = false;
   final _deleted = <String>{};
   // A read of chat_in can arrive after the deletion response.
   final _retracted = <String>{};
   List<ChatItem>? _lastHistory;
   List<ChatItem> _visible = const [];
 
+  bool _isVisible(ChatItem item) =>
+      !_deleted.contains(item.id) &&
+      !(item.kind == 'user' && item.body['edit'] != null);
+
   List<ChatItem> get items {
     final history = _transcript.items;
-    if (_deleted.isEmpty) return history;
+    if (!_hasHidden) return history;
     if (!identical(history, _lastHistory)) {
       _lastHistory = history;
-      _visible = history.where((item) => !_deleted.contains(item.id)).toList();
+      _visible = history.where(_isVisible).toList();
     }
     return _visible;
   }
@@ -94,6 +99,7 @@ class TalkFeed extends ChangeNotifier {
       } else if (_deleted.contains(item.id)) {
         continue;
       }
+      if (!_hasHidden && !_isVisible(item)) _hasHidden = true;
       yield item;
     }
   }
@@ -397,7 +403,7 @@ class TalkFeed extends ChangeNotifier {
           reaches(seq: seq, since: since)) {
         return;
       }
-      // A full page of deletions advances history without adding a bubble.
+      // A full page of hidden items advances history without adding a bubble.
       final first = _transcript.items.first;
       await (_cacheRead = _readCachedHistory(before: first));
       final earliest = _transcript.items.firstOrNull;
@@ -542,12 +548,29 @@ class TalkFeed extends ChangeNotifier {
     return at == null || !at.isAfter(since);
   }
 
+  /// Hidden positions also count towards a continuous cached unread page.
+  bool continuousToReply(int through) {
+    // TranscriptLayout.newAt skips outgoing rows and may fold the first
+    // agent item into an earlier run. Check the whole path to that item.
+    var previous = through;
+    for (final item in _transcript.items) {
+      if (item.seq <= through) continue;
+      if (pending(item)) break;
+      if (item.seq > previous + 1 && !reaches(seq: previous)) {
+        return false;
+      }
+      if (item.kind != 'user' && _isVisible(item)) break;
+      previous = item.seq;
+    }
+    return true;
+  }
+
   /// Indices where saved ranges meet without a server page joining them.
   /// A confirmed page can itself skip positions. Once it reaches the
   /// earlier row, there is nothing left to fetch between the two.
   Set<int> get gapsBefore {
     if (_historyComplete || !loaded) return const {};
-    // Deleted positions cover their sequence even though the next visible
+    // Hidden positions cover their sequence even though the next visible
     // item has a different index in the transcript.
     final gaps = <int>{};
     int? previous;
@@ -561,7 +584,7 @@ class TalkFeed extends ChangeNotifier {
         gaps.add(visible);
       }
       previous = item.seq;
-      if (!_deleted.contains(item.id)) visible++;
+      if (_isVisible(item)) visible++;
     }
     gaps.remove(visible);
     return gaps;
@@ -648,7 +671,7 @@ class TalkFeed extends ChangeNotifier {
             ),
           );
         }
-        // A page of deletions leaves no scroll view to request the next one.
+        // A page of hidden items leaves no scroll view to request the next one.
         if (items.isEmpty && !_historyComplete) _nextPageSize = _olderPageSize;
         // A page can reach the unread marker without changing a visible row.
         notifyListeners();
@@ -738,7 +761,7 @@ class TalkFeed extends ChangeNotifier {
   void _changed({bool announce = true}) {
     _showPieces();
     if (announce) {
-      if (_deleted.isNotEmpty && items.isEmpty) wantOlder();
+      if (_hasHidden && items.isEmpty) wantOlder();
       notifyListeners();
     }
   }
@@ -997,7 +1020,7 @@ class TalkFeed extends ChangeNotifier {
         .or('body->files.not.is.null,body->>text.ilike.*http*')
         .order('seq', ascending: false)
         .limit(300);
-    return [for (final row in rows) ChatItem.fromJson(row)];
+    return rows.map(ChatItem.fromJson).where(_isVisible).toList();
   }
 
   ChatPhoto? knownPhoto(String key) {

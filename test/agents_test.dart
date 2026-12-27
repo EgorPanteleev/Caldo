@@ -3177,9 +3177,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     expect(top('begun mid'), lessThan(top('t3.dart')));
   });
 
-  testWidgets('a message of the user\'s is edited, and the edit noted', (
-    tester,
-  ) async {
+  testWidgets('edits appear only on the original message', (tester) async {
     final now = DateTime.now();
     final at = DateTime(now.year, now.month, now.day, 9, 1);
     final feed = TalkFeed.held('c', [
@@ -3190,20 +3188,23 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         body: const {'text': 'Fix the bug'},
         at: at,
       ),
-      ChatItem(
-        id: 'a1',
+      const ChatItem(
+        id: 't1',
         seq: 1,
-        kind: 'text',
-        body: const {'text': 'Fixed.'},
-        at: at,
+        kind: 'tool',
+        body: {'name': 'Read', 'line': 'a.dart', 'done': true},
       ),
-      // What the agent was told of the edit, shown as a note of it.
-      ChatItem(
+      const ChatItem(
         id: 'u2',
         seq: 2,
         kind: 'user',
-        body: const {'text': 'Fix the bug and test it', 'edit': 'u1'},
-        at: at,
+        body: {'text': 'Fix the bug', 'edit': 'u1'},
+      ),
+      const ChatItem(
+        id: 't2',
+        seq: 3,
+        kind: 'tool',
+        body: {'name': 'Read', 'line': 'b.dart', 'done': true},
       ),
     ]);
     addTearDown(feed.dispose);
@@ -3225,13 +3226,26 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.tap(find.text('Fix the bug'));
     expect(tapped, ['u1']);
 
-    // Shown edited at once; then the worker's note of what it told.
+    expect(find.text('Ran 2 tools'), findsOneWidget);
+    expect(find.textContaining('Edited:'), findsNothing);
+
+    // Keep the edit in place when the worker echoes the correction.
     feed.edited('u1', 'Fix the bug and test it');
     await tester.pump();
     expect(find.text('Fix the bug and test it'), findsOneWidget);
     expect(find.text('edited'), findsOneWidget);
-    expect(feed.items.first.seq, 0);
-    expect(find.text('Edited: “Fix the bug and test it”'), findsOneWidget);
+    feed.hearItem({
+      'id': 'u3',
+      'seq': 4,
+      'kind': 'user',
+      'body': {'text': 'Fix the bug and test it', 'edit': 'u1'},
+    });
+    await tester.pump();
+    expect(feed.items.map((item) => item.seq), [0, 1, 3]);
+    expect(feed.latestConfirmedSeq, 4);
+    expect(find.text('Fix the bug and test it'), findsOneWidget);
+    expect(find.text('edited'), findsOneWidget);
+    expect(find.textContaining('Edited:'), findsNothing);
   });
 
   testWidgets('a chat distinguishes subscription and assistant messages', (

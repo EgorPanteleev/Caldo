@@ -786,7 +786,6 @@ const Map<String, Object> tr = {
   'chatLaterEdit': "Düzenle",
   'chatEdit': "Düzenle",
   'chatEdited': "düzenlendi",
-  'chatEditedNote': "Düzenlendi: “{text}”",
   'chatEditFailed':
       "Düzenleme kaydedilemedi. Değişiklikleriniz hâlâ düzenleyicide.",
   'chatEditing': "Düzenleniyor",

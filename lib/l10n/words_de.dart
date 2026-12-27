@@ -805,7 +805,6 @@ const Map<String, Object> de = {
   'chatLaterEdit': "Bearbeiten",
   'chatEdit': "Bearbeiten",
   'chatEdited': "bearbeitet",
-  'chatEditedNote': "Bearbeitet: „{text}“",
   'chatEditFailed':
       "Die Änderung konnte nicht gespeichert werden. Sie steht noch im Eingabefeld.",
   'chatEditing': "Bearbeiten",
