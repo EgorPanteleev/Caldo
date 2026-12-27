@@ -121,6 +121,9 @@ void main() {
     },
   );
 
+  String previousLook(Look look) =>
+      jsonEncode({...jsonDecode(look.toStorage()) as Map, 'v': 11});
+
   test('untouched built-ins pick up their reply circles on load', () async {
     addTearDown(() => Look.current = Look.defaults);
     for (final preset in LookPreset.builtIn) {
@@ -132,7 +135,7 @@ void main() {
         'look_preset_base_selection': ['built-in', preset.name],
         'theme_mode': preset.themeMode.name,
         'accent_id': preset.accent.id,
-        'app_look': old.toStorage(),
+        'app_look': previousLook(old),
       });
       final settings = SettingsProvider();
       addTearDown(settings.dispose);
@@ -142,6 +145,51 @@ void main() {
       expect(SettingsPreferences.appearance(prefs).look, preset.look);
     }
   });
+
+  test(
+    'the original reply palette upgrades once and later picks stay',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      const first = {
+        'Dark': 0xFF655CD6,
+        'Light': 0xFF7442AE,
+        'Midnight Glass': 0xFFACDAFF,
+        'Daylight Glass': 0xFF2A5FAE,
+        'Graphite': 0xFFCDD1DB,
+        'Forest': 0xFFA4E8BC,
+        'Cocoa': 0xFFFFCF96,
+        'Rose Paper': 0xFFB43A6D,
+        'Dark Frost': 0xFFD6D9FF,
+      };
+      for (final entry in first.entries) {
+        final preset = LookPreset.builtIn.singleWhere(
+          (p) => p.name == entry.key,
+        );
+        final brightness = preset.themeMode == ThemeMode.light
+            ? Brightness.light
+            : Brightness.dark;
+        final old = preset.look.withColour(
+          Surface.replyCircle,
+          brightness,
+          Color(entry.value),
+        );
+        SharedPreferences.setMockInitialValues({
+          'look_preset_base_selection': ['built-in', preset.name],
+          'theme_mode': preset.themeMode.name,
+          'accent_id': preset.accent.id,
+          'app_look': previousLook(old),
+        });
+        final settings = SettingsProvider();
+        addTearDown(settings.dispose);
+        await settings.load();
+        expect(settings.presetInForce, same(preset), reason: preset.name);
+        expect(settings.look, isNot(old));
+        await settings.update(look: old);
+        await settings.load();
+        expect(settings.look, old, reason: preset.name);
+      }
+    },
+  );
 
   test('only untouched built-in Dark drops Frost on upgrade', () async {
     addTearDown(() => Look.current = Look.defaults);
@@ -170,7 +218,7 @@ void main() {
         'look_preset_base_selection': [source, 'Dark'],
         'theme_mode': 'dark',
         'accent_id': old.accent.id,
-        'app_look': before.toStorage(),
+        'app_look': previousLook(before),
       });
       final settings = SettingsProvider();
       addTearDown(settings.dispose);

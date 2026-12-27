@@ -42,7 +42,7 @@ class LookPreset {
         colours: {
           'dark.islands': 0x8C2C2C31,
           'dark.chatIslands': 0x8C2C2C31,
-          'dark.replyCircle': 0xFF655CD6,
+          'dark.replyCircle': 0xFF61616C,
         },
       ),
     ),
@@ -53,7 +53,7 @@ class LookPreset {
       look: _frosted.withColour(
         Surface.replyCircle,
         Brightness.light,
-        const Color(0xFF7442AE),
+        const Color(0xFF6655B5),
       ),
     ),
     ..._builtInCollection,
@@ -83,7 +83,7 @@ class LookPreset {
     look: _frosted.withColour(
       Surface.replyCircle,
       Brightness.dark,
-      const Color(0xFFD6D9FF),
+      const Color(0xFF6A6691),
     ),
   );
 

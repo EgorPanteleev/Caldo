@@ -24,6 +24,9 @@ import 'tweaks.dart';
 /// `SettingsProvider`, and carried by a backup.
 @immutable
 class Look {
+  /// Kept for preset upgrades only. Equality compares appearances.
+  final num sourceVersion;
+
   /// What each surface draws, first to last ([Surface.stock] for one not
   /// set). One with none reads no copy of anything, which costs nothing.
   final Map<Surface, List<Effect>> _effects;
@@ -61,6 +64,7 @@ class Look {
   final Map<Signal, int> _signals;
 
   const Look({
+    this.sourceVersion = _version,
     Map<Surface, List<Effect>> effects = const {},
     Map<String, int> colours = const {},
     this.cardInk = 1,
@@ -82,7 +86,8 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 11 since tab islands share one style.
+  /// Version 12 distinguishes new colour picks from the original built-in
+  /// reply circles. At 11 tab islands began to share one style.
   /// At 10 the chat list and open chats got their own island surfaces.
   /// At 9 buttons and the island
   /// selection took their settings from pills and chips. At 8 the
@@ -97,7 +102,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 11;
+  static const _version = 12;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -608,6 +613,7 @@ class Look {
       _copySurface('chatListIslands', 'islands', effects, colours, uses);
     }
     final look = Look(
+      sourceVersion: version,
       colours: {
         for (final MapEntry(:key, :value) in colours.entries)
           if (_known.contains(key)) key: value,
@@ -962,6 +968,7 @@ class Look {
     Map<Surface, int>? uses,
     Map<Signal, int>? signals,
   }) => Look(
+    sourceVersion: sourceVersion,
     effects: effects ?? _effects,
     colours: colours ?? _colours,
     cardInk: cardInk ?? this.cardInk,
