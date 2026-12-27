@@ -25,6 +25,7 @@ import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_bubble_frame.dart';
+import 'package:caldo/widgets/chat_reply_indicator.dart';
 import 'package:caldo/widgets/chat_selection.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/desk.dart';
@@ -4264,22 +4265,45 @@ void main() {
         matching: find.byType(ChatBubbleFrame),
       );
       final arrow = find.byIcon(Icons.reply_rounded);
+      final disk = find.descendant(
+        of: find.byType(ChatReplyIndicator),
+        matching: find.byType(CustomPaint),
+      );
+      void expectRipple() {
+        expect(disk, paintsExactlyCountTimes(#drawCircle, 2));
+        expect(
+          disk,
+          paints
+            ..circle(color: AppColors.accent)
+            ..circle(style: PaintingStyle.stroke),
+        );
+      }
+
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
       expect(await pull(39), closeTo(39, .1));
       expect(vibrations, isEmpty);
+      expect(disk, paintsExactlyCountTimes(#drawCircle, 1));
       expect(await pull(40), closeTo(40, .1));
       expect(vibrations, [impact]);
+      await tester.pump(const Duration(milliseconds: 100));
+      expectRipple();
       expect(await pull(64), closeTo(64, .1));
       expect(await pull(96), inExclusiveRange(80, 96));
       expect(await pull(60), closeTo(60, .1));
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
       expect(vibrations, [impact]);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(disk, paintsExactlyCountTimes(#drawCircle, 1));
+      expect(disk, paints..circle(radius: 15, color: AppColors.accent));
 
       // Keep the finger down through a partial retreat and a full one.
       expect(await pull(26), closeTo(26, .1));
+      expect(disk, paints..circle(color: AppColors.darkField));
       expect(vibrations, [impact]);
       await pull(45);
       expect(vibrations, [impact, impact]);
+      await tester.pump(const Duration(milliseconds: 100));
+      expectRipple();
       expect(await pull(6), closeTo(6, .1));
       expect(await pull(0), 0);
       expect(arrow, findsNothing);
