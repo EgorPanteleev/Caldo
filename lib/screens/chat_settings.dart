@@ -967,7 +967,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     return [
       if (kind != null && (kind.rules || _roles.isNotEmpty))
         SettingsRow.compact(
-          icon: Icons.badge_outlined,
+          icon: AgentIcons.roles,
           title: s.agentRoles,
           value: chatRolesLine(s, _roles),
           onTap: changes

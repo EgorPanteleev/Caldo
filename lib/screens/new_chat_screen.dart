@@ -911,7 +911,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         children: [
                           if (kind.rules)
                             SettingsRow.compact(
-                              icon: Icons.badge_outlined,
+                              icon: AgentIcons.roles,
                               title: s.agentRoles,
                               value: chatRolesLine(s, _roles),
                               onTap: () => chooseChatRoles(

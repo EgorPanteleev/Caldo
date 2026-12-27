@@ -609,11 +609,11 @@ const Map<String, Object> es = {
   'editRoles': "Editar roles",
   'noRoles': "Aún no hay roles",
   'noRolesHint':
-      "Un rol es lo que se da a un chat: reglas que sigue, comandos que puede ejecutar y eventos de los que se le avisa. Escríbelos en sus páginas, reúnelos bajo un nombre y da el rol a los chats.",
+      "Crea un rol para usar las mismas reglas, conjuntos de permisos y suscripciones en varios chats.",
   'roleHint':
-      "Reúne reglas, conjuntos de permisos y suscripciones bajo un nombre. Los chats con este rol reciben los cambios de sus reglas y conjuntos en su próximo inicio.",
+      "Los cambios en reglas y permisos se aplican al volver a iniciar el chat.",
   'roleSubscriptionsHint':
-      "Un chat con este rol se suscribe al instante y solo se le avisa de lo que pase desde entonces.",
+      "Las suscripciones se activan al instante y solo cubren eventos nuevos.",
   'deleteRoleQuestion': "¿Eliminar este rol?",
   'deleteRoleHint':
       "Los chats que lo tienen pierden sus reglas, conjuntos y suscripciones.",

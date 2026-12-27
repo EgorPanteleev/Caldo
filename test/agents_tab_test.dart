@@ -7947,7 +7947,7 @@ void main() {
         expect(find.text(role.name), findsOneWidget);
         expect(find.textContaining(kept.name), findsOneWidget);
         await pump(tester, code, const RoleScreen(role: role));
-        expect(find.text(s.keptSubscriptions.toUpperCase()), findsOneWidget);
+        expect(find.text(s.keptSubscriptions), findsOneWidget);
         expect(find.text(rule.name), findsOneWidget);
         await pump(tester, code, const KeptSubscriptionsScreen());
         expect(find.text(kept.name), findsOneWidget);

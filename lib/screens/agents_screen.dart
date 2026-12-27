@@ -26,6 +26,7 @@ import '../widgets/settings_panel.dart';
 import 'agent_catalog_screens.dart';
 import 'agent_chat_widgets.dart';
 import 'agent_labels.dart';
+import 'agent_manage_header.dart';
 import 'agent_routes.dart';
 import 'new_chat_screen.dart';
 import '../widgets/probe_rows.dart';
@@ -781,32 +782,25 @@ class AgentsScreenState extends State<AgentsScreen> {
               ],
             )
           : selection;
+    } else if (!_agents.signedIn) {
+      head = ScreenHeader(title: s.agents, menu: true);
     } else {
-      final add = _canStart && wide;
-      head = LayoutBuilder(
-        builder: (context, box) {
-          // Keep the title and New chat on one line as the pane narrows.
-          final room = box.maxWidth - (add ? 48 : 0);
-          final compact =
-              room < 144 + MediaQuery.textScalerOf(context).scale(14) * 9;
-          return ScreenHeader(
-            title: s.agents,
-            menu: !projectRail,
-            actions: [
-              if (_agents.signedIn)
-                _ManageAgents(
-                  compact: compact,
-                  accounts: _agents.workers.isNotEmpty,
-                ),
-              if (add)
-                IconButton(
-                  icon: Icon(Icons.add, color: p.muted),
-                  tooltip: s.newChat,
-                  onPressed: _new,
-                ),
-            ],
-          );
-        },
+      head = AgentManageHeader(
+        title: s.agents,
+        menu: !projectRail,
+        add: _canStart && wide ? (label: s.newChat, onTap: _new) : null,
+        items: [
+          (AgentIcons.projects, s.agentProjects, () => openProjects(context)),
+          if (_agents.workers.isNotEmpty)
+            (
+              AgentIcons.accounts,
+              s.agentAccounts,
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
+              ),
+            ),
+          (AgentIcons.roles, s.agentRoles, () => openRoles(context)),
+        ],
       );
     }
     final list = AppScaffold(
@@ -1037,75 +1031,6 @@ class _ChatListScrollbarState extends State<_ChatListScrollbar>
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Keep the same destinations together even when the project rail is
-/// visible. Its Edit shortcut still opens Projects directly.
-class _ManageAgents extends StatelessWidget {
-  final bool compact;
-  final bool accounts;
-
-  const _ManageAgents({required this.compact, required this.accounts});
-
-  Future<void> _open(BuildContext context) async {
-    final s = S.of(context);
-    final p = AppTheme.of(context);
-    final box = context.findRenderObject()! as RenderBox;
-    final overlay = Navigator.of(context).overlay!.context.findRenderObject();
-    PopupMenuItem<VoidCallback> item(
-      IconData icon,
-      String label,
-      VoidCallback open,
-    ) => PopupMenuItem(
-      value: open,
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: p.muted),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(label, style: TextStyle(fontSize: 14, color: p.text)),
-          ),
-        ],
-      ),
-    );
-
-    final open = await showCornerMenu<VoidCallback>(
-      context: context,
-      anchor: box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
-      items: [
-        item(AgentIcons.projects, s.agentProjects, () => openProjects(context)),
-        if (accounts)
-          item(
-            AgentIcons.accounts,
-            s.agentAccounts,
-            () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
-            ),
-          ),
-        item(Icons.badge_outlined, s.agentRoles, () => openRoles(context)),
-      ],
-    );
-    if (context.mounted) open?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final label = S.of(context).manageAgents;
-    final p = AppTheme.of(context);
-    if (compact) {
-      return IconButton(
-        tooltip: label,
-        icon: Icon(Icons.tune_rounded, color: p.muted),
-        onPressed: () => _open(context),
-      );
-    }
-    return TextButton.icon(
-      onPressed: () => _open(context),
-      iconAlignment: IconAlignment.end,
-      icon: Icon(Icons.expand_more_rounded, size: 18, color: p.muted),
-      label: Text(label),
     );
   }
 }

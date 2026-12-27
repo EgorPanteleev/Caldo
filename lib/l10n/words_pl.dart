@@ -630,11 +630,11 @@ const Map<String, Object> pl = {
   'editRoles': "Edytuj role",
   'noRoles': "Brak ról",
   'noRolesHint':
-      "Rola to to, co dostaje czat: zasady, których przestrzega, polecenia, które może uruchamiać, i zdarzenia, o których się dowiaduje. Opisz je na ich stronach, zbierz pod jedną nazwą i daj rolę czatom.",
+      "Utwórz rolę, aby używać tych samych zasad, zestawów uprawnień i subskrypcji w wielu czatach.",
   'roleHint':
-      "Zbiera zasady, zestawy uprawnień i subskrypcje pod jedną nazwą. Czaty z tą rolą dostają zmiany jej zasad i zestawów przy następnym uruchomieniu.",
+      "Zmiany zasad i uprawnień zaczną obowiązywać przy następnym uruchomieniu czatu.",
   'roleSubscriptionsHint':
-      "Czat z tą rolą jest subskrybowany od razu i dowiaduje się tylko o tym, co stanie się potem.",
+      "Subskrypcje działają od razu i obejmują tylko nowe zdarzenia.",
   'deleteRoleQuestion': "Usunąć tę rolę?",
   'deleteRoleHint':
       "Czaty, które ją mają, stracą jej zasady, zestawy i subskrypcje.",

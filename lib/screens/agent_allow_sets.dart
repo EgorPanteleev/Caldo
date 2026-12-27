@@ -101,40 +101,6 @@ Future<String?> openAllowSet(BuildContext context, [AllowSet? set]) =>
       context,
     ).push(MaterialPageRoute<String>(builder: (_) => AllowSetScreen(set: set)));
 
-/// The permission sets to choose for a chat, as on its form and in its
-/// settings, with where they are written: a new one made here is chosen.
-List<Widget> allowSetPicks(
-  BuildContext context, {
-  required Set<String> chosen,
-  required ValueChanged<String> onToggle,
-}) {
-  final s = S.of(context);
-  final sets = Agents.instance.allowSets;
-  return [
-    AgentFormSection(s.permissionSets),
-    AgentFormChoices(
-      children: [
-        for (final set in sets)
-          AgentFormChoice(
-            label: set.name,
-            selected: chosen.contains(set.id),
-            onTap: () => onToggle(set.id),
-          ),
-        AgentFormChoice(
-          label: sets.isEmpty ? s.newPermissionSet : s.editPermissionSets,
-          icon: sets.isEmpty ? Icons.add : Icons.edit_outlined,
-          selected: false,
-          onTap: () async {
-            if (sets.isNotEmpty) return openAllowSets(context);
-            final made = await openAllowSet(context);
-            if (made != null) onToggle(made);
-          },
-        ),
-      ],
-    ),
-  ];
-}
-
 class _AllowSetRow extends StatelessWidget {
   final AllowSet set;
 
