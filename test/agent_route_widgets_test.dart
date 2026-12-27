@@ -55,7 +55,9 @@ void main() {
     expect(actions, ['open', 'pick', 'pick']);
   });
 
-  testWidgets('unread badges follow Fields only in dark mode', (tester) async {
+  testWidgets('unread badges match the Schedule panel only in dark mode', (
+    tester,
+  ) async {
     final chat = _chat('unread', 'Example chat');
     Agents.instance.unread.set(chat.id, 8);
     addTearDown(() => Agents.instance.unread.set(chat.id, 0));
@@ -81,17 +83,22 @@ void main() {
     }
 
     final accent = AppAccent.presets.first;
-    await check(AppTheme.dark(accent), AppColors.darkField, Colors.white);
-    final look = Look.defaults.withColour(
-      Surface.field,
-      Brightness.dark,
-      Colors.white,
-    );
-    await check(
-      AppTheme.dark(accent, look: look),
-      Colors.white,
-      AppColors.darkBg,
-    );
+    await check(AppTheme.dark(accent), AppColors.darkPanel, Colors.white);
+    final previous = Look.current;
+    addTearDown(() => Look.current = previous);
+    const translucent = Color(0x80004488);
+    for (final panel in [translucent, Colors.white]) {
+      Look.current = Look.defaults.withColour(
+        Surface.panel,
+        Brightness.dark,
+        panel,
+      );
+      await check(
+        AppTheme.dark(accent, look: Look.current),
+        Color.alphaBlend(panel, AppColors.darkBg),
+        panel == Colors.white ? AppColors.darkBg : Colors.white,
+      );
+    }
     await check(AppTheme.light(accent), const Color(0xff455968), Colors.white);
   });
 
