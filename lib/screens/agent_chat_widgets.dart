@@ -744,19 +744,35 @@ class _ChatUnreadBadgeState extends State<_ChatUnreadBadge> {
       : _UnreadBadge(count: _count);
 }
 
-/// Unread replies and questions under the time. Match Fields in dark
-/// mode and keep the slate badge against the light background.
+/// Unread replies and questions under the time.
 class _UnreadBadge extends StatelessWidget {
   static const size = 22.0;
   final int count;
 
   const _UnreadBadge({required this.count});
 
+  // Match the Schedule panel over Screens without painting grain or
+  // sampling a backdrop for each unread chat.
+  Color _fillOf(BuildContext context) {
+    if (Theme.of(context).brightness == Brightness.light) {
+      return const Color(0xff455968);
+    }
+    final panel = SurfaceBox.drawnOf(
+      context,
+      Surface.panel,
+      colour: AppTheme.of(context).panel,
+    );
+    final fill = panel.effects.isEmpty
+        ? panel.colour
+        : SurfaceBox.fillWithoutNoise(panel);
+    return fill.a == 1
+        ? fill
+        : Color.alphaBlend(fill, SurfaceBox.groundColourOf(context));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final fill = Theme.of(context).brightness == Brightness.dark
-        ? AppTheme.of(context).field
-        : const Color(0xff455968);
+    final fill = _fillOf(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
       child: Container(
