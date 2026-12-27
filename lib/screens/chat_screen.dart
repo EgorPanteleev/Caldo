@@ -2468,6 +2468,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       showChatUsage(
                         island,
                         anchor: anchor,
+                        matchAnchorRadius: !flush,
                         changes: talk == null
                             ? _agents
                             : Listenable.merge([_agents, talk.usage]),
