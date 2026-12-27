@@ -345,9 +345,10 @@ void main() {
     );
   }
 
-  testWidgets('glass mirrors the list edges and averages thin strokes', (
-    tester,
-  ) async {
+  Future<void> checkGlass(WidgetTester tester, {required bool replay}) async {
+    final profile = GlassProfile();
+    GlassProfile.current = profile;
+    addTearDown(() => GlassProfile.current = null);
     tester.view.devicePixelRatio = 3;
     tester.view.physicalSize = const Size(960, 1800);
     addTearDown(tester.view.reset);
@@ -369,6 +370,7 @@ void main() {
                     itemCount: 2,
                     itemBuilder: (_, i) => i == 0
                         ? GlassRow(
+                            replay: replay,
                             child: CustomPaint(
                               size: const Size(320, 600),
                               painter: _FineLines(),
@@ -412,10 +414,16 @@ void main() {
     }
 
     expect(tester.layers.whereType<GlassLayer>().single.sampled, isTrue);
+    expect(replay ? profile.pictures : profile.captures, greaterThan(0));
     final sample = await readPixels();
     expect(sample(0, 0), greaterThan(245));
     expect(sample(319, 599), greaterThan(245));
     expect(sample(160, 288), closeTo(128, 12));
+    // Ink 12 points above or below the join must blur into both strips.
+    for (final x in [48, 272]) {
+      expect(sample(x, 288), greaterThan(30));
+      expect(sample(x, 288), closeTo(sample(x, 287), 10));
+    }
     expect(sample(160, 420), closeTo(128, 16));
 
     // The row did not change, but its foot now blends into the ground.
@@ -423,7 +431,16 @@ void main() {
     await tester.pump();
     final updated = await readPixels();
     expect(updated(160, 599), closeTo(140, 16));
-  });
+  }
+
+  testWidgets(
+    'glass mirrors the list edges and averages thin strokes',
+    (tester) => checkGlass(tester, replay: false),
+  );
+  testWidgets(
+    'replayed strokes blur continuously across strip joins',
+    (tester) => checkGlass(tester, replay: true),
+  );
 
   testWidgets(
     'moving pages have independent samples and an oversized row falls back locally',
@@ -485,9 +502,12 @@ class _FineLines extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final ink = Paint()..color = Colors.white;
     canvas.drawColor(Colors.black, BlendMode.src);
-    // A black/white edge at a strip join, then equal black and white
-    // strokes aligned so a single sample per two points sees only white.
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 320, 288), ink);
+    // A black/white edge at the join and one on either side of it.
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 96, 276), ink);
+    canvas.drawRect(const Rect.fromLTWH(96, 0, 128, 288), ink);
+    canvas.drawRect(const Rect.fromLTWH(224, 300, 96, 50), ink);
+    // Equal black and white strokes aligned so a single sample per two
+    // points sees only white.
     for (var x = 0.5; x < size.width; x += 2) {
       canvas.drawRect(Rect.fromLTWH(x, 350, 1, 150), ink);
     }
