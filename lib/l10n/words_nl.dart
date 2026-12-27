@@ -1101,6 +1101,8 @@ const Map<String, Object> nl = {
   'fx_surface_messageBar': "Berichtenbalk",
   'fx_surface_usageLimit': "Kaart voor gebruikslimiet",
   'fx_surface_sendButton': "Verzendknop",
+  'fx_surface_replyIcon': "Antwoordpictogram",
+  'fx_surface_replyCircle': "Cirkel achter het antwoordpictogram",
   'fx_surface_bubble': "Jouw berichten",
   'fx_surface_chatCards': "Kaarten in de chat",
   'fx_surface_subchatLines': "Verbindingslijnen voor subchats",

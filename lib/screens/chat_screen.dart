@@ -38,6 +38,7 @@ import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_header_glass.dart';
+import '../widgets/chat_reply_indicator.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_tool_rows.dart' show ToolSummary;
 import '../widgets/chat_usage.dart';
@@ -858,7 +859,11 @@ class _ChatScreenState extends State<ChatScreen> {
           value: value,
           child: Row(
             children: [
-              Icon(icon, size: 22),
+              Icon(
+                icon,
+                size: 22,
+                color: value == 'reply' ? replyIconColourOf(context) : null,
+              ),
               const SizedBox(width: 14),
               Flexible(child: Text(label)),
             ],
@@ -1881,6 +1886,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ?.jumpToReply(quote.target),
                                 label: s.chatReply,
                                 icon: Icons.reply_rounded,
+                                iconColour: replyIconColourOf(context),
                                 flush: flush,
                                 onCancel: () => _replyDraft.value = null,
                               ),
@@ -2798,12 +2804,15 @@ class _SelectionActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
+    final ink = AppTheme.of(context).text;
     Widget action(MessageGlyph glyph, String label, VoidCallback? onPressed) =>
         SizedBox(
           width: 40,
           height: _Head.height,
           child: IconButton(
-            color: AppTheme.of(context).text,
+            color: glyph == MessageGlyph.reply
+                ? replyIconColourOf(context) ?? ink
+                : ink,
             tooltip: label,
             icon: MessageActionIcon(glyph),
             onPressed: onPressed,

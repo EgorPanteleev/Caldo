@@ -1077,6 +1077,8 @@ const Map<String, Object> tr = {
   'fx_surface_messageBar': "Mesaj çubuğu",
   'fx_surface_usageLimit': "Kullanım sınırı kartı",
   'fx_surface_sendButton': "Gönder düğmesi",
+  'fx_surface_replyIcon': "Yanıt simgesi",
+  'fx_surface_replyCircle': "Yanıt dairesi",
   'fx_surface_bubble': "Mesajlarınız",
   'fx_surface_chatCards': "Sohbet kartları",
   'fx_surface_subchatLines': "Alt sohbet bağlantı çizgileri",

@@ -1084,6 +1084,8 @@ const Map<String, Object> kk = {
   'fx_surface_messageBar': "Хабар жолағы",
   'fx_surface_usageLimit': "Пайдалану лимитінің карточкасы",
   'fx_surface_sendButton': "Жіберу түймесі",
+  'fx_surface_replyIcon': "Жауап беру белгішесі",
+  'fx_surface_replyCircle': "Жауап беру белгішесінің шеңбері",
   'fx_surface_bubble': "Сіздің хабарламаларыңыз",
   'fx_surface_chatCards': "Чаттағы карточкалар",
   'fx_surface_subchatLines': "Ішкі чаттардың байланыс сызықтары",

@@ -1134,6 +1134,8 @@ const Map<String, Object> be = {
   'fx_surface_messageBar': "Радок паведамлення",
   'fx_surface_usageLimit': "Картка ліміту выкарыстання",
   'fx_surface_sendButton': "Кнопка адпраўкі",
+  'fx_surface_replyIcon': "Значок адказу",
+  'fx_surface_replyCircle': "Круг пад значком адказу",
   'fx_surface_bubble': "Вашы паведамленні",
   'fx_surface_chatCards': "Карткі ў чаце",
   'fx_surface_subchatLines': "Лініі падчатаў",

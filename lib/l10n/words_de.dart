@@ -1105,6 +1105,8 @@ const Map<String, Object> de = {
   'fx_surface_messageBar': "Nachrichtenleiste",
   'fx_surface_usageLimit': "Karte zum Nutzungslimit",
   'fx_surface_sendButton': "Senden-Knopf",
+  'fx_surface_replyIcon': "Antwortsymbol",
+  'fx_surface_replyCircle': "Kreis hinter dem Antwortsymbol",
   'fx_surface_bubble': "Deine Nachrichten",
   'fx_surface_chatCards': "Karten im Chat",
   'fx_surface_subchatLines': "Verbindungslinien für Unterchats",

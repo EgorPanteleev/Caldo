@@ -698,6 +698,7 @@ class ChatMessageContextBar extends StatelessWidget {
   final String text;
   final String label;
   final IconData icon;
+  final Color? iconColour;
   final String? details;
   final Widget? action;
   final VoidCallback? onCancel;
@@ -710,6 +711,7 @@ class ChatMessageContextBar extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onCancel,
+    this.iconColour,
     this.onJump,
     this.details,
     this.action,
@@ -731,7 +733,7 @@ class ChatMessageContextBar extends StatelessWidget {
     final row = Row(
       children: [
         const SizedBox(width: 12),
-        Icon(icon, size: 16, color: ink),
+        Icon(icon, size: 16, color: iconColour ?? ink),
         const SizedBox(width: 8),
         Text(
           label,

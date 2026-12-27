@@ -94,8 +94,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
           for (final surface in Surface.of(group))
             if (surface == Surface.islands)
               _islandsRow(context, s)
-            else if (surface != Surface.islandSelection &&
-                surface != Surface.dayViewSelection &&
+            else if (!_nestedSurfaces.containsValue(surface) &&
                 surface != Surface.chatIslands)
               _surfaceRow(context, look, surface),
         ],
@@ -161,28 +160,49 @@ SettingsRow _islandsRow(BuildContext context, S s) => SettingsRow(
   ),
 );
 
+const _nestedSurfaces = {
+  Surface.islands: Surface.islandSelection,
+  Surface.pills: Surface.dayViewSelection,
+  Surface.replyIcon: Surface.replyCircle,
+};
+
+/// Some defaults follow another colour. Keep an explicit pick even if it
+/// happens to match that colour today.
+String? _defaultLabel(S s, Surface surface) => switch (surface) {
+  Surface.subchatLines => s.fx('subchatProjectColour'),
+  Surface.replyIcon => s.chatDefault,
+  Surface.replyCircle => s.accent,
+  _ => null,
+};
+
+Color _pickerColour(BuildContext context, Look look, Surface surface) {
+  final brightness = Theme.of(context).brightness;
+  return look.colourOf(surface, brightness) ??
+      switch (surface) {
+        Surface.replyIcon => ChatReplyIndicator.defaultInk(
+          look.colourOf(Surface.replyCircle, brightness),
+        ),
+        Surface.replyCircle => AppTheme.accentOf(context).color,
+        _ => look.stockIn(surface, AppTheme.of(context), brightness),
+      };
+}
+
 SettingsRow _surfaceRow(BuildContext context, Look look, Surface surface) {
   final s = S.of(context);
-  final p = AppTheme.of(context);
   final brightness = Theme.of(context).brightness;
-  final projectColour =
-      surface == Surface.subchatLines &&
-      look.colourOf(surface, brightness) == null;
-  final colour = look.colourIn(surface, p, brightness);
+  final label = look.colourSet(surface, brightness)
+      ? null
+      : _defaultLabel(s, surface);
+  final colour = _pickerColour(context, look, surface);
   return SettingsRow(
     icon: _surfaceIcons[surface],
     title: surface.label(s),
     value: [
       ?look.pipelineOf(surface)?.name,
-      if (projectColour)
-        s.fx('subchatProjectColour')
-      else if (surface.coloured)
-        ListStyle.idOf(colour),
+      if (surface.coloured) label ?? ListStyle.idOf(colour),
       if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
     ].join(' · '),
-    trailing: surface.coloured && !projectColour
-        ? _SurfaceSwatch(colour)
-        : null,
+    trailing: surface.coloured && label == null ? _SurfaceSwatch(colour) : null,
     onTap: () => Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => _SurfacePage(surface: surface)),
     ),
@@ -400,6 +420,8 @@ const _surfaceIcons = {
   Surface.actionBars: Icons.undo_rounded,
   Surface.messageBar: Icons.chat_bubble_outline_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,
+  Surface.replyIcon: Icons.reply_rounded,
+  Surface.replyCircle: Icons.circle_outlined,
   Surface.usageLimit: Icons.timelapse_rounded,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.panel: Icons.view_day_outlined,
@@ -467,17 +489,9 @@ class _SurfacePage extends StatelessWidget {
             children: [
               if (surface == Surface.selectedTabIcons)
                 _tabIconStyle(context, settings),
-              if (surface == Surface.islands || surface == Surface.pills)
+              if (_nestedSurfaces[surface] case final nested?)
                 _Group(
-                  children: [
-                    _surfaceRow(
-                      context,
-                      settings.shownLook,
-                      surface == Surface.islands
-                          ? Surface.islandSelection
-                          : Surface.dayViewSelection,
-                    ),
-                  ],
+                  children: [_surfaceRow(context, settings.shownLook, nested)],
                 ),
               if (surface.effects && !colourFirst)
                 ..._pipeline(context, settings),
@@ -638,17 +652,17 @@ class _SurfacePage extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     final look = settings.shownLook;
     final pipeline = look.pipelineOf(surface);
-    final colour = look.colourIn(surface, p, brightness);
+    final colour = _pickerColour(context, look, surface);
     final stock = look.stockIn(surface, p, brightness);
     final base = settings.baseLook;
     final savedPipeline = pipeline == null
         ? null
         : base.presetPipelineFor(pipeline);
     final canRestore = pipeline == null || savedPipeline != null;
-    final projectDefault = surface == Surface.subchatLines;
+    final defaultLabel = _defaultLabel(s, surface);
     String label(Look from, Color drawn) =>
-        projectDefault && from.colourOf(surface, brightness) == null
-        ? s.fx('subchatProjectColour')
+        defaultLabel != null && !from.colourSet(surface, brightness)
+        ? defaultLabel
         : ListStyle.idOf(drawn);
     final back = base.colourIn(
       surface,
@@ -659,9 +673,8 @@ class _SurfacePage extends StatelessWidget {
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
-      // The outlined button is clear at stock. Connectors follow the
-      // project at stock. Both can also use the picker's starting colour.
-      !projectDefault &&
+      // The outlined button is clear at stock.
+      defaultLabel == null &&
               surface != Surface.buttons &&
               pipeline == null &&
               c.toARGB32() == stock.toARGB32()
