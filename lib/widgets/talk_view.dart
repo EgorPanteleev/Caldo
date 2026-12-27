@@ -24,6 +24,7 @@ import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
 import 'chat_bubble_frame.dart';
 import 'chat_bubbles.dart';
+import 'chat_reply_indicator.dart';
 import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
@@ -1852,7 +1853,7 @@ class _RunPull extends AnimationController {
       orElse: () => bounds.entries.first,
     );
     arrow = host.key;
-    top = middle - host.value.top - 12;
+    top = middle - host.value.top - ChatReplyIndicator.extent / 2;
   }
 }
 
@@ -2005,22 +2006,16 @@ class _SwipeReplyState extends State<_SwipeReply>
             fit: StackFit.passthrough,
             clipBehavior: Clip.none,
             children: [
-              Transform.translate(offset: Offset(-pull, 0), child: child),
               if (pull > 0 && (run == null || run.arrow == this.context))
                 Positioned(
                   top: run?.top,
-                  right: 16 + (pull - 24) / 2,
-                  child: ExcludeSemantics(
-                    child: Transform.scale(
-                      scale: min(1.0, pull / _commitDistance),
-                      child: Icon(
-                        Icons.reply_rounded,
-                        size: 24,
-                        color: AppTheme.of(context).muted,
-                      ),
-                    ),
+                  right: 16 + (pull - ChatReplyIndicator.extent) / 2,
+                  child: ChatReplyIndicator(
+                    reveal: min(1.0, pull / _commitDistance),
+                    returning: _pull.isAnimating,
                   ),
                 ),
+              Transform.translate(offset: Offset(-pull, 0), child: child),
             ],
           );
         },
