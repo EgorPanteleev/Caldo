@@ -519,6 +519,7 @@ const Map<String, Object> en = {
   'vaultOtherNote':
       "What it opens moves into this vault, under this vault's password.",
   'agents': "Agents",
+  'manageAgents': "Manage",
   'newChat': "New chat",
   'chatCreate': "Create",
   'offlineTask': "Offline task",

@@ -559,6 +559,7 @@ const Map<String, Object> uk = {
   'vaultOtherNote':
       "Усе, що він відкриє, перейде до цього сейфа, під пароль цього сейфа.",
   'agents': "Агенти",
+  'manageAgents': "Керування",
   'newChat': "Новий чат",
   'chatCreate': "Створити",
   'offlineTask': "Завдання офлайн",

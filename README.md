@@ -193,7 +193,7 @@ This rollout narrows the listed requests. The existing account session and Caldo
 
 ### Project repositories and worker folders
 
-Update the worker on each computer before using portable sources. In **Agents → Edit projects**, enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.
+Update the worker on each computer before using portable sources. Open **Agents → Manage → Projects** or use **Edit projects** in the desktop sidebar. Choose a project and enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.
 
 Save the project. On the first chat or task start on each computer, review **Project folders**. Tap a path to browse folders on that computer or enter an absolute path or one starting with `~/`. **Already cloned** means Caldo found a matching checkout. **Will clone on save** marks an unused path. Only Save starts a clone. For named folders, select an existing directory. Browsing requires an updated worker. Older workers can check pasted paths on Save and clone to their suggested destinations. Review or change these choices later in **Edit project → Folders on each computer**. A Git checkout needs a matching `origin` and a commit to start from. New chats get separate worktrees. Non-Git folders are shared directly.
 
