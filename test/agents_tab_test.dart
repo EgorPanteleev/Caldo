@@ -4234,9 +4234,12 @@ void main() {
       );
       final quote = Agents.instance.replyDraftOf(id);
       final messenger = tester.binding.defaultBinaryMessenger;
-      var vibrations = 0;
+      const impact = 'HapticFeedbackType.heavyImpact';
+      final vibrations = <Object?>[];
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'HapticFeedback.vibrate') vibrations++;
+        if (call.method == 'HapticFeedback.vibrate') {
+          vibrations.add(call.arguments);
+        }
         return null;
       });
       addTearDown(
@@ -4263,17 +4266,29 @@ void main() {
       final arrow = find.byIcon(Icons.reply_rounded);
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
       expect(await pull(39), closeTo(31, .1));
-      expect(vibrations, 0);
+      expect(vibrations, isEmpty);
       expect(await pull(40), closeTo(32, .1));
-      expect(vibrations, 1);
+      expect(vibrations, [impact]);
       expect(await pull(60), greaterThan(32));
       expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
-      expect(vibrations, 1);
+      expect(vibrations, [impact]);
+
+      // Keep the finger down through a partial retreat and a full one.
+      expect(await pull(26), closeTo(18, .1));
+      expect(vibrations, [impact]);
+      await pull(45);
+      expect(vibrations, [impact, impact]);
+      expect(await pull(6), 0);
+      expect(arrow, findsNothing);
+      await pull(39);
+      expect(vibrations, [impact, impact]);
+      await pull(40);
+      expect(vibrations, [impact, impact, impact]);
       expect(quote.value, isNull);
       await finger.up();
       await tester.pump();
       expect(quote.value?.text, words);
-      expect(vibrations, 1);
+      expect(vibrations, [impact, impact, impact]);
       await tester.pump(const Duration(milliseconds: 50));
       expect(center.dx - tester.getCenter(message).dx, inExclusiveRange(0, 30));
       await tester.pump(const Duration(milliseconds: 200));
