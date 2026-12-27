@@ -96,7 +96,7 @@ void main() {
     expect(find.widgetWithText(TaskCard, 'Pay rent'), findsOneWidget);
     expect(find.widgetWithText(TaskCard, 'Gym'), findsNothing);
     expect(find.byType(CardGlass), findsNothing);
-    expect(find.byKey(taskCardTintKey), findsOneWidget);
+    expect(find.byKey(taskCardTintKey), findsNothing);
     expect(find.text('All day'), findsNothing);
     final card = tester.getRect(find.byType(TaskCard));
     final block = tester.getRect(

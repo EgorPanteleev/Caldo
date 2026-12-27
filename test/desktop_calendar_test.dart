@@ -121,7 +121,7 @@ void main() {
     expect(tester.getTopRight(row).dx, list.right - 4);
     expect(
       find.descendant(of: row, matching: find.byKey(taskCardTintKey)),
-      findsOneWidget,
+      findsNothing,
     );
     await drainReads(tester);
   }, variant: linux);
