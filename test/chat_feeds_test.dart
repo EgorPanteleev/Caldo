@@ -17,6 +17,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactory, databaseFactoryFfi, sqfliteFfiInit;
 import 'package:supabase/supabase.dart';
 
+import 'support/widget_chat_cache.dart';
+
 void main() {
   setUpAll(() {
     sqfliteFfiInit();
@@ -89,6 +91,203 @@ void main() {
     if (closeAtTeardown) addTearDown(feed.dispose);
     return feed;
   }
+
+  Widget transcript(TalkFeed feed, {ChatUnread? unread, double top = 56}) =>
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(
+            feed: feed,
+            unread: unread,
+            padding: EdgeInsets.only(top: top),
+            working: false,
+            onAnswer: (_, _, _) {},
+          ),
+        ),
+      );
+
+  testWidgets(
+    'a partially visible answer stays put across chat switches and incoming replies',
+    (tester) async {
+      final feed = TalkFeed.held('a', [
+        for (var i = 0; i < 30; i++)
+          ChatItem.fromJson(
+            row(
+              'm$i',
+              i,
+              i == 22 ? 'Start\n\n${'More words\n\n' * 40}End' : 'Message $i',
+            ),
+          ),
+      ]);
+      final other = TalkFeed.held('b', [
+        ChatItem.fromJson(row('m22', 22, 'Other conversation')),
+      ]);
+      addTearDown(feed.dispose);
+      addTearDown(other.dispose);
+      await tester.pumpWidget(transcript(feed));
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent - 900.25);
+      await tester.pumpAndSettle();
+      final message = find.byKey(const ValueKey('m22')).first;
+      final y = tester.getTopLeft(message).dy;
+      expect(y, lessThan(0));
+      expect(tester.getBottomLeft(message).dy, greaterThan(600));
+      await tester.pumpWidget(transcript(other));
+      await tester.pumpAndSettle();
+      expect(feed.place?.id, 'm22');
+      expect(find.text('Other conversation'), findsOneWidget);
+      feed.hearItem(row('new', 30, 'Later reply'));
+      await tester.pumpWidget(transcript(feed, top: 72));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(message).dy, closeTo(y + 16, 0.01));
+      expect(find.text('Later reply'), findsNothing);
+      final back = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      back.jumpTo(back.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      expect(feed.place, isNull);
+    },
+  );
+
+  testWidgets('a moved unread divider leaves the visible answer in place', (
+    tester,
+  ) async {
+    final key = ChatUnread.seenKey('viewed');
+    SharedPreferences.setMockInitialValues({key: 9});
+    final counts = ChatUnread()..set('viewed', 30);
+    final feed = TalkFeed.held('viewed', [
+      for (var i = 0; i < 40; i++)
+        ChatItem.fromJson(row('m$i', i, 'Message $i\n\nline\n\nline\n\nline')),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(transcript(feed, unread: counts));
+    await tester.pumpAndSettle();
+    final answer = find.textContaining('Message 10');
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(scroll.offset + 63.25);
+    await tester.pumpAndSettle();
+    final top = tester.getTopLeft(answer).dy;
+    expect(feed.place?.id, 'm10');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(key), inInclusiveRange(11, 20));
+    await counts.read('viewed', 35, left: 4);
+    await tester.pumpWidget(transcript(feed, unread: counts));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(answer).dy, closeTo(top, 0.01));
+    expect(find.text('4'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(prefs.getInt(key), 35);
+    expect(counts.of('viewed'), 4);
+  });
+
+  testWidgets('a deleted anchor falls back to the first unread answer', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({ChatUnread.seenKey('viewed'): 39});
+    final counts = ChatUnread()..set('viewed', 20);
+    final feed = TalkFeed.held('viewed', [
+      for (var i = 0; i < 60; i++)
+        ChatItem.fromJson(row('m$i', i, 'Message $i')),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(transcript(feed));
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(scroll.position.minScrollExtent + 200);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    final saved = feed.place!;
+    expect(saved.seq, lessThan(39));
+    await feed.applyDeletion([
+      feed.items.singleWhere((item) => item.id == saved.id),
+    ]);
+    await tester.pumpWidget(transcript(feed, unread: counts));
+    await tester.pumpAndSettle();
+    expect(find.text('20 new since you left').hitTestable(), findsOneWidget);
+    expect(find.text('Message 40').hitTestable(), findsOneWidget);
+    expect(find.text('Message 59').hitTestable(), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'a distant place survives closing the cache and reopening offline',
+    (tester) async {
+      late TalkFeed feed;
+      late ChatHistoryCache cache;
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      Map<String, dynamic> message(int i) => row('m$i', i, 'Message $i');
+      await tester.runAsync(() async {
+        final root = await Directory.systemTemp.createTemp('caldo-position');
+        cache = WidgetChatCache(root.path);
+        addTearDown(() async {
+          await cache.close();
+          await root.delete(recursive: true);
+        });
+        feed = await open(cache, (query) async {
+          final before = query['seq'] == null
+              ? 401
+              : int.parse(query['seq']!.split('.').last);
+          final limit = int.parse(query['limit']!);
+          return [
+            for (var i = before - 1; i >= 0 && i >= before - limit; i--)
+              message(i),
+          ];
+        }, closeAtTeardown: false);
+        await feed.readBack(seq: 0);
+        await feed.findingPlace;
+      });
+      await tester.pumpWidget(transcript(feed));
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(scroll.position.minScrollExtent + 1940.75);
+      await tester.pumpAndSettle();
+      final visible = find.textContaining('Message ').hitTestable().first;
+      final y = tester.getTopLeft(visible).dy;
+      final label = tester.widget<Text>(visible).data!;
+      await tester.pumpWidget(const SizedBox());
+      expect(feed.place, isNotNull);
+      final saved = feed.place!;
+      expect(saved.seq, lessThan(100));
+      await tester.runAsync(() async {
+        feed.dispose();
+        await cache.close();
+        expect(await cache.readPlace(owner, 'different'), isNull);
+        expect(await cache.readPlace('other', 'viewed'), isNull);
+        feed = await open(
+          cache,
+          (_) async => throw const SocketException('offline'),
+        );
+        await feed.findingPlace;
+        await feed.cacheReady;
+        expect(feed.items.length, lessThanOrEqualTo(100));
+      });
+      await tester.pumpWidget(transcript(feed));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text(label)).dy, closeTo(y, 0.01));
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        final gap = feed.gapsBefore.single;
+        final after = feed.items[gap - 1].seq;
+        await feed.fillGap(after);
+        expect(feed.items[gap].seq, after + 1);
+        await cache.forget(owner, 'viewed');
+        expect(await cache.readPlace(owner, 'viewed'), isNull);
+      });
+    },
+  );
 
   test('large disk history waits for the slide and keeps live edits', () async {
     final root = await Directory.systemTemp.createTemp('caldo-opening');
@@ -625,7 +824,7 @@ void main() {
           final root = await Directory.systemTemp.createTemp(
             'caldo-unread-gap',
           );
-          final cache = ChatHistoryCache(root: Future.value(root.path));
+          final cache = WidgetChatCache(root.path);
           addTearDown(() async {
             if (!latest.isCompleted) latest.complete();
             if (!older.isCompleted) older.complete();
@@ -699,7 +898,7 @@ void main() {
     late TalkFeed feed;
     await tester.runAsync(() async {
       final root = await Directory.systemTemp.createTemp('caldo-break');
-      final cache = ChatHistoryCache(root: Future.value(root.path));
+      final cache = WidgetChatCache(root.path);
       final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
       await cache.rememberItems(owner, 'viewed', [
         for (final seq in [1, 21])

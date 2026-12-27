@@ -34,6 +34,17 @@ String? chatCacheOwner(SupabaseClient? client) {
   return user == null ? null : chatCacheKey([client!.storage.url, user]);
 }
 
+/// A device's place in a conversation, independent of the shared read marker.
+/// The offset is measured from the bottom of the floating header.
+typedef ChatPlace = ({
+  String id,
+  int seq,
+  double offset,
+  Set<String> open,
+  Set<String> openRuns,
+  Set<String> shutRuns,
+});
+
 /// Device-only copies of opened conversations, outside task backups. Only
 /// decode the page being read, even after scrolling through a long chat.
 class ChatHistoryCache {
@@ -57,6 +68,8 @@ class ChatHistoryCache {
     final db = await openDatabase(
       p.join(dir.path, 'history.db'),
       version: 1,
+      onOpen: (db) => db.execute("""CREATE TABLE IF NOT EXISTS places (
+        owner TEXT, chat TEXT, data TEXT, PRIMARY KEY(owner, chat))"""),
       onCreate: (db, _) async {
         await db.execute('''CREATE TABLE chats (
           owner TEXT, chat TEXT, data TEXT, PRIMARY KEY(owner, chat))''');
@@ -141,10 +154,62 @@ class ChatHistoryCache {
     });
   }
 
+  Future<ChatPlace?> readPlace(String owner, String chat) async {
+    await _writes;
+    return _run<ChatPlace?>(null, (db) async {
+      final rows = await db.query(
+        'places',
+        columns: ['data'],
+        where: 'owner = ? AND chat = ?',
+        whereArgs: [
+          owner,
+          chatCacheKey([chat]),
+        ],
+      );
+      return _decode<ChatPlace>(
+        rows.map((row) => row['data']),
+        (data) => (
+          id: data['id'] as String,
+          seq: data['seq'] as int,
+          offset: (data['offset'] as num).toDouble(),
+          open: Set<String>.from(data['open'] as List),
+          openRuns: Set<String>.from(data['openRuns'] as List),
+          shutRuns: Set<String>.from(data['shutRuns'] as List),
+        ),
+      ).firstOrNull;
+    });
+  }
+
+  Future<void> rememberPlace(String owner, String chat, ChatPlace? place) =>
+      _write((db) async {
+        final key = chatCacheKey([chat]);
+        if (place == null) {
+          await db.delete(
+            'places',
+            where: 'owner = ? AND chat = ?',
+            whereArgs: [owner, key],
+          );
+          return;
+        }
+        await db.insert('places', {
+          'owner': owner,
+          'chat': key,
+          'data': jsonEncode({
+            'id': place.id,
+            'seq': place.seq,
+            'offset': place.offset,
+            'open': place.open.toList(),
+            'openRuns': place.openRuns.toList(),
+            'shutRuns': place.shutRuns.toList(),
+          }),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+
   Future<List<ChatItem>> readItems(
     String owner,
     String chat, {
     ChatItem? before,
+    int? from,
     int limit = 50,
   }) async {
     await _writes;
@@ -155,19 +220,23 @@ class ChatHistoryCache {
         where: [
           'owner = ?',
           'chat = ?',
+          if (from != null) 'seq >= ?',
           if (before != null) 'seq <= ? AND (seq < ? OR id < ?)',
         ].join(' AND '),
         whereArgs: [
           owner,
           chatCacheKey([chat]),
+          ?from,
           if (before != null) ...[before.seq, before.seq, before.id],
         ],
-        orderBy: 'seq DESC, id DESC',
+        orderBy: from == null ? 'seq DESC, id DESC' : 'seq, id',
         limit: limit,
       );
       // A single tool result can outweigh the whole page of text. Keep
       // large JSON parses off the UI isolate during navigation and scroll.
-      final data = [for (final row in rows.reversed) row['data']];
+      final data = [
+        for (final row in from == null ? rows.reversed : rows) row['data'],
+      ];
       final size = data.whereType<String>().fold<int>(
         0,
         (n, s) => n + s.length,
@@ -267,7 +336,7 @@ class ChatHistoryCache {
       owner,
       chatCacheKey([chat]),
     ];
-    for (final table in ['chats', 'items']) {
+    for (final table in ['chats', 'items', 'places']) {
       batch.delete(table, where: 'owner = ? AND chat = ?', whereArgs: args);
     }
     await batch.commit(noResult: true);

@@ -39,6 +39,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
 import 'package:supabase/supabase.dart';
 import 'package:xterm/xterm.dart';
 
+import 'support/widget_chat_cache.dart';
+
 /// What a talk said, as the worker would have sent it on.
 class _Heard implements TalkSink {
   final items = <String, (String, Map<String, Object?>)>{};
@@ -2603,7 +2605,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             final root = await Directory.systemTemp.createTemp(
               'caldo-cold-unread',
             );
-            final disk = ChatHistoryCache(root: Future.value(root.path));
+            final disk = WidgetChatCache(root.path);
             final client = SupabaseClient(
               'https://cache.invalid',
               'anon',
