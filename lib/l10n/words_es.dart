@@ -538,6 +538,7 @@ const Map<String, Object> es = {
   'vaultOtherNote':
       "Lo que abra pasará a esta caja fuerte, con la contraseña de esta.",
   'agents': "Agentes",
+  'manageAgents': "Gestionar",
   'newChat': "Nuevo chat",
   'chatCreate': "Crear",
   'offlineTask': "Tarea sin conexión",

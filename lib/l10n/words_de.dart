@@ -543,6 +543,7 @@ const Map<String, Object> de = {
   'vaultOtherNote':
       "Was es öffnet, kommt in diesen Tresor, unter dessen Passwort.",
   'agents': "Agenten",
+  'manageAgents': "Verwalten",
   'newChat': "Neuer Chat",
   'chatCreate': "Anlegen",
   'offlineTask': "Offline-Aufgabe",

@@ -559,6 +559,7 @@ const Map<String, Object> pl = {
   'vaultOtherNote':
       "To, co otworzy, trafi do tego sejfu, pod hasło tego sejfu.",
   'agents': "Agenci",
+  'manageAgents': "Zarządzaj",
   'newChat': "Nowy czat",
   'chatCreate': "Utwórz",
   'offlineTask': "Zadanie offline",

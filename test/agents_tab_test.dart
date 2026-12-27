@@ -1060,6 +1060,78 @@ void main() {
       expect(limitsLine(s, usage), '${s.usageWeekShort} 42%');
     });
 
+    testWidgets('Manage opens Projects and Roles before the first worker', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..loaded = true;
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..loaded = false;
+      });
+      await pump(tester, 'en', const AgentsScreen());
+
+      for (final (label, screen) in [
+        (s.agentProjects, ProjectsScreen),
+        (s.agentRoles, RolesScreen),
+      ]) {
+        await tester.tap(find.text(s.manageAgents));
+        await tester.pumpAndSettle();
+        expect(find.text(s.agentAccounts), findsNothing);
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsNothing);
+      }
+    });
+
+    testWidgets(
+      'a narrow Linux chat list keeps Manage beside New chat',
+      (tester) async {
+        final s = S.forCode('en');
+        final agents = Agents.instance
+          ..signedInForTest = true
+          ..loaded = true
+          ..workers = [
+            AgentWorker(
+              id: 'desk',
+              name: 'Desk',
+              seenAt: DateTime.now(),
+              dirs: const [],
+              agents: const [AgentKind(id: 'codex', label: 'Codex')],
+            ),
+          ];
+        addTearDown(() {
+          agents
+            ..signedInForTest = null
+            ..loaded = false;
+        });
+        await pump(tester, 'en', const AgentsScreen(), wide: true);
+        expect(find.text(s.manageAgents), findsOneWidget);
+        final add = find.byTooltip(s.newChat);
+        final top = tester.getCenter(add).dy;
+        await tester.drag(find.byKey(agentsDividerKey), const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        final manage = find.byTooltip(s.manageAgents);
+        expect(tester.getCenter(manage).dy, top);
+        expect(tester.getCenter(add).dy, top);
+        await tester.tap(manage);
+        await tester.pumpAndSettle();
+        expect(find.text(s.agentProjects), findsOneWidget);
+        expect(find.text(s.agentAccounts), findsOneWidget);
+        expect(find.text(s.agentRoles), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text(s.agentRoles), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
     testWidgets('lends the tab bar its plus for a new chat', (tester) async {
       final s = S.forCode('en');
       final now = DateTime.now();
@@ -1110,6 +1182,7 @@ void main() {
       await tester.longPress(find.text('Alpha'));
       await tester.pump();
       expect(foot.open, isNull);
+      expect(find.text(s.manageAgents), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pump();
       expect(foot.open, isNotNull);
@@ -7772,6 +7845,7 @@ void main() {
         // Not signed in, as in a test: the tab says how to be.
         await pump(tester, code, const AgentsScreen());
         expect(find.text(s.agentsSignIn), findsOneWidget);
+        expect(find.text(s.manageAgents), findsNothing);
 
         Agents.instance.workers = [
           AgentWorker(

@@ -554,6 +554,7 @@ const Map<String, Object> be = {
   'vaultOtherNote':
       "Усё, што ён адчыніць, пяройдзе ў гэты сейф, пад пароль гэтага сейфа.",
   'agents': "Агенты",
+  'manageAgents': "Кіраванне",
   'newChat': "Новы чат",
   'chatCreate': "Стварыць",
   'offlineTask': "Задача афлайн",

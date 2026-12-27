@@ -539,6 +539,7 @@ const Map<String, Object> nl = {
   'vaultOtherNote':
       "Wat het opent, gaat naar deze kluis, onder het wachtwoord van deze kluis.",
   'agents': "Agents",
+  'manageAgents': "Beheren",
   'newChat': "Nieuwe chat",
   'chatCreate': "Aanmaken",
   'offlineTask': "Offline taak",

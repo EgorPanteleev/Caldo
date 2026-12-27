@@ -782,57 +782,30 @@ class AgentsScreenState extends State<AgentsScreen> {
             )
           : selection;
     } else {
-      final actions = <Widget>[
-        if (_agents.signedIn && !wide)
-          IconButton(
-            icon: Icon(AgentIcons.projects, color: p.muted),
-            tooltip: s.agentProjects,
-            onPressed: () => openProjects(context),
-          ),
-        if (_agents.signedIn && _agents.workers.isNotEmpty)
-          IconButton(
-            icon: Icon(AgentIcons.accounts, color: p.muted),
-            tooltip: s.agentAccounts,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
-            ),
-          ),
-        if (_agents.signedIn)
-          IconButton(
-            icon: Icon(Icons.badge_outlined, color: p.muted),
-            tooltip: s.agentRoles,
-            onPressed: () => openRoles(context),
-          ),
-        if (_canStart && wide)
-          IconButton(
-            icon: Icon(Icons.add, color: p.muted),
-            tooltip: s.newChat,
-            onPressed: _new,
-          ),
-      ];
+      final add = _canStart && wide;
       head = LayoutBuilder(
         builder: (context, box) {
-          // Leave room for the title when the divider narrows this pane.
-          final stack = wide && box.maxWidth < 102 + 48 * actions.length;
-          final title = ScreenHeader(
+          // Keep the title and New chat on one line as the pane narrows.
+          final room = box.maxWidth - (add ? 48 : 0);
+          final compact =
+              room < 144 + MediaQuery.textScalerOf(context).scale(14) * 9;
+          return ScreenHeader(
             title: s.agents,
             menu: !projectRail,
-            actions: stack ? const [] : [...actions, const SizedBox(width: 6)],
+            actions: [
+              if (_agents.signedIn)
+                _ManageAgents(
+                  compact: compact,
+                  accounts: _agents.workers.isNotEmpty,
+                ),
+              if (add)
+                IconButton(
+                  icon: Icon(Icons.add, color: p.muted),
+                  tooltip: s.newChat,
+                  onPressed: _new,
+                ),
+            ],
           );
-          return stack
-              ? Column(
-                  children: [
-                    title,
-                    SizedBox(
-                      width: double.infinity,
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        children: actions,
-                      ),
-                    ),
-                  ],
-                )
-              : title;
         },
       );
     }
@@ -1068,6 +1041,75 @@ class _ChatListScrollbarState extends State<_ChatListScrollbar>
   }
 }
 
+/// Keep the same destinations together even when the project rail is
+/// visible. Its Edit shortcut still opens Projects directly.
+class _ManageAgents extends StatelessWidget {
+  final bool compact;
+  final bool accounts;
+
+  const _ManageAgents({required this.compact, required this.accounts});
+
+  Future<void> _open(BuildContext context) async {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject();
+    PopupMenuItem<VoidCallback> item(
+      IconData icon,
+      String label,
+      VoidCallback open,
+    ) => PopupMenuItem(
+      value: open,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: p.muted),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(label, style: TextStyle(fontSize: 14, color: p.text)),
+          ),
+        ],
+      ),
+    );
+
+    final open = await showCornerMenu<VoidCallback>(
+      context: context,
+      anchor: box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+      items: [
+        item(AgentIcons.projects, s.agentProjects, () => openProjects(context)),
+        if (accounts)
+          item(
+            AgentIcons.accounts,
+            s.agentAccounts,
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
+            ),
+          ),
+        item(Icons.badge_outlined, s.agentRoles, () => openRoles(context)),
+      ],
+    );
+    if (context.mounted) open?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = S.of(context).manageAgents;
+    final p = AppTheme.of(context);
+    if (compact) {
+      return IconButton(
+        tooltip: label,
+        icon: Icon(Icons.tune_rounded, color: p.muted),
+        onPressed: () => _open(context),
+      );
+    }
+    return TextButton.icon(
+      onPressed: () => _open(context),
+      iconAlignment: IconAlignment.end,
+      icon: Icon(Icons.expand_more_rounded, size: 18, color: p.muted),
+      label: Text(label),
+    );
+  }
+}
+
 /// The wide layout gives the filters their own scrollable column. Keep
 /// Edit available even before the first project has been created.
 class _ProjectRail extends StatelessWidget {
@@ -1229,7 +1271,7 @@ class _ProjectButton extends StatelessWidget {
 /// each project, after a dot in its colour, across the whole track. It
 /// floats over the chats off the head's glass ([GlassTop.below]), whole, or
 /// frosting them where the track is a glass ([Island.onGround]).
-/// Editing them stays the head's button.
+/// Manage opens the project editor separately from filtering.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;

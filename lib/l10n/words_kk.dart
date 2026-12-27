@@ -526,6 +526,7 @@ const Map<String, Object> kk = {
   'vaultOtherNote':
       "Ол ашқанның бәрі осы сейфке, осы сейфтің құпиясөзімен көшеді.",
   'agents': "Агенттер",
+  'manageAgents': "Басқару",
   'newChat': "Жаңа чат",
   'chatCreate': "Жасау",
   'offlineTask': "Офлайн тапсырма",
