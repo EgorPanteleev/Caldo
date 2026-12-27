@@ -412,18 +412,7 @@ class TalkViewState extends State<TalkView>
       return false;
     }
     final through = seen.seq ?? _seenBy(feed, seen.since);
-    // TranscriptLayout.newAt skips outgoing rows and may fold the first
-    // agent item into an earlier run. Check the whole path to that item.
-    var previous = through;
-    for (final item in feed.items) {
-      if (item.seq <= through) continue;
-      if (TalkFeed.pending(item)) break;
-      if (item.seq > previous + 1 && !feed.reaches(seq: previous)) {
-        return false;
-      }
-      if (item.kind != 'user') break;
-      previous = item.seq;
-    }
+    if (!feed.continuousToReply(through)) return false;
     if (widget.unread!.unreadOf(feed.chat) > 0 &&
         !feed.items.any((item) => item.seq > through && item.countsAsUnread)) {
       return false;
@@ -1690,12 +1679,6 @@ class TalkViewState extends State<TalkView>
           : S.of(context).chatCarriedOn,
       error: false,
       icon: Icons.play_arrow_rounded,
-    ),
-    // What the agent was told of an edit, shown as a note of it.
-    'user' when item.body['edit'] != null => _Note(
-      text: S.of(context).chatEditedNote(item.text.trim().split('\n').first),
-      error: false,
-      icon: Icons.edit_outlined,
     ),
     'user' => OutgoingChatBubble(
       alignment: _outgoingAlignment,

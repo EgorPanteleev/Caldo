@@ -467,6 +467,47 @@ void main() {
   );
 
   test(
+    'cached edit notices cover their positions without adding rows',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-edits');
+      addTearDown(() => root.delete(recursive: true));
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      addTearDown(cache.close);
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      await cache.rememberItems(owner, 'viewed', [
+        const ChatItem(
+          id: 'u1',
+          seq: 1,
+          kind: 'user',
+          body: {'text': 'Corrected', 'edited': true},
+        ),
+        const ChatItem(
+          id: 'u2',
+          seq: 2,
+          kind: 'user',
+          body: {'text': 'See https://old.invalid', 'edit': 'u1'},
+        ),
+        ChatItem.fromJson(row('reply', 3, 'Reply')),
+        ChatItem.fromJson(row('later', 5, 'Later')),
+      ]);
+      final feed = await open(
+        cache,
+        (_) async => throw const SocketException('offline'),
+      );
+      await feed.cacheReady;
+      expect(feed.items.map((item) => item.text), [
+        'Corrected',
+        'Reply',
+        'Later',
+      ]);
+      expect(feed.loadedShared, isEmpty);
+      expect(feed.continuousToReply(1), isTrue);
+      expect(feed.continuousToReply(3), isFalse);
+      expect(feed.gapsBefore, {2});
+    },
+  );
+
+  test(
     'offline history skips deleted pages without showing false gaps',
     () async {
       final root = await Directory.systemTemp.createTemp('caldo-deleted-pages');
