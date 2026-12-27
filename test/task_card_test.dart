@@ -2,10 +2,12 @@ import 'package:caldo/l10n/strings.dart';
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   final list = TaskList(id: 1, name: 'Work', createdAt: 0);
@@ -77,7 +79,7 @@ void main() {
   }
 
   testWidgets(
-    'Schedule keeps the checkbox colour as the row tint fades out and back',
+    'Schedule keeps the checkbox colour without a glow when ticking and undoing',
     (tester) async {
       const color = Color(0xFF80C8FF);
       for (final done in [false, true, false]) {
@@ -87,19 +89,11 @@ void main() {
         expect((tick.border as Border).top.color, color);
         expect(tick.color!.withValues(alpha: 1), color);
         await tester.pumpAndSettle();
-        final box = tester.widget<AnimatedContainer>(
-          find.byKey(taskCardTintKey),
-        );
-        final tint = (box.decoration as BoxDecoration).gradient;
+        expect(find.byKey(taskCardTintKey), findsNothing);
         if (done) {
-          expect(tint, isNull);
           expect(square(tester).color, color);
           expect(markDrawn(tester), 1);
         } else {
-          expect(
-            (tint as RadialGradient).colors.first,
-            color.withValues(alpha: 0.10),
-          );
           expect(square(tester).color!.a, 0);
         }
       }
@@ -195,6 +189,42 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(markDrawn(tester), 1);
+  });
+
+  testWidgets('selection strengthens the card fill without a blurred edge', (
+    tester,
+  ) async {
+    final task = Task(id: 1, listId: 1, title: 'Ship', createdAt: 0);
+    final selection = Selection();
+    addTearDown(selection.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChangeNotifierProvider.value(
+            value: selection,
+            child: TaskCard(
+              task: task,
+              list: list,
+              onTap: () {},
+              onToggle: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final open = cardInk(tester);
+    selection.toggle(task);
+    await tester.pumpAndSettle();
+    expect(cardInk(tester).a, greaterThan(open.a));
+    expect(
+      tester.renderObject(find.byType(TaskCard)),
+      isNot(
+        paints..something(
+          (method, args) =>
+              method == #drawRRect && (args[1] as Paint).maskFilter != null,
+        ),
+      ),
+    );
   });
 
   testWidgets('the card sinks into the ground over the same moment', (

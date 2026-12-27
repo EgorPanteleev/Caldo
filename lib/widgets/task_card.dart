@@ -232,7 +232,6 @@ class TaskCard extends StatelessWidget {
                   style: TextStyle(color: timeColor, fontSize: 15),
                 )
               : null,
-          tint: task.done ? null : color,
         );
       }
       return Row(
@@ -310,10 +309,6 @@ class TaskCard extends StatelessWidget {
                     ? TaskCard.doneInkOf(TaskCard.doneInk)
                     : TaskCard.inkOf(TaskCard.ink + (picked ? 0.1 : 0)),
               ),
-              // A picked-out card is lit in its own colour: a soft glow
-              // round it, outside only — under the translucent ink a
-              // shadow would cloud the card itself.
-              glow: color.withValues(alpha: picked ? 0.5 : 0),
             ),
             // The rim is the task's colour, the edge of the pane; picked
             // out, it is lifted towards white rather than turned white: a
@@ -362,8 +357,7 @@ class TaskCard extends StatelessWidget {
       // half, while its height only closes over the whole. Both at once
       // read as the card being squashed rather than taken away.
       builder: (context, t, card) => ClipRect(
-        // Only while it is going: at rest the clip would cut a picked-out
-        // card's glow off flat along its top, where it has no margin.
+        // Clip the shrinking gap only while the card is leaving.
         clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
         child: Align(
           alignment: Alignment.topCenter,
@@ -422,12 +416,11 @@ class _ScheduleRow extends StatelessWidget {
     required this.details,
     this.flag,
     this.time,
-    required this.tint,
+    this.tint,
   });
 
-  // Stretch just the paint under the title. The focal point stays near
-  // the checkbox and the gradient ends before the flag and time.
-  Widget _fade() => SizedBox(
+  // Only calendar entries have a tint behind the icon and title.
+  Widget _fade(Color color) => SizedBox(
     width: 240,
     height: 44,
     child: FittedBox(
@@ -439,16 +432,11 @@ class _ScheduleRow extends StatelessWidget {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          gradient: tint == null
-              ? null
-              : RadialGradient(
-                  focal: const AlignmentDirectional(-0.65, 0),
-                  colors: [
-                    tint!.withValues(alpha: 0.10),
-                    tint!.withValues(alpha: 0),
-                  ],
-                  stops: const [0.20, 1],
-                ),
+          gradient: RadialGradient(
+            focal: const AlignmentDirectional(-0.65, 0),
+            colors: [color.withValues(alpha: 0.10), color.withValues(alpha: 0)],
+            stops: const [0.20, 1],
+          ),
         ),
       ),
     ),
@@ -482,10 +470,12 @@ class _ScheduleRow extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Stack(
-          alignment: AlignmentDirectional.centerStart,
-          children: [_fade(), _content()],
-        ),
+        child: tint == null
+            ? _content()
+            : Stack(
+                alignment: AlignmentDirectional.centerStart,
+                children: [_fade(tint!), _content()],
+              ),
       ),
       if (flag != null) ...[const SizedBox(width: 10), flag!],
       if (time != null) ...[
@@ -1235,21 +1225,17 @@ class _DoneDividerState extends State<DoneDivider>
   }
 }
 
-/// The pane a card is drawn on: its ink, the cards' effects over it and,
-/// picked out, a glow round it.
+/// A standalone card’s fill and surface effects.
 class CardPane extends Decoration {
   /// The fill, the task's colour at its ink.
   final Color ink;
-
-  /// The glow round a picked-out card; transparent for none.
-  final Color glow;
 
   /// The look's corners and the cards' effects when it was made, so a
   /// change of either is a change of the pane.
   final double radius;
   final List<Effect> effects;
 
-  CardPane({required this.ink, this.glow = Colors.transparent})
+  CardPane({required this.ink})
     : radius = TaskCard.radius,
       // As a glass the cards' effects are drawn under the pane, over
       // what passes under it ([CardGlass]).
@@ -1257,10 +1243,8 @@ class CardPane extends Decoration {
           ? const []
           : Look.current.effectsOf(Surface.cards);
 
-  static CardPane lerp(CardPane a, CardPane b, double t) => CardPane(
-    ink: Color.lerp(a.ink, b.ink, t)!,
-    glow: Color.lerp(a.glow, b.glow, t)!,
-  );
+  static CardPane lerp(CardPane a, CardPane b, double t) =>
+      CardPane(ink: Color.lerp(a.ink, b.ink, t)!);
 
   @override
   Decoration? lerpFrom(Decoration? a, double t) =>
@@ -1285,12 +1269,11 @@ class CardPane extends Decoration {
   bool operator ==(Object other) =>
       other is CardPane &&
       other.ink == ink &&
-      other.glow == glow &&
       other.radius == radius &&
       listEquals(other.effects, effects);
 
   @override
-  int get hashCode => Object.hash(ink, glow, radius, Object.hashAll(effects));
+  int get hashCode => Object.hash(ink, radius, Object.hashAll(effects));
 }
 
 /// [child], a card, on the cards' glass when they are made one: their
@@ -1382,21 +1365,10 @@ class _CardPanePainter extends BoxPainter {
     super.dispose();
   }
 
-  /// As a [BoxShadow] of blur radius 14 would have it.
-  static final _glowSigma = Shadow.convertRadiusToSigma(14);
-
   @override
   void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
     final rect = offset & configuration.size!;
     final shape = pane._shape(rect);
-    if (pane.glow.a > 0) {
-      canvas.drawRRect(
-        shape,
-        Paint()
-          ..color = pane.glow
-          ..maskFilter = MaskFilter.blur(BlurStyle.outer, _glowSigma),
-      );
-    }
     // A pane with no effects is its shape filled, which needs no clip:
     // a clip is drawn into the stencil and drawn out again, for each card
     // on every frame of a scroll.

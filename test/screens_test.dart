@@ -264,27 +264,15 @@ void main() {
     expect(tester.getCenter(clock).dy, tester.getCenter(ship).dy);
 
     for (final row in [ship, pack]) {
-      final tint = inRow(row, taskCardTintKey);
-      final task = tester.widget<TaskCard>(row);
-      final box =
-          tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
-      final gradient = box.gradient as RadialGradient;
-      expect(
-        gradient.colors.first,
-        task.list!.style.color.withValues(alpha: 0.10),
-      );
-      expect(gradient.colors.last.a, 0);
+      expect(inRow(row, taskCardTintKey), findsNothing);
       final tick = tester.getRect(inRow(row, taskCardTickKey));
       expect(tick.size, const Size.square(44));
-      final fade = tester.getRect(tint);
-      final title = tester.getRect(find.text(task.task.title));
-      expect(fade.centerLeft, tick.centerLeft);
-      expect(fade.height, tick.height);
-      expect(fade.right, greaterThan(title.center.dx));
+      final title = tester.getRect(
+        find.text(tester.widget<TaskCard>(row).task.title),
+      );
+      expect(title.left, tick.right + 4);
       if (row == ship) {
-        expect(fade.right, lessThan(tester.getTopLeft(clock).dx));
-      } else {
-        expect(fade.width, closeTo(240, 0.01));
+        expect(title.right, lessThan(tester.getTopLeft(clock).dx));
       }
     }
 
@@ -362,7 +350,12 @@ void main() {
           find.descendant(of: row, matching: find.byKey(taskCardTintKey));
       final tint = tintOf(holiday);
       final fade = tester.getRect(tint);
-      expect(fade.left, tester.getRect(tintOf(taskRow)).left);
+      expect(tintOf(taskRow), findsNothing);
+      final tick = find.descendant(
+        of: taskRow,
+        matching: find.byKey(taskCardTickKey),
+      );
+      expect(fade.left, tester.getTopLeft(tick).dx);
       expect(
         fade.contains(tester.getCenter(find.byIcon(Icons.cake_outlined))),
         isTrue,
@@ -3105,9 +3098,8 @@ void main() {
     expect(tester.getTopRight(clock).dx, bounds.right - 14);
     final tick = tester.getRect(inside(find.byKey(taskCardTickKey)));
     expect(tick.size, const Size.square(44));
-    final fade = tester.getRect(inside(find.byKey(taskCardTintKey)));
-    expect(fade.centerLeft, tick.centerLeft);
-    expect(fade.right, lessThan(tester.getTopLeft(clock).dx));
+    expect(inside(find.byKey(taskCardTintKey)), findsNothing);
+    expect(tick.right, lessThan(tester.getTopLeft(clock).dx));
   }
 
   testWidgets('picking a day in the opened month opens it on top', (
