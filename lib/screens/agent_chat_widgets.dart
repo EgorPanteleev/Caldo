@@ -744,9 +744,8 @@ class _ChatUnreadBadgeState extends State<_ChatUnreadBadge> {
       : _UnreadBadge(count: _count);
 }
 
-/// How many of the agent's words and questions came since the chat was
-/// last read here: under its time, on the right, as a messenger's list
-/// has it — slate with white figures, as asked against Telegram's.
+/// Unread replies and questions under the time. Match Fields in dark
+/// mode and keep the slate badge against the light background.
 class _UnreadBadge extends StatelessWidget {
   static const size = 22.0;
   final int count;
@@ -754,28 +753,30 @@ class _UnreadBadge extends StatelessWidget {
   const _UnreadBadge({required this.count});
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsetsDirectional.only(start: 8),
-    child: Container(
-      constraints: const BoxConstraints(minWidth: size),
-      height: size,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: const ShapeDecoration(
-        color: Color(0xff455968),
-        shape: StadiumBorder(),
-      ),
-      child: Text(
-        count > 999 ? '999+' : '$count',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          height: 1,
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).brightness == Brightness.dark
+        ? AppTheme.of(context).field
+        : const Color(0xff455968);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: size),
+        height: size,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
+        child: Text(
+          count > 999 ? '999+' : '$count',
+          style: TextStyle(
+            color: ListStyle.markOn(fill),
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            height: 1,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// "Caldo · Waiting for you · Claude · opus": [chat]'s project in the
