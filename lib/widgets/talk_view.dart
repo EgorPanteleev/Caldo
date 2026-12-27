@@ -1879,7 +1879,7 @@ class _SwipeReplyState extends State<_SwipeReply>
   static const _stretch = 24.0;
   late final AnimationController _pull;
   Offset? _start;
-  bool _didVibrate = false;
+  bool _fullyRevealed = false;
 
   @override
   void initState() {
@@ -1932,10 +1932,10 @@ class _SwipeReplyState extends State<_SwipeReply>
     // Follow the finger until the arrow is visible, then ease into resistance.
     final pull = max(0.0, travel.dx - slop);
     final extra = pull - _reveal;
-    if (extra >= 0 && !_didVibrate) {
-      _didVibrate = true;
-      unawaited(HapticFeedback.selectionClick());
+    if (extra >= 0 && !_fullyRevealed) {
+      unawaited(HapticFeedback.heavyImpact());
     }
+    _fullyRevealed = extra >= 0;
     if (MediaQuery.disableAnimationsOf(context)) return;
     _pull.value = extra <= 0
         ? pull
@@ -1990,7 +1990,7 @@ class _SwipeReplyState extends State<_SwipeReply>
                   run.centreArrow();
                 }
                 _start = details.globalPosition;
-                _didVibrate = false;
+                _fullyRevealed = false;
               }
               ..onUpdate = _update
               ..onEnd = _end
