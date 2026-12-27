@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../presentation/tool_edit.dart';
 import '../presentation/transcript_layout.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
+import 'chat_diff.dart';
 import 'chat_working_dot.dart';
 import 'markdown_text.dart';
 import 'surface_box.dart';
@@ -15,17 +17,23 @@ class ToolSummary {
   final String names;
   final bool failed;
 
+  final LineChanges changes;
+
   String get text => '$count · $names';
 
-  const ToolSummary._(this.count, this.names, this.failed);
+  const ToolSummary._(this.count, this.names, this.failed, this.changes);
 
   factory ToolSummary(S s, TranscriptRun run) {
     final counts = <String, int>{};
+    var changes = const LineChanges(0, 0);
     var total = 0;
     var failed = false;
     for (final item in run.items) {
       if (item.kind != 'tool') continue;
       total++;
+      for (final edit in ToolEdit.of(item.body)) {
+        changes += edit.changes;
+      }
       failed |= item.body['failed'] == true;
       final name = '${item.body['name']}';
       counts[name] = (counts[name] ?? 0) + 1;
@@ -38,6 +46,7 @@ class ToolSummary {
       run.running ? s.chatRunningTools(total) : s.chatRanTools(total),
       names,
       failed,
+      changes,
     );
   }
 }
@@ -94,6 +103,7 @@ class ChatToolRow extends StatelessWidget {
   final String line;
   final String detail;
   final String output;
+  final ToolEdit? edit;
   final bool done;
   final bool failed;
   final bool open;
@@ -109,6 +119,7 @@ class ChatToolRow extends StatelessWidget {
     required this.line,
     required this.detail,
     required this.output,
+    this.edit,
     required this.done,
     required this.failed,
     required this.open,
@@ -119,14 +130,17 @@ class ChatToolRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final file = edit;
+    final expandable = (file?.patch ?? detail).isNotEmpty || output.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Line(
           icon: _iconOf(name),
           name: name,
-          line: line,
-          onTap: detail.isEmpty && output.isEmpty ? null : () => onTap(context),
+          line: file?.path ?? line,
+          path: file != null,
+          onTap: expandable ? () => onTap(context) : null,
           open: open,
           trailing: !done
               ? ChatWorkingDot(pulse: pulse)
@@ -136,6 +150,8 @@ class ChatToolRow extends StatelessWidget {
                   size: 15,
                   color: AppColors.danger,
                 )
+              : file != null && !file.changes.empty
+              ? ChatChangeCount(file.changes)
               : null,
         ),
         if (onAllow != null)
@@ -163,9 +179,9 @@ class ChatToolRow extends StatelessWidget {
               ),
             ),
           ),
-        if (open && (detail.isNotEmpty || output.isNotEmpty))
+        if (open && expandable)
           Padding(
-            padding: const EdgeInsets.fromLTRB(26, 6, 0, 2),
+            padding: EdgeInsets.fromLTRB(file == null ? 26 : 0, 6, 0, 2),
             child: SurfaceBox(
               surface: Surface.chatCards,
               radius: BorderRadius.circular(8),
@@ -174,23 +190,37 @@ class ChatToolRow extends StatelessWidget {
                 constraints: const BoxConstraints(maxHeight: 320),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
+                  border: file == null ? null : Border.all(color: p.border),
                 ),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Text(
-                      [
-                        if (detail.isNotEmpty) detail,
-                        if (output.isNotEmpty) output,
-                      ].join('\n\n'),
-                      style: TextStyle(
-                        fontFamily: MarkdownText.mono,
-                        fontSize: 11.5,
-                        height: 1.4,
-                        color: failed ? AppColors.danger : p.muted,
-                      ),
-                    ),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (file != null) ChatDiff(file),
+                      if (file == null || output.isNotEmpty)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: EdgeInsets.fromLTRB(
+                            10,
+                            file == null ? 0 : 8,
+                            10,
+                            0,
+                          ),
+                          child: Text(
+                            [
+                              if (file == null && detail.isNotEmpty) detail,
+                              if (output.isNotEmpty) output,
+                            ].join('\n\n'),
+                            style: TextStyle(
+                              fontFamily: MarkdownText.mono,
+                              fontSize: 11.5,
+                              height: 1.4,
+                              color: failed ? AppColors.danger : p.muted,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -221,6 +251,7 @@ class _Line extends StatelessWidget {
   final VoidCallback? onTap;
   final bool open;
   final Widget? trailing;
+  final bool path;
 
   const _Line({
     required this.icon,
@@ -229,6 +260,7 @@ class _Line extends StatelessWidget {
     required this.onTap,
     required this.open,
     this.trailing,
+    this.path = false,
   });
 
   @override
@@ -244,25 +276,41 @@ class _Line extends StatelessWidget {
         fontWeight: FontWeight.w600,
       ),
     );
-    Widget row(Widget label) => Row(
+    final description = Text(
+      line,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: path ? p.muted : p.faint,
+        fontSize: 12,
+        fontFamily: MarkdownText.mono,
+      ),
+    );
+    Widget row(Widget label, double room) => Row(
       children: [
         Icon(icon, size: 16, color: p.faint),
         const SizedBox(width: 10),
         label,
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            line,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: p.faint,
-              fontSize: 12,
-              fontFamily: MarkdownText.mono,
-            ),
-          ),
+          child: path
+              ? Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: description,
+                  ),
+                )
+              : description,
         ),
-        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: room * .48),
+            child: trailing!,
+          ),
+        ],
         if (onTap != null)
           Icon(
             open
@@ -279,12 +327,18 @@ class _Line extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: LayoutBuilder(
-          builder: (_, box) => row(
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
-              child: label,
-            ),
-          ),
+          builder: (_, box) {
+            final room = (box.maxWidth - 60).clamp(0.0, box.maxWidth);
+            return row(
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: trailing == null ? box.maxWidth * .6 : room * .52,
+                ),
+                child: label,
+              ),
+              room,
+            );
+          },
         ),
       ),
     );

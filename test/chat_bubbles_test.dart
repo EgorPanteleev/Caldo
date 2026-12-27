@@ -7,6 +7,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
+import 'package:caldo/widgets/chat_diff.dart';
 import 'package:caldo/widgets/chat_tool_rows.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -645,6 +646,147 @@ void main() {
     expect(find.text('Ran 3 tools'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('a run totals the whole patch and opens each file separately', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final feed = TalkFeed.held('patch', [
+      const ChatItem(
+        id: 'r',
+        seq: 1,
+        kind: 'tool',
+        body: {'name': 'Read', 'done': true, 'line': 'file'},
+      ),
+      ChatItem(
+        id: 'e',
+        seq: 2,
+        kind: 'tool',
+        at: DateTime(2026, 12, 26, 14, 32),
+        body: {
+          'name': 'Edit',
+          'done': true,
+          'line': 'a.dart, b.dart',
+          'detail': 'legacy',
+          'edits': [
+            {
+              'path': 'a.dart',
+              'added': 2,
+              'removed': 1,
+              'patch': '@@ -42 +42 @@\n-old\n+new\n+${'long ' * 60}',
+            },
+            {
+              'path': 'b.dart',
+              'added': 100,
+              'removed': 0,
+              'patch': '@@ -0 +1 @@\n+first\n…',
+            },
+          ],
+        },
+      ),
+      const ChatItem(id: 'done', seq: 3, kind: 'text', body: {'text': 'Done'}),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        TalkView(
+          feed: feed,
+          working: false,
+          onAnswer: (_, _, _) {},
+          padding: const EdgeInsets.only(bottom: 260),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+102'), findsOneWidget);
+    expect(find.text('-1'), findsOneWidget);
+    expect(find.text('a.dart'), findsNothing);
+    await tester.tap(find.text('Ran 2 tools'));
+    await tester.pumpAndSettle();
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.text('+100'), findsOneWidget);
+    expect(find.byType(ChatDiff), findsNothing);
+    final path = find.text('a.dart');
+    final top = tester.getTopLeft(path).dy;
+    await tester.tap(path);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(path).dy, closeTo(top, 1));
+    expect(find.text('42  -  old'), findsOneWidget);
+    expect(find.text('42  +  new'), findsOneWidget);
+    expect(find.text('legacy'), findsNothing);
+    final left = tester.getTopLeft(find.text('42  +  new')).dx;
+    await tester.drag(find.byType(ChatDiff), const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('42  +  new')).dx, lessThan(left));
+    await tester.tap(find.text('b.dart'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatDiff), findsNWidgets(2));
+    expect(find.text('1  +  first'), findsOneWidget);
+    await tester.tap(path);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatDiff), findsOneWidget);
+    expect(find.text('1  +  first'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'a narrow pane keeps long edit counts beside the timestamp',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final feed = TalkFeed.held('narrow', [
+        const ChatItem(
+          id: 'r',
+          seq: 1,
+          kind: 'tool',
+          body: {'name': 'Read', 'done': true, 'line': 'file'},
+        ),
+        ChatItem(
+          id: 'e',
+          seq: 2,
+          kind: 'tool',
+          at: DateTime(2026, 12, 26, 14, 32),
+          body: {
+            'name': 'Edit',
+            'done': true,
+            'edits': [
+              {
+                'path': 'a.dart',
+                'added': 12345,
+                'removed': 67890,
+                'patch': '@@ -1 +1 @@\n-old\n+new\n…',
+              },
+            ],
+          },
+        ),
+        const ChatItem(
+          id: 'done',
+          seq: 3,
+          kind: 'text',
+          body: {'text': 'Done'},
+        ),
+      ]);
+      addTearDown(feed.dispose);
+      await tester.pumpWidget(
+        host(
+          Desk(
+            wide: true,
+            child: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('+12345'), findsOneWidget);
+      expect(find.text('-67890'), findsOneWidget);
+      expect(tester.getSize(find.text('+12345')).height, greaterThan(0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('a tool row renders details and invokes its host toggle', (
     tester,

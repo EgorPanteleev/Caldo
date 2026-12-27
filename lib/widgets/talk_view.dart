@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/allows.dart' show refusedByAuto;
 import '../models/chat_quote.dart';
+import '../presentation/tool_edit.dart';
 import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
 import '../services/chat_cache.dart' show ChatPlace;
@@ -25,6 +26,7 @@ import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
 import 'chat_bubble_frame.dart';
 import 'chat_bubbles.dart';
+import 'chat_diff.dart';
 import 'chat_reply_indicator.dart';
 import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
@@ -865,11 +867,13 @@ class TalkViewState extends State<TalkView>
     ChatItem item,
     int index, {
     bool? runOpen,
+    String? fileId,
   }) {
+    final id = fileId ?? item.id;
     final box = row.findRenderObject()! as RenderBox;
     final viewport = RenderAbstractViewport.of(box);
     final anchor = (
-      id: item.id,
+      id: id,
       key: GlobalKey(),
       top: box.localToGlobal(Offset.zero, ancestor: viewport).dy,
       run: runOpen != null,
@@ -891,8 +895,8 @@ class TalkViewState extends State<TalkView>
       } else if (runOpen == false) {
         _openRuns.add(item.id);
         _shutRuns.remove(item.id);
-      } else if (!_open.remove(item.id)) {
-        _open.add(item.id);
+      } else if (!_open.remove(id)) {
+        _open.add(id);
       }
     });
     if (runOpen != null) unawaited(_animateRun(item.id, open: !runOpen));
@@ -956,9 +960,9 @@ class TalkViewState extends State<TalkView>
     return top.isFinite ? top - anchor.top : 0;
   }
 
-  Key? _toolAnchorKey(ChatItem item, {required bool run}) {
+  Key? _toolAnchorKey(String id, {required bool run}) {
     final anchor = _toolAnchor;
-    return anchor != null && anchor.id == item.id && anchor.run == run
+    return anchor != null && anchor.id == id && anchor.run == run
         ? anchor.key
         : null;
   }
@@ -1421,7 +1425,7 @@ class TalkViewState extends State<TalkView>
                 children: [
                   _RunHead(
                     pulse: _pulse,
-                    key: _toolAnchorKey(item, run: true),
+                    key: _toolAnchorKey(item.id, run: true),
                     run: run,
                     open: open,
                     onTap: (row) {
@@ -1678,6 +1682,32 @@ class TalkViewState extends State<TalkView>
     );
   }
 
+  Widget _toolRows(ChatItem item, int index) {
+    final edits = ToolEdit.of(item.body);
+    Widget row(String id, ToolEdit? edit) => ChatToolRow(
+      pulse: _pulse,
+      key: _toolAnchorKey(id, run: false),
+      name: '${item.body['name']}',
+      line: '${item.body['line'] ?? ''}',
+      edit: edit,
+      detail: '${item.body['detail'] ?? ''}'.trim(),
+      output: '${item.body['output'] ?? ''}'.trim(),
+      done: item.body['done'] == true,
+      failed: item.body['failed'] == true,
+      open: _open.contains(id),
+      onTap: (row) => _toggleTool(row, item, index, fileId: id),
+      onAllow: widget.onAllow == null || !refusedByAuto(item.body)
+          ? null
+          : () => widget.onAllow!(item),
+    );
+    if (edits.length <= 1) return row(item.id, edits.firstOrNull);
+    return Column(
+      children: [
+        for (final (i, edit) in edits.indexed) row('${item.id}:file:$i', edit),
+      ],
+    );
+  }
+
   Widget _shown(
     ChatItem item,
     int i,
@@ -1718,21 +1748,7 @@ class TalkViewState extends State<TalkView>
       open: _open.contains(item.id),
       onTap: () => _toggle(item.id),
     ),
-    'tool' => ChatToolRow(
-      pulse: _pulse,
-      key: _toolAnchorKey(item, run: false),
-      name: '${item.body['name']}',
-      line: '${item.body['line'] ?? ''}',
-      detail: '${item.body['detail'] ?? ''}'.trim(),
-      output: '${item.body['output'] ?? ''}'.trim(),
-      done: item.body['done'] == true,
-      failed: item.body['failed'] == true,
-      open: _open.contains(item.id),
-      onTap: (row) => _toggleTool(row, item, i),
-      onAllow: widget.onAllow == null || !refusedByAuto(item.body)
-          ? null
-          : () => widget.onAllow!(item),
-    ),
+    'tool' => _toolRows(item, i),
     'ask' when item.body['questions'] is List => _Questions(
       body: item.body,
       onAnswer: (choice, answers) => widget.onAnswer(item.id, choice, answers),
@@ -3071,35 +3087,7 @@ class _RunHead extends StatelessWidget {
               const SizedBox(width: 4),
               Flexible(
                 fit: compact ? FlexFit.loose : FlexFit.tight,
-                child: LayoutBuilder(
-                  builder: (_, box) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: box.maxWidth),
-                        child: Text(
-                          summary.count,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      Flexible(
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 8),
-                          child: Text(
-                            summary.names,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.muted, fontSize: 13),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                child: _RunLabel(summary),
               ),
               if (run.running || summary.failed) const SizedBox(width: 8),
               if (run.running)
@@ -3126,6 +3114,70 @@ class _RunHead extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RunLabel extends StatelessWidget {
+  final ToolSummary summary;
+
+  const _RunLabel(this.summary);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final label = LayoutBuilder(
+      builder: (_, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth),
+            child: Text(
+              summary.count,
+              style: TextStyle(
+                color: p.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8),
+              child: Text(
+                summary.names,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (summary.changes.empty) return label;
+    final count = ChatChangeCount(summary.changes);
+    return LayoutBuilder(
+      builder: (_, box) {
+        // Keep the tool count readable in a narrow split pane or at large type.
+        if (box.maxWidth < MediaQuery.textScalerOf(context).scale(168)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [label, count],
+          );
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: label),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * .42),
+              child: count,
+            ),
+          ],
+        );
+      },
     );
   }
 }
