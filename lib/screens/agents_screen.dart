@@ -867,12 +867,10 @@ class AgentsScreenState extends State<AgentsScreen> {
       );
     } else {
       head = AgentManageHeader(
-        onSearch: searchChats,
         title: s.agents,
         menu: !projectRail,
         add: _canStart && wide ? (label: s.newChat, onTap: _new) : null,
-        items: [
-          (AgentIcons.projects, s.agentProjects, () => openProjects(context)),
+        actions: [
           if (_agents.workers.isNotEmpty)
             (
               AgentIcons.accounts,
@@ -881,6 +879,10 @@ class AgentsScreenState extends State<AgentsScreen> {
                 MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
               ),
             ),
+          (Icons.search, s.searchChats, searchChats),
+        ],
+        items: [
+          (AgentIcons.projects, s.agentProjects, () => openProjects(context)),
           (AgentIcons.roles, s.agentRoles, () => openRoles(context)),
         ],
       );

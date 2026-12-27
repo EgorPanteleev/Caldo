@@ -1073,6 +1073,7 @@ void main() {
           ..loaded = false;
       });
       await pump(tester, 'en', const AgentsScreen());
+      expect(find.byTooltip(s.agentAccounts), findsNothing);
 
       for (final (label, screen) in [
         (s.agentProjects, ProjectsScreen),
@@ -1080,6 +1081,8 @@ void main() {
       ]) {
         await tester.tap(find.byTooltip(s.manageAgents));
         await tester.pumpAndSettle();
+        expect(find.byIcon(AgentIcons.projects), findsOneWidget);
+        expect(find.byIcon(AgentIcons.roles), findsOneWidget);
         expect(find.text(s.agentAccounts), findsNothing);
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
@@ -1091,7 +1094,7 @@ void main() {
     });
 
     testWidgets(
-      'a narrow Linux chat list keeps Manage beside New chat',
+      'a narrow Linux chat list keeps Accounts beside Search and Manage',
       (tester) async {
         final s = S.forCode('en');
         final agents = Agents.instance
@@ -1119,13 +1122,20 @@ void main() {
         await tester.drag(find.byKey(agentsDividerKey), const Offset(-300, 0));
         await tester.pumpAndSettle();
         final manage = find.byTooltip(s.manageAgents);
+        final accounts = find.byTooltip(s.agentAccounts).hitTestable();
+        expect(tester.getCenter(accounts).dy, top);
+        expect(
+          tester.getTopLeft(accounts).dx -
+              tester.getTopLeft(find.text(s.agents)).dx,
+          greaterThanOrEqualTo(64),
+        );
         expect(tester.getCenter(manage).dy, top);
         expect(tester.getCenter(find.byTooltip(s.searchChats)).dy, top);
         expect(tester.getCenter(add).dy, top);
         await tester.tap(manage);
         await tester.pumpAndSettle();
         expect(find.text(s.agentProjects), findsOneWidget);
-        expect(find.text(s.agentAccounts), findsOneWidget);
+        expect(find.text(s.agentAccounts), findsNothing);
         expect(find.text(s.agentRoles), findsOneWidget);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
