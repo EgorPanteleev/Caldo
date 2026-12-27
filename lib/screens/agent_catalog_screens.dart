@@ -53,6 +53,6 @@ part 'agent_workers.dart';
 abstract final class AgentIcons {
   static const projects = IconData(0xe0d7, fontFamily: 'Lucide');
   static const accounts = IconData(0xe462, fontFamily: 'Lucide');
-  static const roles = Icons.layers_outlined;
+  static const roles = IconData(0xe5d5, fontFamily: 'Lucide');
   static const workers = IconData(0xe153, fontFamily: 'Lucide');
 }
