@@ -59,6 +59,7 @@ void main() {
   final ended = {...chat, 'id': 'ended', 'state': 'ended'};
   final finished = {...chat, 'id': 'finished', 'state': 'finished'};
   Completer<void>? catalogs;
+  Completer<String>? loginState;
   Completer<void>? openingReply;
   Completer<void>? sendReply;
   Completer<void>? startReply;
@@ -122,7 +123,7 @@ void main() {
               'id': 'extra',
               'worker_id': 'desk',
               'agent': 'codex',
-              'state': 'ready',
+              'state': await loginState?.future ?? 'ready',
             },
           ]);
         }
@@ -177,6 +178,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     online = true;
     catalogs = null;
+    loginState = null;
     openingReply = null;
     sendReply = null;
     startReply = null;
@@ -311,6 +313,90 @@ void main() {
     },
   );
 
+  Future<String> createChat(WidgetTester tester) async {
+    final s = S.forCode('en');
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [S.delegate],
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: const NewChatScreen(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(s.chatCreate));
+    await pumpUntil(
+      tester,
+      () => find.byType(ChatScreen).evaluate().isNotEmpty,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    return tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
+  }
+
+  void rememberLogin() {
+    expect(agents.account('extra')?.ready, isTrue);
+    SharedPreferences.setMockInitialValues({
+      'agents_last': jsonEncode({
+        'worker': 'desk',
+        'agent': 'codex',
+        'account': 'extra',
+      }),
+    });
+  }
+
+  testWidgets(
+    'a cached ready login must still pass the account refresh before sending',
+    (tester) async {
+      final s = S.forCode('en');
+      rememberLogin();
+      final refresh = loginState = Completer<String>();
+      final id = await createChat(tester);
+      expect(agents.chat(id)?.account, 'extra');
+      expect(agents.chat(id)?.roles, isEmpty);
+      await tester.enterText(find.byType(TextField), 'Keep this local');
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('Keep this local', findRichText: true),
+        findsWidgets,
+      );
+      expect(openings, isEmpty);
+      expect(attempts, isEmpty);
+
+      refresh.complete('signed_out');
+      await pumpUntil(tester, () => agents.chat(id)?.state == ChatState.failed);
+      expect(agents.canLaunch(id), isFalse);
+      expect(openings, isEmpty);
+      expect(attempts, isEmpty);
+      expect(controls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      agents.disableChatOutbox();
+      await tester.pump(const Duration(seconds: 15));
+    },
+  );
+
+  testWidgets('a lost insert reply retries the verified opening unchanged', (
+    tester,
+  ) async {
+    rememberLogin();
+    final first = openingReply = Completer<void>();
+    final id = await createChat(tester);
+    await pumpUntil(tester, () => openings.isNotEmpty);
+    expect(openings.single['account'], 'extra');
+    openingReply = null;
+    loginState = Completer<String>()..complete('signed_out');
+    first.completeError(http.ClientException('Lost reply'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    await pumpUntil(tester, () => agents.canLaunch(id));
+    expect(openings, hasLength(2));
+    expect(openings.last, openings.first);
+    expect(controls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    agents.disableChatOutbox();
+    await tester.pump(const Duration(seconds: 15));
+  });
+
   testWidgets('Create and Send work before account and role reads finish', (
     tester,
   ) async {
@@ -331,21 +417,7 @@ void main() {
       ..rules = const [];
     final stalled = catalogs = Completer<void>();
     online = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: const [S.delegate],
-        theme: AppTheme.dark(AppAccent.presets.first),
-        home: const NewChatScreen(),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text(s.chatCreate));
-    await pumpUntil(
-      tester,
-      () => find.byType(ChatScreen).evaluate().isNotEmpty,
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    final id = tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
+    final id = await createChat(tester);
     expect(agents.canLaunch(id), isFalse);
     final field = find.byType(TextField);
     for (final text in ['First', 'Second']) {
