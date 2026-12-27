@@ -5930,7 +5930,7 @@ void main() {
         await openShell(tester);
         const symbols = ['_', '~', '|', '&', r'$'];
         for (final key in [
-          find.text('-'),
+          find.text('.'),
           find.byIcon(Icons.code_rounded),
           for (final symbol in symbols) find.text(symbol),
           find.text('⇧tab'),
@@ -5947,7 +5947,7 @@ void main() {
           await tester.pump();
         }
         expect(sent, [
-          ('keys', '-'),
+          ('keys', '.'),
           for (final symbol in symbols) ('keys', symbol),
           ('keys', '\x1b[Z'),
           ('keys', '\t'),
@@ -6174,8 +6174,10 @@ void main() {
           await tester.tap(find.text('/'));
           expect(input.text, 'cd ~/src');
           expect(input.selection.extentOffset, 5);
+          await tester.tap(find.text('.'));
+          expect(input.text, 'cd ~/.src');
           await tester.tap(erase);
-          expect(input.text, 'cd ~src');
+          expect(input.text, 'cd ~/src');
           expect(sent, isEmpty);
           await tester.enterText(field, 'echo 👩‍💻');
           await tester.tap(erase);

@@ -157,7 +157,7 @@ class _TerminalKeysState extends State<TerminalKeys> {
             symbol('&'),
             symbol(r'$'),
           ] else ...[
-            symbol('-'),
+            symbol('.'),
             input == null
                 ? backspace
                 : (s.chatAsTerminal, Icons.terminal_rounded, shell.onPrompt),
