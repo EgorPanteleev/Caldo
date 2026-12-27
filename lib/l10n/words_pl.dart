@@ -560,6 +560,7 @@ const Map<String, Object> pl = {
       "To, co otworzy, trafi do tego sejfu, pod hasło tego sejfu.",
   'agents': "Agenci",
   'manageAgents': "Zarządzaj",
+  'searchChats': "Szukaj czatów",
   'newChat': "Nowy czat",
   'chatCreate': "Utwórz",
   'offlineTask': "Zadanie offline",

@@ -539,6 +539,7 @@ const Map<String, Object> es = {
       "Lo que abra pasará a esta caja fuerte, con la contraseña de esta.",
   'agents': "Agentes",
   'manageAgents': "Gestionar",
+  'searchChats': "Buscar chats",
   'newChat': "Nuevo chat",
   'chatCreate': "Crear",
   'offlineTask': "Tarea sin conexión",

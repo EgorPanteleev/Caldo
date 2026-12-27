@@ -94,6 +94,7 @@ class ChatComposer extends StatelessWidget {
     this.onUnattach,
   });
 
+  static const messageHint = '...';
   static const phoneHeight = 44.0;
   static const _buttonSize = 48.0;
   static const _phoneInset = (_buttonSize - phoneHeight) / 2;
@@ -220,7 +221,14 @@ class ChatComposer extends StatelessWidget {
         keyboardAppearance: Brightness.dark,
         style: style,
         decoration: InputDecoration(
-          hintText: status ?? (shell ? s.shellCommand : s.chatMessage),
+          hintText: status ?? (shell ? s.shellCommand : null),
+          hint: status == null && !shell
+              ? Text(
+                  messageHint,
+                  style: style.copyWith(color: p.muted),
+                  semanticsLabel: s.chatMessage,
+                )
+              : null,
           hintStyle: TextStyle(color: p.muted),
           // A dense field leaves the extra height of a 48pt tap target
           // below the text. Let the phone field split it above and below.

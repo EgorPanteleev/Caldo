@@ -179,7 +179,9 @@ void main() {
     );
     final rest = tester.getRect(bar);
     expect(rest.height, 44);
-    expect(tester.getCenter(find.text(s.chatMessage)).dy, rest.center.dy);
+    final dots = find.text('...');
+    expect(tester.getCenter(dots).dy, rest.center.dy);
+    expect(tester.widget<Text>(dots).semanticsLabel, s.chatMessage);
     expect(tester.getSize(circle), const Size.square(38));
     for (final target in [attach, send]) {
       expect(tester.getSize(target), const Size.square(48));

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/surface_places.dart';
 
 /// Keep creation one tap away. Give the other destinations labels in the
 /// same corner menu on Agents and Roles.
@@ -11,6 +13,7 @@ class AgentManageHeader extends StatelessWidget {
   final String title;
   final bool menu;
   final bool showBack;
+  final VoidCallback? onSearch;
   final ({String label, VoidCallback onTap})? add;
   final List<(IconData, String, VoidCallback)> items;
 
@@ -19,6 +22,7 @@ class AgentManageHeader extends StatelessWidget {
     required this.title,
     this.menu = false,
     this.showBack = false,
+    this.onSearch,
     required this.add,
     required this.items,
   });
@@ -29,12 +33,19 @@ class AgentManageHeader extends StatelessWidget {
       // Allow for the title and the buttons before fitting the label.
       final room = box.maxWidth - (add == null ? 0 : 48) - (showBack ? 32 : 0);
       final compact =
+          onSearch != null ||
           room < 144 + MediaQuery.textScalerOf(context).scale(14) * 9;
       return ScreenHeader(
         title: title,
         menu: menu,
         showBack: showBack,
         actions: [
+          if (onSearch != null)
+            IconButton(
+              tooltip: S.of(context).searchChats,
+              icon: Icon(Icons.search, color: AppTheme.of(context).muted),
+              onPressed: onSearch,
+            ),
           _ManageAgents(compact: compact, items: items),
           if (add case final action?)
             IconButton(
@@ -92,7 +103,7 @@ class _ManageAgents extends StatelessWidget {
     if (compact) {
       return IconButton(
         tooltip: label,
-        icon: Icon(Icons.tune_rounded, color: p.muted),
+        icon: Icon(Icons.more_vert_rounded, color: p.muted),
         onPressed: () => _open(context),
       );
     }
@@ -101,6 +112,77 @@ class _ManageAgents extends StatelessWidget {
       iconAlignment: IconAlignment.end,
       icon: Icon(Icons.expand_more_rounded, size: 18, color: p.muted),
       label: Text(label),
+    );
+  }
+}
+
+class ChatSearchHeader extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focus;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClose;
+
+  const ChatSearchHeader({
+    super.key,
+    required this.controller,
+    required this.focus,
+    required this.onChanged,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 12, 12, 8),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            icon: Icon(Icons.arrow_back, color: p.muted),
+            onPressed: onClose,
+          ),
+          Expanded(
+            child: PillSurface(
+              surface: Surface.field,
+              colour: p.field,
+              child: TextField(
+                controller: controller,
+                focusNode: focus,
+                textInputAction: TextInputAction.search,
+                onChanged: onChanged,
+                style: TextStyle(color: p.text, fontSize: 14.5),
+                decoration: InputDecoration(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  hintText: s.searchChats,
+                  hintMaxLines: 1,
+                  isDense: true,
+                  filled: false,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  suffixIcon: controller.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: s.clear,
+                          icon: Icon(Icons.close, color: p.muted, size: 19),
+                          onPressed: () {
+                            controller.clear();
+                            onChanged('');
+                            focus.requestFocus();
+                          },
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

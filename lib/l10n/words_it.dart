@@ -540,6 +540,7 @@ const Map<String, Object> it = {
       "Ciò che apre passa in questa cassaforte, sotto la sua password.",
   'agents': "Agenti",
   'manageAgents': "Gestisci",
+  'searchChats': "Cerca chat",
   'newChat': "Nuova chat",
   'chatCreate': "Crea",
   'offlineTask': "Attività offline",

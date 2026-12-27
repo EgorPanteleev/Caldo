@@ -540,6 +540,7 @@ const Map<String, Object> nl = {
       "Wat het opent, gaat naar deze kluis, onder het wachtwoord van deze kluis.",
   'agents': "Agents",
   'manageAgents': "Beheren",
+  'searchChats': "Chats zoeken",
   'newChat': "Nieuwe chat",
   'chatCreate': "Aanmaken",
   'offlineTask': "Offline taak",

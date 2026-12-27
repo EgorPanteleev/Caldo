@@ -554,6 +554,7 @@ const Map<String, Object> ru = {
       "Всё, что он откроет, перейдёт в этот сейф, под пароль этого сейфа.",
   'agents': "Агенты",
   'manageAgents': "Управление",
+  'searchChats': "Поиск чатов",
   'newChat': "Новый чат",
   'chatCreate': "Создать",
   'offlineTask': "Задача офлайн",

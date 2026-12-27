@@ -1170,6 +1170,22 @@ void main() {
       expect(tester.widget<ChatScreen>(detail).chat, 'second');
       expect(tester.getRect(row('first')), listBounds);
 
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search chats'),
+        'First',
+      );
+      await tester.pumpAndSettle();
+      expect(row('first'), findsOneWidget);
+      expect(row('second'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(row('second'), findsOneWidget);
+      expect(tester.widget<ChatScreen>(detail).chat, 'second');
+
       await tester.longPress(row('first'));
       await tester.pumpAndSettle();
       expect(tester.widget<ChatListRow>(row('first')).picked, isTrue);

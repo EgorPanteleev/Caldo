@@ -330,7 +330,13 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  void _search() => openSearch(context);
+  void _search() {
+    if (_index == _agentsPage && Agents.instance.signedIn) {
+      _agentsScreen.currentState?.searchChats();
+    } else {
+      openSearch(context);
+    }
+  }
 
   void _selectView(AppScreen view) => _select(view.index);
 
