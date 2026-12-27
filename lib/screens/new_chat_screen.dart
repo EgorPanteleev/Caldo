@@ -13,6 +13,7 @@ import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
+import '../services/chat_policy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/desk.dart';
@@ -103,7 +104,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// is the user's, not the agent's.
   final Set<String> _roles = {};
 
-  Future<({bool rules, bool allowSets, bool roles})>? _options;
+  Future<ChatOptions>? _options;
+  ChatOptions? _loadedOptions;
   Future<void>? _restoring;
   bool _starting = false;
 
@@ -162,7 +164,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _offlineTask = widget.offlineTask;
     _agents.addListener(_changed);
     _agents.watch();
-    _options = _agents.readChatOptions();
+    _options = _agents.readChatOptions()
+      ..then((options) => _loadedOptions = options);
     if (widget.parent != null) {
       _seed();
       return;
@@ -384,14 +387,20 @@ class _NewChatScreenState extends State<NewChatScreen> {
     };
   }
 
-  bool get _needsRoles => (_kind?.rules ?? false) && _roles.isNotEmpty;
+  ChatPolicy get _policy {
+    final rules = _kind?.rules ?? false;
+    return ChatPolicy(
+      roles: {if (rules) ..._roles},
+      ruleNames: {
+        if (rules)
+          for (final rule in _parent?.rules ?? const []) rule.name.trim(),
+      },
+      allowSets: {if (_kind?.id == 'claude') ...?_parent?.allowSets},
+      takesPrompt: _kind?.prompt != 'none',
+    );
+  }
 
-  bool get _needsRules =>
-      _needsRoles ||
-      (_kind?.rules ?? false) && (_parent?.rules.isNotEmpty ?? false);
-
-  bool get _needsSets =>
-      _kind?.id == 'claude' && (_parent?.allowSets.isNotEmpty ?? false);
+  bool get _needsRoles => _policy.roles.isNotEmpty;
 
   // A shell would run the accompanying draft as a command.
   bool _needsFileDestination(AgentKind? kind) =>
@@ -440,28 +449,45 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
     final font = await TerminalFont.read();
     if (!mounted) return;
-    if (_account != null && !_ready(_account)) {
-      final read = await _agents.readAccounts();
-      if (!mounted) return;
-      if (!read && _account != null && !_ready(_account)) {
-        return _retryStart();
+    // A waiting chat can take messages while its catalogs are loading.
+    // Keep interactive folder setup and launches on the verified path.
+    final selectedProject = _agents.project(_parent?.projectId ?? _project);
+    final queue =
+        _offlineTask == null &&
+        _byHand &&
+        _agents.canQueueOpening(_kind!) &&
+        !_verificationPending &&
+        (_parent != null ||
+            selectedProject == null ||
+            !needsProjectSetup(_w!, selectedProject));
+    ChatPolicy? pending;
+    if (queue) {
+      final policy = _policy;
+      if (_account != null && !_ready(_account) ||
+          policy.needsOptions &&
+              (_loadedOptions == null || !policy.ready(_loadedOptions!))) {
+        pending = policy;
       }
-      // A completed read can confirm that a saved choice is unavailable.
-      if (!_ready(_account)) _account = null;
-    }
-    // A cached worker makes Create available before the catalogs come back.
-    // Wait when using them to resolve policy, including any role's opening.
-    if (_needsRules || _needsSets || _needsRoles) {
-      final options = await (_options ??= _agents.readChatOptions());
-      if (!mounted) return;
-      if (_needsRules && !options.rules ||
-          _needsSets && !options.allowSets ||
-          _needsRoles && !options.roles) {
-        _options = null;
-        return _retryStart();
+    } else {
+      if (_account != null && !_ready(_account)) {
+        final read = await _agents.readAccounts();
+        if (!mounted) return;
+        if (!read && _account != null && !_ready(_account)) {
+          return _retryStart();
+        }
+        // A completed read can confirm that a saved choice is unavailable.
+        if (!_ready(_account)) _account = null;
       }
+      if (_policy.needsOptions) {
+        final options = await (_options ??= _agents.readChatOptions());
+        if (!mounted) return;
+        if (!_policy.ready(options)) {
+          _options = null;
+          return _retryStart();
+        }
+      }
+      if (_account != null && !_ready(_account)) return _retryStart();
     }
-    if (_account != null && !_ready(_account)) return _retryStart();
     final destination = _w;
     final initial = _kind;
     final parent = _parent;
@@ -554,6 +580,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
         inChat: kind.talks,
         waiting: _byHand,
         offlineTask: _offlineTask,
+        pendingPolicy: pending,
+        options: pending != null && _loadedOptions == null ? _options : null,
       );
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
@@ -719,35 +747,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
     );
   }
 
-  /// Inherited manual permission sets still kept by the server.
-  List<String> get _pickedSets {
-    if (_kind?.id != 'claude') return const [];
-    final inherited = _parent?.allowSets ?? const [];
-    return [
-      for (final set in _agents.allowSets)
-        if (inherited.contains(set.id)) set.id,
-    ];
-  }
-
-  /// Inherited manual rules are matched against the catalog after it loads.
-  List<AgentRule> get _picked {
-    if (!(_kind?.rules ?? false)) return const [];
-    final names = {
-      for (final rule in _parent?.rules ?? const []) rule.name.trim(),
-    };
-    return [
-      for (final rule in _agents.rules)
-        if (names.contains(rule.name.trim())) rule,
-    ];
-  }
-
-  /// The chosen roles still kept, if the agent takes rules at all.
-  List<String> get _pickedRoles => _kind?.rules ?? false
-      ? [
-          for (final r in _agents.roles)
-            if (_roles.contains(r.id)) r.id,
-        ]
-      : const [];
+  List<String> get _pickedSets => _policy.pickSets(_agents.allowSets);
+  List<AgentRule> get _picked => _policy.pickRules(_agents.rules);
+  List<String> get _pickedRoles => _policy.pickRoles(_agents.roles);
 
   /// Every rule it will be told, its roles' too: what it begins with
   /// when nothing is written ([firstMessage]).

@@ -32,6 +32,7 @@ import 'chat_list_history.dart';
 import 'chat_list_source.dart';
 import 'chat_openings.dart';
 import 'chat_outbox.dart';
+import 'chat_policy.dart';
 import 'chat_send_queue.dart';
 import 'chat_uploads.dart';
 import 'chat_unread.dart';
@@ -807,8 +808,7 @@ class Agents extends ChangeNotifier {
     for (final post in box.posts) {
       final id = post.chat;
       if (post.opening) {
-        final made = jsonDecode(post.message) as Map<String, dynamic>;
-        _showOpening(made, const []);
+        _showOpening(post.restoreOpening(), const []);
       } else {
         final title = chatTitleFromMessage(post.message);
         _sendQueue.restore(
@@ -825,6 +825,81 @@ class Agents extends ChangeNotifier {
     box.flush();
   }
 
+  bool canQueueOpening(AgentKind kind) =>
+      _outbox != null && kind.held && kind.talks && _queuesAgent(kind.id);
+
+  static bool _queuesAgent(String agent) =>
+      agent == 'codex' || agent == 'claude';
+
+  /// Resolve only the IDs saved on Create. A failed catalog read must
+  /// leave the opening ahead of its messages for the next outbox pass.
+  Future<bool> _resolvePolicy(
+    ChatOutbox box,
+    ChatPost post,
+    PendingOpening opening,
+    ChatPolicy policy,
+  ) async {
+    final made = {...opening.made};
+    final accountId = made['account'] as String?;
+    final initial = post.options;
+    post.options = null;
+    final (options, accountsReady) = await (
+      policy.needsOptions ? initial ?? readChatOptions() : Future.value(null),
+      accountId == null ? Future.value(true) : readAccounts(),
+    ).wait;
+    if (!box.active ||
+        box.first(post.chat) != post ||
+        !accountsReady ||
+        options != null && !policy.ready(options)) {
+      return false;
+    }
+    final login = account(accountId);
+    if (accountId != null &&
+        (login == null ||
+            !login.ready ||
+            login.workerId != made['worker_id'] ||
+            login.agent != made['agent'])) {
+      final failed = {
+        ...opening.row,
+        'state': 'failed',
+        'note': S.current.launchChanged,
+      };
+      _openings.replaceRow(post.chat, failed);
+      _shown(post.chat, failed);
+      return false;
+    }
+    final picked = policy.pickRules(rules);
+    final selected = policy.pickRoles(roles);
+    final sets = policy.pickSets(allowSets);
+    made.remove('rules');
+    made.remove('roles');
+    made.remove('allow_sets');
+    made.addAll({
+      if (picked.isNotEmpty)
+        'rules': [
+          for (final rule in picked) {'name': rule.name, 'body': rule.body},
+        ],
+      if (selected.isNotEmpty) 'roles': selected,
+      if (sets.isNotEmpty) 'allow_sets': sets,
+      'prompt': policy.takesPrompt
+          ? firstMessage('', [
+              ...picked,
+              for (final rule in rulesOfRoles(selected))
+                if (!picked.contains(rule)) rule,
+            ])
+          : '',
+    });
+    if (!await box.resolve(post, made)) return false;
+    final row = {
+      ...made,
+      'created_at': opening.row['created_at'],
+      'updated_at': opening.row['updated_at'],
+    };
+    _openings.replaceRow(post.chat, row, fields: made);
+    _shown(post.chat, row);
+    return true;
+  }
+
   Future<void> _retryPost(ChatPost post) async {
     final box = _outbox;
     final id = post.chat;
@@ -837,8 +912,13 @@ class Agents extends ChangeNotifier {
       final opening = _unmade[id];
       if (opening == null || !_openings.owns(opening)) return;
       Future<void> publish() async {
+        if (post.policy case final policy?) {
+          if (!await _resolvePolicy(box, post, opening, policy)) return;
+        }
+        final resolved = _unmade[id];
+        if (!box.active || box.first(id) != post || resolved == null) return;
         try {
-          final result = await _openings.publishDraft(opening.made);
+          final result = await _openings.publishDraft(resolved.made);
           if (!box.active || box.first(id) != post) return;
           box.offline = false;
           if (result.conflict) throw const DraftChatConflict();
@@ -854,7 +934,7 @@ class Agents extends ChangeNotifier {
             box.offline = true;
             return;
           }
-          final failed = {...opening.row, 'state': 'failed', 'note': '$error'};
+          final failed = {...resolved.row, 'state': 'failed', 'note': '$error'};
           _openings.replaceRow(id, failed);
           _shown(id, failed);
           await box.remove(post);
@@ -1246,6 +1326,12 @@ class Agents extends ChangeNotifier {
               _listClient?.storage.url != client?.storage.url)) {
         chats = const [];
         workers = const [];
+        accounts = const [];
+        rules = const [];
+        roles = const [];
+        allowSets = const [];
+        subscriptions = const [];
+        projects = const [];
         _workerRows.clear();
       }
       if (chats.isEmpty) loaded = false;
@@ -1541,7 +1627,7 @@ class Agents extends ChangeNotifier {
   }
 
   /// Read the catalogs when configuring a chat so other tabs can load separately.
-  Future<({bool rules, bool allowSets, bool roles})> readChatOptions() async {
+  Future<ChatOptions> readChatOptions() async {
     final (rules, allowSets, roles) = await (
       loadRules(),
       loadAllowSets(),
@@ -1556,7 +1642,12 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
-      rules = await AgentCatalogSource(client).readRules();
+      final owner = client.auth.currentUser?.id;
+      final snapshot = await AgentCatalogSource(client).readRules();
+      if (!identical(_client, client) || client.auth.currentUser?.id != owner) {
+        return false;
+      }
+      rules = snapshot;
       notifyListeners();
       return true;
     } catch (_) {
@@ -1843,7 +1934,14 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
-      allowSets = _setsByName(await AgentCatalogSource(client).readAllowSets());
+      final owner = client.auth.currentUser?.id;
+      final snapshot = _setsByName(
+        await AgentCatalogSource(client).readAllowSets(),
+      );
+      if (!identical(_client, client) || client.auth.currentUser?.id != owner) {
+        return false;
+      }
+      allowSets = snapshot;
       notifyListeners();
       return true;
     } catch (_) {
@@ -1900,7 +1998,11 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
+      final owner = client.auth.currentUser?.id;
       final snapshot = await AgentCatalogSource(client).readRoles();
+      if (!identical(_client, client) || client.auth.currentUser?.id != owner) {
+        return false;
+      }
       roles = snapshot.roles;
       subscriptions = _keptByName(snapshot.subscriptions);
       notifyListeners();
@@ -2227,6 +2329,8 @@ class Agents extends ChangeNotifier {
     String? task,
     Task? selectedTask,
     AgentTaskDraft? offlineTask,
+    ChatPolicy? pendingPolicy,
+    Future<ChatOptions>? options,
     String? taskAgentLabel,
     bool waitForTaskDate = false,
     String? account,
@@ -2348,17 +2452,16 @@ class Agents extends ChangeNotifier {
     if (box != null &&
         waiting &&
         inChat &&
-        (agent == 'codex' || agent == 'claude') &&
+        _queuesAgent(agent) &&
         task == null &&
         files.isEmpty) {
-      await box.save(
-        ChatPost(id, '', jsonEncode(made), const [], DateTime.now()),
-      );
+      await box.save(ChatPost.waiting(made, pendingPolicy, options));
       if (!box.active) throw StateError('The account changed.');
       final shown = _showOpening(made, files);
       box.flush();
       return shown;
     }
+    if (pendingPolicy != null) throw StateError('The account changed.');
     final shown = _showOpening(made, files);
     _make(id);
     return shown;

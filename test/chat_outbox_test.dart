@@ -10,6 +10,7 @@ import 'package:caldo/screens/new_chat_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/chat_outbox.dart';
+import 'package:caldo/services/chat_policy.dart';
 import 'package:caldo/services/chat_send_queue.dart';
 import 'package:caldo/services/local_connection.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -37,7 +38,14 @@ void main() {
     'name': 'Computer',
     'seen_at': DateTime.now().toIso8601String(),
     'agents': [
-      {'id': 'codex', 'label': 'Codex', 'talks': true, 'held': true},
+      {
+        'id': 'codex',
+        'label': 'Codex',
+        'talks': true,
+        'held': true,
+        'rules': true,
+        'accounts': true,
+      },
     ],
   };
   final chat = {
@@ -50,6 +58,8 @@ void main() {
   };
   final ended = {...chat, 'id': 'ended', 'state': 'ended'};
   final finished = {...chat, 'id': 'finished', 'state': 'finished'};
+  Completer<void>? catalogs;
+  Completer<void>? openingReply;
   Completer<void>? sendReply;
   Completer<void>? startReply;
   late bool online;
@@ -76,6 +86,7 @@ void main() {
         http.Response reply(Object data) =>
             http.Response(jsonEncode(data), 200, request: req);
         final endpoint = req.url.pathSegments.last;
+        if (endpoint.startsWith('agent_')) await catalogs?.future;
         if (endpoint == 'send_chat_line') {
           final input = jsonDecode(req.body) as Map<String, dynamic>;
           attempts.add(input);
@@ -105,6 +116,30 @@ void main() {
           return reply({'Key': 'me/waiting/pick'});
         }
         if (endpoint == 'workers') return reply([worker]);
+        if (endpoint == 'agent_accounts') {
+          return reply([
+            {
+              'id': 'extra',
+              'worker_id': 'desk',
+              'agent': 'codex',
+              'state': 'ready',
+            },
+          ]);
+        }
+        if (endpoint == 'agent_roles') {
+          return reply([
+            {
+              'id': 'worker',
+              'name': 'Worker',
+              'rules': ['intro'],
+            },
+          ]);
+        }
+        if (endpoint == 'agent_rules') {
+          return reply([
+            {'id': 'intro', 'opening': 'Check the tests.'},
+          ]);
+        }
         if (endpoint == 'chats') {
           if (req.method == 'POST') {
             final row = {
@@ -112,6 +147,7 @@ void main() {
               'updated_at': worker['seen_at'],
             };
             openings.add(row);
+            await openingReply?.future;
             return reply(row);
           }
           return reply([chat, ended, finished, ...openings]);
@@ -140,6 +176,8 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     online = true;
+    catalogs = null;
+    openingReply = null;
     sendReply = null;
     startReply = null;
     loseReceipt = false;
@@ -270,6 +308,153 @@ void main() {
       sendReply!.complete();
       await Future.wait([sent, stopped]);
       expect(jsonDecode(controls.single)['kind'], 'stop');
+    },
+  );
+
+  testWidgets('Create and Send work before account and role reads finish', (
+    tester,
+  ) async {
+    final s = S.forCode('en');
+    SharedPreferences.setMockInitialValues({
+      'agents_last': jsonEncode({
+        'worker': 'desk',
+        'agent': 'codex',
+        'account': 'extra',
+        'project': 'project',
+        'roles': ['worker'],
+      }),
+    });
+    agents
+      ..accounts = const []
+      ..projects = const [AgentProject(id: 'project', name: 'Caldo')]
+      ..roles = const []
+      ..rules = const [];
+    final stalled = catalogs = Completer<void>();
+    online = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [S.delegate],
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: const NewChatScreen(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(s.chatCreate));
+    await pumpUntil(
+      tester,
+      () => find.byType(ChatScreen).evaluate().isNotEmpty,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    final id = tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
+    expect(agents.canLaunch(id), isFalse);
+    final field = find.byType(TextField);
+    for (final text in ['First', 'Second']) {
+      await tester.enterText(field, text);
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await tester.pump();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('Second', findRichText: true), findsWidgets);
+    expect(find.text(s.chatSendFailed), findsNothing);
+    expect(openings, isEmpty);
+    expect(attempts, isEmpty);
+    expect(controls, isEmpty);
+    online = true;
+    stalled.complete();
+    await tester.pump();
+    await pumpUntil(tester, () => receipts.length == 2);
+    expect(openings.single['state'], 'waiting');
+    expect(openings.single['id'], id);
+    expect(openings.single['account'], 'extra');
+    expect(openings.single['project_id'], 'project');
+    expect(openings.single['roles'], ['worker']);
+    expect(openings.single['prompt'], 'Check the tests.');
+    expect(openings.single, isNot(contains('policy')));
+    expect(attempts.map((row) => row['p_text']), ['First', 'Second']);
+    expect(controls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    agents.disableChatOutbox();
+    await tester.pump(const Duration(seconds: 15));
+  });
+
+  test(
+    'unresolved choices survive restart ahead of offline messages',
+    () async {
+      online = false;
+      final created = await agents.start(
+        worker: 'desk',
+        agent: 'codex',
+        account: 'extra',
+        inChat: true,
+        waiting: true,
+        pendingPolicy: ChatPolicy(
+          roles: {'worker'},
+          ruleNames: {},
+          allowSets: {},
+          takesPrompt: true,
+        ),
+      );
+      await agents.line(created.id, 'Offline message');
+      agents.clientForTest = null;
+      await agents.load();
+      await db.close();
+      agents.clientForTest = await signIn();
+      final loading = agents.load();
+      await waitFor(() => agents.chat(created.id) != null);
+      final feed = agents.talk(created.id);
+      expect(feed.items.single.text, 'Offline message');
+      feed.dispose();
+      expect(openings, isEmpty);
+      final inserted = openingReply = Completer<void>();
+      online = true;
+      await loading;
+      await agents.load();
+      await waitFor(() => openings.isNotEmpty);
+      // A lost insert reply must replay the same opening, even if the
+      // role's instructions change before the next connection.
+      final saved = await (await db.database).query(
+        'chat_outbox',
+        where: 'chat = ? AND key = ?',
+        whereArgs: [created.id, ''],
+      );
+      expect(
+        jsonDecode(saved.single['message'] as String),
+        {...openings.single}..remove('updated_at'),
+      );
+      expect(attempts, isEmpty);
+      inserted.complete();
+      await waitFor(() => receipts.length == 1);
+      expect(openings.single['account'], 'extra');
+      expect(openings.single['roles'], ['worker']);
+      expect(openings.single['prompt'], 'Check the tests.');
+      expect(openings.single['state'], 'waiting');
+      expect(controls, isEmpty);
+    },
+  );
+
+  test(
+    'a revoked login never publishes a chat under the default account',
+    () async {
+      final created = await agents.start(
+        worker: 'desk',
+        agent: 'codex',
+        account: 'revoked',
+        inChat: true,
+        waiting: true,
+        pendingPolicy: ChatPolicy(
+          roles: {},
+          ruleNames: {},
+          allowSets: {},
+          takesPrompt: true,
+        ),
+      );
+      await waitFor(() => agents.chat(created.id)?.state == ChatState.failed);
+      expect(agents.canLaunch(created.id), isFalse);
+      await agents.again(created.id);
+      expect(openings, isEmpty);
+      expect(controls, isEmpty);
     },
   );
 

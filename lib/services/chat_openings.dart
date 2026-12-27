@@ -47,10 +47,14 @@ class ChatOpenings {
     return row;
   }
 
-  void replaceRow(String chat, Map<String, dynamic> row) {
+  void replaceRow(
+    String chat,
+    Map<String, dynamic> row, {
+    Map<String, Object?>? fields,
+  }) {
     final (:made, :files, :client, :user, row: _) = pending[chat]!;
     pending[chat] = (
-      made: made,
+      made: fields ?? made,
       files: files,
       row: row,
       client: client,
