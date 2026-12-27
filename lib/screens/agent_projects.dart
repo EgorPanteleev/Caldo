@@ -114,7 +114,7 @@ Future<void> openProject(BuildContext context, {AgentProject? project}) =>
 String _projectName(S s, AgentProject project) =>
     project.name.trim().isEmpty ? s.untitledProject : project.name.trim();
 
-/// A project in the list, in its colour.
+/// A project in the list, marked by a dot in its colour.
 class _ProjectRow extends StatelessWidget {
   final AgentProject project;
 
@@ -131,14 +131,12 @@ class _ProjectRow extends StatelessWidget {
           (w) => w.isNotEmpty,
           orElse: () => project.sources.map(ProjectSources.label).join('  '),
         );
-    // A panel, with the project's colour laid over whatever the panels
-    // are set to.
     return SurfaceBox(
       surface: Surface.panel,
       radius: BorderRadius.circular(14),
       colour: p.panel,
       child: Material(
-        color: colour.withValues(alpha: 0.16),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
