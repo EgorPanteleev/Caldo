@@ -731,18 +731,22 @@ class GlassStrips {
   }
 
   // At the test phone's density one input sample spans about 5.6 pixels.
-  // Read three standard deviations past the boundary for the Gaussian.
-  // Adjacent images overlap so a lens can read past a join.
-  static const step = 288.0, scale = 0.5, overlap = 12.0;
-  static const height = step + 2 * overlap;
+  static const step = 288.0, scale = 0.5;
+
+  // Impeller can cull replayed strokes outside the output image even
+  // inside a larger blur layer. Keep three sigma in the image itself,
+  // plus the lens reach, aligned to whole texture pixels.
+  static double _overlap(int sigma) => 12 + (3 * sigma * scale).ceil() / scale;
+
   ui.Image tile(int sig, int start, Color ground, double width) {
     final key = (sig, start);
     final old = tiles[key];
     if (old != null) return old;
     GlassProfile.current?.strips++;
     misses++;
+    final overlap = _overlap(sig);
+    final height = step + 2 * overlap;
     final y = start * step - overlap;
-    final pad = sig * 3;
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);
     c.scale(scale);
@@ -751,9 +755,9 @@ class GlassStrips {
     // real edges like the live backdrop instead of blurring in the ground.
     final bounds = Rect.fromLTRB(
       0,
-      math.max(y - pad, _first),
+      math.max(y, _first),
       width,
-      math.min(y + height + pad, _last),
+      math.min(y + height, _last),
     );
     c.saveLayer(
       bounds,
@@ -769,7 +773,7 @@ class GlassStrips {
     // A single bilinear sample can miss entire strokes at this reduction.
     final paint = Paint()..filterQuality = FilterQuality.medium;
     for (final panel in _panels) {
-      if (panel.shape.top < y + height + pad && panel.shape.bottom > y - pad) {
+      if (panel.shape.top < bounds.bottom && panel.shape.bottom > bounds.top) {
         c.drawRRect(panel.shape, Paint()..color = panel.colour);
       }
     }
@@ -778,7 +782,7 @@ class GlassStrips {
       final top = row.top!;
       final left = row is _RowLayer ? row.panel?.shape.left ?? 0.0 : 0.0;
       final rect = Rect.fromLTWH(left, top, row.size.width, row.size.height);
-      if (rect.top < y + height + pad && rect.bottom > y - pad) {
+      if (rect.top < bounds.bottom && rect.bottom > bounds.top) {
         if (row.picture case final picture?) {
           c.save();
           c.translate(left, top);
@@ -845,6 +849,8 @@ class GlassStrips {
   }) {
     final top = screen.dy + clip.top + scroll;
     final bottom = screen.dy + clip.bottom + scroll;
+    final overlap = _overlap(sigma);
+    final height = step + 2 * overlap;
     canvas.save();
     canvas.translate(at.dx - screen.dx, at.dy - screen.dy - scroll);
     for (var k = (top / step).floor(); k * step < bottom; k++) {
@@ -892,7 +898,7 @@ class GlassStrips {
   void _invalidate(double y, double bottom) {
     tiles.removeWhere((key, image) {
       final base = key.$2 * step;
-      final pad = key.$1 * 3 + overlap;
+      final pad = _overlap(key.$1);
       if (y < base + step + pad && bottom > base - pad) {
         drawings[image]?.dispose();
         image.dispose();
