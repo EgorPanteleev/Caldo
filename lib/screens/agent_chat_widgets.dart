@@ -235,6 +235,22 @@ Future<bool?> confirmChatDeletion(
   );
 }
 
+/// Keep the failure notice alive after closing the conversation.
+Future<void> deleteConfirmedChats(
+  BuildContext context,
+  List<String> ids,
+) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final failed = S.of(context).chatDeleteFailed;
+  try {
+    await Agents.instance.removeAll(ids);
+  } catch (_) {
+    if (messenger != null && messenger.mounted) {
+      messenger.showSnackBar(Notice(failed, icon: Icons.error_outline));
+    }
+  }
+}
+
 /// Where things stand in a row of the list, so the lines tying a family
 /// together meet the logos they join.
 abstract final class ChatRowShape {

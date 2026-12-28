@@ -722,6 +722,7 @@ const Map<String, Object> kk = {
   'chatClear': "Контексті тазарту",
   'chatCompact': "Контекстті ықшамдау",
   'chatDelete': "Чатты жою",
+  'chatDeleteFailed': "Чатты жою мүмкін болмады. Қайталап көріңіз.",
   'deleteChatQuestion': "Бұл чатты жою керек пе?",
   'chatPin': "Бекіту",
   'chatUnpin': "Босату",

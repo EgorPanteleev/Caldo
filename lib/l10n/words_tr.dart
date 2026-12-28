@@ -719,6 +719,7 @@ const Map<String, Object> tr = {
   'chatClear': "Bağlamı temizle",
   'chatCompact': "Bağlamı sıkıştır",
   'chatDelete': "Sohbeti sil",
+  'chatDeleteFailed': "Sohbet silinemedi. Tekrar deneyin.",
   'deleteChatQuestion': "Bu sohbet silinsin mi?",
   'chatPin': "Sabitle",
   'chatUnpin': "Sabitlemeyi kaldır",

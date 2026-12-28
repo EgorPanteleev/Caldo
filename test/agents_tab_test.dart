@@ -295,6 +295,7 @@ void main() {
         );
 
         final writes = <String>[];
+        final deleted = Completer<void>();
         final client = (await tester.runAsync(
           () async => SupabaseClient(
             'https://example.invalid',
@@ -306,6 +307,7 @@ void main() {
                   '${request.method} ${request.url.queryParameters['id']}',
                 );
               }
+              if (request.method == 'DELETE') await deleted.future;
               return http.Response('[]', 200, request: request);
             }),
           ),
@@ -331,12 +333,82 @@ void main() {
         await tap('Delete');
         await tap('Delete');
         expect(writes.last, 'DELETE in.("Parent","Child")');
+        expect(find.text('Parent'), findsNothing);
+        expect(find.text('Child'), findsNothing);
+        expect(find.byType(ChatScreen), findsNothing);
+        deleted.complete();
+        await tester.pumpAndSettle();
         expect(agents.chats.single.id, 'Other');
         expect(find.byType(ChatScreen), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
+
+    testWidgets('chat closes before delete replies and reports a refusal', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..loaded = true
+        ..talksForTest = ((id) => TalkFeed.held(id, const []))
+        ..chats = [
+          Chat(
+            id: 'starting',
+            title: 'Starting chat',
+            agent: 'codex',
+            inChat: true,
+            state: ChatState.asked,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+      final reply = Completer<void>();
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            if (request.method == 'DELETE') {
+              await reply.future;
+              return http.Response(
+                '{"message":"Refused"}',
+                400,
+                request: request,
+              );
+            }
+            return http.Response('[]', 200, request: request);
+          }),
+        ),
+      ))!;
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..signedInForTest = null
+          ..loaded = false
+          ..talksForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+      await pump(tester, 'en', const AgentsScreen());
+      await tester.tap(find.text('Starting chat'));
+      await tester.pumpAndSettle();
+      agents.clientForTest = client;
+      await tester.tap(find.byTooltip(s.chatMore));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.chatDelete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.delete));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsNothing);
+      expect(find.text('Starting chat'), findsNothing);
+      reply.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Starting chat'), findsOneWidget);
+      expect(find.text(s.chatDeleteFailed), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('renames a chat from its header menu', (tester) async {
       const id = 'rename-chat';

@@ -759,6 +759,7 @@ const Map<String, Object> ru = {
   'chatClear': "Очистить контекст",
   'chatCompact': "Сжать контекст",
   'chatDelete': "Удалить чат",
+  'chatDeleteFailed': "Не удалось удалить чат. Попробуйте ещё раз.",
   'deleteChatQuestion': "Удалить этот чат?",
   'chatPin': "Закрепить",
   'chatUnpin': "Открепить",

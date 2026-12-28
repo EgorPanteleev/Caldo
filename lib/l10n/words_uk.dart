@@ -765,6 +765,7 @@ const Map<String, Object> uk = {
   'chatClear': "Очистити контекст",
   'chatCompact': "Стиснути контекст",
   'chatDelete': "Видалити чат",
+  'chatDeleteFailed': "Не вдалося видалити чат. Спробуйте ще раз.",
   'deleteChatQuestion': "Видалити цей чат?",
   'chatPin': "Закріпити",
   'chatUnpin': "Відкріпити",

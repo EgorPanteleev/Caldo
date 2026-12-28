@@ -736,6 +736,7 @@ const Map<String, Object> es = {
   'chatClear': "Borrar contexto",
   'chatCompact': "Compactar contexto",
   'chatDelete': "Eliminar chat",
+  'chatDeleteFailed': "No se pudo eliminar el chat. Inténtalo de nuevo.",
   'deleteChatQuestion': "¿Eliminar este chat?",
   'chatPin': "Fijar",
   'chatUnpin': "Desfijar",

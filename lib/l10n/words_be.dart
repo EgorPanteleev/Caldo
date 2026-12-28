@@ -760,6 +760,7 @@ const Map<String, Object> be = {
   'chatClear': "Ачысціць кантэкст",
   'chatCompact': "Сціснуць кантэкст",
   'chatDelete': "Выдаліць чат",
+  'chatDeleteFailed': "Не ўдалося выдаліць чат. Паспрабуйце яшчэ раз.",
   'deleteChatQuestion': "Выдаліць гэты чат?",
   'chatPin': "Замацаваць",
   'chatUnpin': "Адмацаваць",
