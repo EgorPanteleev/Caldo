@@ -30,6 +30,7 @@ import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_line.dart';
 import 'chat_list_history.dart';
 import 'chat_list_source.dart';
+import 'chat_message_search.dart';
 import 'chat_openings.dart';
 import 'chat_outbox.dart';
 import 'chat_policy.dart';
@@ -1181,6 +1182,38 @@ class Agents extends ChangeNotifier {
 
   bool hasOlderChats({String? project}) =>
       _isListClient(_client) && _history.hasOlder(project);
+
+  ChatMessageSearch? searchMessages(
+    String query,
+    String? project,
+    VoidCallback changed,
+  ) {
+    final client = _client;
+    if (client == null || query.isEmpty) return null;
+    return ChatMessageSearch(client, query, project, changed);
+  }
+
+  bool ownsSearch(ChatMessageSearch search) =>
+      identical(search.client, _client) && search.current;
+
+  /// A message can belong to a chat outside every loaded list page.
+  /// Only add that chat to the list when the reader chooses the result.
+  Future<Chat?> chatForMessage(ChatMessageSearch search, String id) async {
+    if (!ownsSearch(search)) return null;
+    final known = chat(id);
+    if (known != null) return known;
+    final rows = await ChatListSource(search.client).readHistory([id]);
+    if (!ownsSearch(search) || rows.isEmpty) return null;
+    if (chat(id) case final current?) return current;
+    final row = rows.single;
+    final found = _chatFromRow(row);
+    _chatRows[id] = row;
+    _history.visit(id);
+    _replaceChat(id, found);
+    _unreadChanges.add(id);
+    _announceRows();
+    return found;
+  }
 
   /// Fetches one page from a stable key, keeping already displayed chats
   /// while the normal list refresh continues to read the head of the list.

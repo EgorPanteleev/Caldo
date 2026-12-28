@@ -533,6 +533,40 @@ void main() {
   );
 
   test(
+    'search loads one distant range without moving the latest cursor',
+    () async {
+      final reads = <String?>[];
+      final feed = await open(ChatHistoryCache(), (query) async {
+        reads.add(query['seq']);
+        if (query['seq'] == 'lt.99') return [row('earlier', 98, 'Earlier')];
+        if (query['seq'] == 'gte.84') {
+          return [
+            row('before', 99, 'Before'),
+            row('match', 100, 'Right one'),
+            row('after', 101, 'After'),
+          ];
+        }
+        return [for (var i = 5015; i >= 5000; i--) row('m$i', i, 'New')];
+      });
+      final target = ChatItem.fromJson(row('match', 100, 'Preview'));
+      expect((await feed.searchResult(target))?.text, 'Right one');
+      expect(reads, [null, 'gte.84']);
+      expect(feed.gapsBefore, {3});
+      expect(feed.reaches(seq: 100), isFalse);
+      expect(feed.latestConfirmedSeq, 5015);
+      feed.wantAboveViewport();
+      await Future<void>.delayed(Duration.zero);
+      expect(reads.last, 'lt.99');
+      expect(feed.items.first.seq, 98);
+      feed.wantAboveViewport();
+      expect(reads, [null, 'gte.84', 'lt.99']);
+      feed.hearItem(deleted('match', 100));
+      expect(await feed.searchResult(target), isNull);
+      expect(feed.items.map((item) => item.id), isNot(contains('match')));
+    },
+  );
+
+  test(
     'reply jumps fetch older pages on demand and stop on a failed read',
     () async {
       var offline = true;

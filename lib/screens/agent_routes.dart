@@ -43,9 +43,14 @@ class AgentChatRoute extends MaterialPageRoute<void> {
     this.chat, {
     List<Attachment> files = const [],
     this.paneRoot = false,
+    ChatItem? message,
   }) : super(
-         builder: (_) =>
-             ChatScreen(chat: chat, files: files, paneRoot: paneRoot),
+         builder: (_) => ChatScreen(
+           chat: chat,
+           files: files,
+           paneRoot: paneRoot,
+           message: message,
+         ),
        );
 
   @override

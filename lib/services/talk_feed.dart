@@ -428,6 +428,75 @@ class TalkFeed extends ChangeNotifier {
     if (!_closed && _canCache) _place = saved;
   }
 
+  /// Keep a distant search result and its neighbours as a separate range,
+  /// just like a saved viewport. Only backwards paging proves continuity
+  /// from the newest message for read markers and gap controls.
+  Future<ChatItem?> searchResult(ChatItem target) async {
+    await _historyRead;
+    await cacheReady;
+    if (!_current) return null;
+    if (_client != null && !reaches(seq: target.seq - 1)) {
+      await _searchPage(from: target.seq - _recentCount ~/ 3);
+    }
+    if (!_current) return null;
+    return items.where((item) => item.id == target.id).firstOrNull;
+  }
+
+  bool get _current =>
+      !_closed && !_cacheRetired && _client?.auth.currentUser?.id == _photoUser;
+  bool _searchRange = false;
+  bool _readingRange = false;
+  bool _rangeAtStart = false;
+
+  /// Scrolling up from a match near the beginning must not automatically
+  /// fetch every intervening page from the foot of a long conversation.
+  void wantAboveViewport() {
+    final first = _transcript.items.firstOrNull;
+    if (!_searchRange || first == null || reaches(seq: first.seq - 1)) {
+      wantOlder();
+    } else if (!_readingRange && !_rangeAtStart && _current) {
+      unawaited(_searchPage(before: first));
+    }
+  }
+
+  Future<void> _searchPage({int? from, ChatItem? before}) async {
+    _readingRange = true;
+    try {
+      final query = _rowsForChat();
+      final rows =
+          await (before == null
+                  ? query.gte('seq', from!)
+                  : query.lt('seq', before.seq))
+              .order('seq', ascending: before == null)
+              .limit(_recentCount);
+      if (!_current) return;
+      _searchRange = true;
+      _rangeAtStart = before != null && rows.length < _recentCount;
+      final live = {
+        for (final item in _transcript.items)
+          if (!_cachedIds.contains(item.id)) item.id,
+      };
+      final page = rows
+          .where(
+            (row) =>
+                !live.contains(row['id']) &&
+                !reaches(seq: (row['seq'] as int) - 1),
+          )
+          .toList();
+      final ids = page.map((row) => row['id'] as String).toSet();
+      _cachedIds.addAll(ids);
+      loaded = true;
+      _take(page, history: true);
+      _queueCacheWrite(ids);
+    } catch (_) {
+      if (_canCache && _current) {
+        await _readCachedHistory(from: from, before: before);
+      }
+    } finally {
+      _readingRange = false;
+    }
+  }
+
   /// A saved viewport and the newest page need not touch. The intervening
   /// messages may already be available on this device while offline.
   Future<void> fillGap(int after) async {
