@@ -1692,7 +1692,7 @@ class SurfacesPreview extends StatelessWidget {
               ],
               field(s.lookSampleNext, Surface.text, button(written: true)),
               const SizedBox(height: 6),
-              field(ChatComposer.messageHint, Surface.muted, button()),
+              field(s.chatMessage, Surface.muted, button()),
             ],
           ),
         ),

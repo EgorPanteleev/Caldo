@@ -179,9 +179,8 @@ void main() {
     );
     final rest = tester.getRect(bar);
     expect(rest.height, 44);
-    final dots = find.text('...');
-    expect(tester.getCenter(dots).dy, rest.center.dy);
-    expect(tester.widget<Text>(dots).semanticsLabel, s.chatMessage);
+    final hint = find.text(s.chatMessage);
+    expect(tester.getCenter(hint).dy, rest.center.dy);
     expect(tester.getSize(circle), const Size.square(38));
     for (final target in [attach, send]) {
       expect(tester.getSize(target), const Size.square(48));
@@ -195,6 +194,10 @@ void main() {
     expect(tester.getCenter(find.byType(EditableText)).dy, rest.center.dy);
     await tester.tapAt(tester.getCenter(send) + const Offset(0, 22));
     expect(sent, 1);
+
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(hint).dy, rest.center.dy);
 
     await tester.enterText(field, 'First\nSecond\nThird');
     await tester.pump();
