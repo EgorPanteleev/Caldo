@@ -3203,7 +3203,7 @@ void main() {
       expect(status, findsOneWidget);
       expect(
         tester.widget<TextField>(field).decoration!.hintText,
-        s.chatStartRequested,
+        s.chatMessage,
       );
       expect(stopStart, findsOneWidget);
 
@@ -3327,6 +3327,7 @@ void main() {
           await tester.pump();
           expect(writes, ['new', 'stop']);
           expect(find.byTooltip(s.chatStopping), findsOneWidget);
+          expect(find.text(s.chatMessage), findsOneWidget);
 
           startSaved.complete();
           await tester.pumpAndSettle();
@@ -4973,10 +4974,8 @@ void main() {
             },
           );
           final s = S.forCode('en');
-          String? hint() {
-            final decoration = tester.widget<TextField>(draftField).decoration!;
-            return decoration.hintText ?? (decoration.hint as Text?)?.data;
-          }
+          String? hint() =>
+              tester.widget<TextField>(draftField).decoration!.hintText;
 
           ChatItem message() => tester
               .widget<TalkView>(find.byType(TalkView))
@@ -5016,7 +5015,7 @@ void main() {
 
           await waitFor('video');
           expect(requests, ['video']);
-          expect(hint(), '...');
+          expect(hint(), s.chatMessage);
           checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           expect(find.byIcon(Icons.stop_rounded), findsNothing);
@@ -5026,7 +5025,7 @@ void main() {
           await pump(tester, 'en', ChatScreen(chat: id));
           expect(message().id, original.id);
           expect(message().at, original.at);
-          expect(hint(), '...');
+          expect(hint(), s.chatMessage);
           checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           for (final file in files) {
@@ -5048,7 +5047,7 @@ void main() {
             await pump(tester, 'en', ChatScreen(chat: id));
             expect(find.byKey(const ValueKey('heldStart')), findsNothing);
             expect(find.byTooltip(s.chatStop), findsOneWidget);
-            expect(hint(), s.chatStartRequested);
+            expect(hint(), s.chatMessage);
             expect(message().id, original.id);
             checkProgress('a.mp4', s.chatUploading(1, 2));
             final chat = Agents.instance.chat(id)!;
@@ -5058,21 +5057,18 @@ void main() {
               contains(s.chatAsked),
             );
           }
-          final expectedHint = state == ChatState.waiting
-              ? s.chatStartRequested
-              : '...';
           // The upload advances to the next file with no chat screen open.
           await tester.pumpWidget(const SizedBox.shrink());
           video.complete(http.Response('{"Key":"me/$id/video"}', 200));
           await waitFor('log');
           expect(requests, ['video', 'log']);
           await pump(tester, 'en', ChatScreen(chat: id));
-          expect(hint(), expectedHint);
+          expect(hint(), s.chatMessage);
           checkProgress('a.json', s.chatUploading(2, 2));
           log.complete(http.Response('{"Key":"me/$id/log"}', 200));
           await waitFor('chat_in');
           expect(requests, ['video', 'log', 'chat_in']);
-          expect(hint(), expectedHint);
+          expect(hint(), s.chatMessage);
           checkProgress('a.json', s.chatSending);
           expect(find.byTooltip(s.chatInterrupt), findsNothing);
 
@@ -5094,7 +5090,7 @@ void main() {
           if (state == ChatState.waiting) {
             expect(Agents.instance.chat(id)?.state, ChatState.asked);
           } else {
-            expect(hint(), s.chatRunning);
+            expect(hint(), s.chatMessage);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
           }
           await tester.pumpWidget(const SizedBox.shrink());
