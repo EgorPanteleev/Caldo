@@ -1,0 +1,28 @@
+begin;
+select plan(8);
+insert into auth.users (id) values ('11111111-1111-4111-8111-111111111111'),
+  ('22222222-2222-4222-8222-222222222222');
+set local role authenticated;
+set local request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+select throws_ok('select * from public.worker_pairings', '42501', null, 'no direct reads');
+select public.offer_worker_pairing(repeat('a',64),repeat('x',64));
+select public.offer_worker_pairing(repeat('b',64),repeat('y',64));
+set local request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+select public.cancel_worker_pairing(repeat('b',64));
+set local role anon;
+select throws_ok('select * from public.worker_pairings', '42501', null, 'no enumeration');
+select throws_ok($$select public.offer_worker_pairing('a','b')$$, '42501', null, 'no anonymous offers');
+select is(public.take_worker_pairing(repeat('a',64)), null, 'replaced');
+select is(public.take_worker_pairing(repeat('b',64)), repeat('y',64), 'other owner cannot cancel');
+select is(public.take_worker_pairing(repeat('b',64)), null, 'no replay');
+set local role authenticated;
+select public.offer_worker_pairing(repeat('c',64),repeat('x',64));
+select public.cancel_worker_pairing(repeat('c',64));
+select public.offer_worker_pairing(repeat('d',64),repeat('x',64));
+reset role;
+update public.worker_pairings set expires_at = now();
+set local role anon;
+select is(public.take_worker_pairing(repeat('c',64)), null, 'cancelled');
+select is(public.take_worker_pairing(repeat('d',64)), null, 'expired');
+select * from finish();
+rollback;

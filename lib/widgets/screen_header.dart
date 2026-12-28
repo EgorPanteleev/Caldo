@@ -150,6 +150,7 @@ class EmptyState extends StatelessWidget {
   /// panel, which opens and closes the month — a scroll view in the middle of
   /// it would take them instead.
   final bool scrolls;
+  final Widget? action;
 
   const EmptyState({
     super.key,
@@ -157,6 +158,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     required this.message,
     this.scrolls = true,
+    this.action,
   });
 
   @override
@@ -182,6 +184,7 @@ class EmptyState extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(color: p.faint, fontSize: 13, height: 1.4),
         ),
+        if (action != null) ...[const SizedBox(height: 16), action!],
       ],
     );
     // Scrollable, or shrunk, so it still fits when the space left under a

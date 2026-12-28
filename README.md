@@ -172,6 +172,12 @@ Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `
 
 Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app combines only adjacent keys still waiting to go out.
 
+### Set up a Linux worker
+
+Open **Agents → ⋮ → Set up worker** or use the button on the empty Agents tab. Follow the [Linux installation steps](https://github.com/EgorPanteleev/Caldo-Worker#install-on-a-worker-host) on a trusted computer with access to the private repository. Open **Caldo Worker** or run `~/.local/bin/caldo-worker setup`. Confirm your Caldo password on the phone and keep the page open while you enter your Caldo name and code on the computer. Choose **Save and start** or finish the console prompts. The computer should appear in **New chat**. Existing workers can keep using their saved sessions.
+
+Apply `20270102019000_worker_pairing.sql` before using pairing. The phone signs in separately for the worker. The worker receives **full account access**. The private code has 20 random base32 characters, works once and expires in three minutes. The relay stores a lookup digest and an AES-GCM envelope holding the new refresh token. The code never goes to the relay. The worker checks the account name and saves its own session. A new code replaces the previous one. Leaving the page requests cancellation. To end an established session, run `caldo-worker logout` on the computer. Scoped worker enrollment remains separate.
+
 ### Scoped worker API
 
 Scoped worker access is opt-in. The server stores a hash for each enrolled worker. The worker keeps the secret in a private local file and sends it only to the scoped RPCs over HTTPS or to a loopback development server. The owner commands run in a terminal outside agent chats, and print the worker ID only.

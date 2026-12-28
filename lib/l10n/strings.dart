@@ -290,6 +290,15 @@ class S {
   String get agentsSignIn => _word('agentsSignIn');
   String get agentsSignInHint => _word('agentsSignInHint');
   String get agentsNoWorker => _word('agentsNoWorker');
+  String get workerSetup => _word('workerSetup');
+  String get workerInstall => _word('workerInstall');
+  String get workerRequirements => _word('workerRequirements');
+  String get workerPair => _word('workerPair');
+  String get workerTrust => _word('workerTrust');
+  String get workerCode => _word('workerCode');
+  String get workerStart => _word('workerStart');
+  String get workerCheck => _word('workerCheck');
+  String get workerPairFailed => _word('workerPairFailed');
   String get agentsNoWorkerHint => _word('agentsNoWorkerHint');
   String get noChats => _word('noChats');
   String get noChatsHint => _word('noChatsHint');

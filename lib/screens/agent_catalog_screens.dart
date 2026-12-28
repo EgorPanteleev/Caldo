@@ -39,6 +39,7 @@ import 'chat_rows.dart'
 import 'chat_subscriptions.dart';
 import 'new_chat_screen.dart';
 import 'project_folders.dart';
+import 'worker_setup.dart';
 
 part 'agent_accounts.dart';
 part 'agent_allow_sets.dart';

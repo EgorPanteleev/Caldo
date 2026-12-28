@@ -544,7 +544,20 @@ const Map<String, Object> tr = {
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",
   'agentsNoWorker': "Henüz bilgisayar yok",
   'agentsNoWorkerHint':
-      "Bir bilgisayarda Caldo-Worker/tool/mcp/watch.sh çalıştırın, buradan sizin için ajan çalıştırsın.",
+      "Caldo’dan ajan çalıştırmak için bir Linux bilgisayar bağlayın.",
+  'workerSetup': "Çalışanı ayarla",
+  'workerInstall': "Linux’a kurun",
+  'workerRequirements':
+      "Özel depoya erişmeniz gerekir. Ajanın CLI aracını ve grafik arayüz için Python Tk’yi kurun.",
+  'workerPair': "Bilgisayarı eşleştirin",
+  'workerTrust':
+      "Caldo parolanızı burada doğrulayın. Kullanıcı adınızı ve tek kullanımlık kodu 3 dakika içinde Caldo Worker veya terminale girin. Yalnızca güvendiğiniz kendi bilgisayarınızı eşleştirin. Hesabınıza tam erişimi olacak.",
+  'workerCode': "Eşleştirme kodu al",
+  'workerStart': "Çalışanı başlatın",
+  'workerCheck':
+      "Settings → Save and start seçeneğini kullanın veya aşağıdaki komutları çalıştırın. Bilgisayarı yeni sohbette bulun. Çevrimiçi tutun.",
+  'workerPairFailed':
+      "Eşleştirme başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",
   'noChats': "Henüz sohbet yok",
   'noChatsHint':
       "Artı ile başlayın: Claude, Codex, kendi modeliniz ya da bir kabuk, herhangi bir bilgisayarınızda.",

@@ -557,7 +557,20 @@ const Map<String, Object> fr = {
       "Les agents tournent sur vos ordinateurs et joignent l'app par votre compte. Connectez-vous dans Réglages › Synchro.",
   'agentsNoWorker': "Pas encore d'ordinateur",
   'agentsNoWorkerHint':
-      "Lancez Caldo-Worker/tool/mcp/watch.sh sur un ordinateur et il lancera des agents pour vous d'ici.",
+      "Connectez un ordinateur Linux pour lancer des agents depuis Caldo.",
+  'workerSetup': "Configurer un ordinateur",
+  'workerInstall': "Installer sous Linux",
+  'workerRequirements':
+      "Il faut avoir accès au dépôt privé. Installez la CLI de l’agent et Python Tk pour l’interface graphique.",
+  'workerPair': "Associer cet ordinateur",
+  'workerTrust':
+      "Confirmez votre mot de passe Caldo ici. Saisissez votre nom et le code à usage unique dans Caldo Worker ou le terminal sous 3 minutes. Associez uniquement votre propre ordinateur de confiance. Il aura un accès complet au compte.",
+  'workerCode': "Obtenir le code",
+  'workerStart': "Démarrer le service",
+  'workerCheck':
+      "Choisissez Settings → Save and start ou lancez les commandes ci-dessous. Cherchez l’ordinateur dans une nouvelle discussion. Gardez-le en ligne.",
+  'workerPairFailed':
+      "Échec de l’association. Vérifiez la connexion et la version du serveur.",
   'noChats': "Pas encore de chats",
   'noChatsHint':
       "Lancez-en un avec le plus : Claude, Codex, un modèle à vous ou un shell, sur n'importe lequel de vos ordinateurs.",

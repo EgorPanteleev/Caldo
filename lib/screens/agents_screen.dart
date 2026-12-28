@@ -29,6 +29,7 @@ import 'agent_labels.dart';
 import 'agent_manage_header.dart';
 import 'agent_routes.dart';
 import 'new_chat_screen.dart';
+import 'worker_setup.dart';
 import '../widgets/probe_rows.dart';
 
 export 'agent_catalog_screens.dart';
@@ -642,7 +643,12 @@ class AgentsScreenState extends State<AgentsScreen> {
     } else if (drafts.isEmpty &&
         _agents.workers.isEmpty &&
         _agents.chats.isEmpty) {
-      body = _empty(AgentIcons.workers, s.agentsNoWorker, s.agentsNoWorkerHint);
+      body = _empty(
+        AgentIcons.workers,
+        s.agentsNoWorker,
+        s.agentsNoWorkerHint,
+        setup: true,
+      );
     } else if (drafts.isEmpty && rows.items.isEmpty && !hasOlder) {
       body = _query.isNotEmpty
           ? _empty(Icons.search, s.nothingFound, '')
@@ -884,6 +890,8 @@ class AgentsScreenState extends State<AgentsScreen> {
         items: [
           (AgentIcons.projects, s.agentProjects, () => openProjects(context)),
           (AgentIcons.roles, s.agentRoles, () => openRoles(context)),
+          if (_agents.signedIn)
+            (Icons.add_to_queue, s.workerSetup, () => openWorkerSetup(context)),
         ],
       );
     }
@@ -1000,13 +1008,29 @@ class AgentsScreenState extends State<AgentsScreen> {
     );
   }
 
-  Widget _empty(IconData icon, String title, String message) => Builder(
+  Widget _empty(
+    IconData icon,
+    String title,
+    String message, {
+    bool setup = false,
+  }) => Builder(
     builder: (context) => Padding(
       padding: EdgeInsets.only(
         top: HeadRoom.of(context),
         bottom: BarRoom.of(context),
       ),
-      child: EmptyState(icon: icon, title: title, message: message),
+      child: EmptyState(
+        icon: icon,
+        title: title,
+        message: message,
+        action: setup
+            ? FilledButton.icon(
+                onPressed: () => openWorkerSetup(context),
+                icon: const Icon(Icons.add),
+                label: Text(S.of(context).workerSetup),
+              )
+            : null,
+      ),
     ),
   );
 }
