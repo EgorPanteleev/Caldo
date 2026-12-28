@@ -29,8 +29,8 @@ class NavigationIcon extends StatelessWidget {
   final bool sidebar;
   final Look? previewLook;
 
-  /// Builds the surrounding tab with the glyph's current colour.
-  final Widget Function(Widget icon, Color colour)? builder;
+  /// Builds the surrounding tab with the label's current colour.
+  final Widget Function(Widget icon, Color labelColour)? builder;
 
   static const _fillDuration = Duration(milliseconds: 150);
 
@@ -50,7 +50,6 @@ class NavigationIcon extends StatelessWidget {
         (settings) => appearance(settings.look),
       ),
     };
-    final idleInk = sidebar ? palette.muted : palette.text;
     Widget glyph(bool filled, Color color) =>
         item.glyph?.call(filled, color) ??
         Icon(filled ? item.activeIcon : item.icon, color: color, size: size);
@@ -79,16 +78,16 @@ class NavigationIcon extends StatelessWidget {
     }
 
     Widget tab(double fill) {
-      final ink = switch (fill) {
+      Color inkFrom(Color idleInk) => switch (fill) {
         0 => idleInk,
         1 => activeInk,
         _ => Color.lerp(idleInk, activeInk, fill)!,
       };
       final icon = SizedBox.square(
         dimension: size,
-        child: filledGlyph(fill, ink),
+        child: filledGlyph(fill, inkFrom(palette.muted)),
       );
-      return builder?.call(icon, ink) ?? icon;
+      return builder?.call(icon, inkFrom(palette.text)) ?? icon;
     }
 
     final fill = selected ? 1.0 : 0.0;
