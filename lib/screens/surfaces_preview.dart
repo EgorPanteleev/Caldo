@@ -1440,7 +1440,7 @@ class SurfacesPreview extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _on(Surface.chatSelection, row(s.lookSampleTask, s.chatRunning)),
-          row(s.lookSampleNext, s.chatIdle),
+          row(s.lookSampleNext, s.agentWaiting),
         ],
       ),
     );

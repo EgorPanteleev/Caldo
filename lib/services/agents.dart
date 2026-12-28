@@ -95,7 +95,21 @@ enum ChatState {
   yourTurn,
   limited,
   ended,
-  failed,
+  failed;
+
+  static ChatState? fromWire(String? state) => switch (state) {
+    'new' => ChatState.asked,
+    'waiting' => ChatState.waiting,
+    'running' => ChatState.running,
+    'asking' => ChatState.asking,
+    'idle' => ChatState.idle,
+    'finished' => ChatState.finished,
+    'your_turn' => ChatState.yourTurn,
+    'limited' => ChatState.limited,
+    'ended' => ChatState.ended,
+    'failed' => ChatState.failed,
+    _ => null,
+  };
 }
 
 /// A rule as a chat keeps it: its words when it was chosen for the chat.
@@ -434,19 +448,6 @@ class Chat {
         notes: c.notes,
       );
 
-  static ChatState _stateOf(String? s) => switch (s) {
-    'waiting' => ChatState.waiting,
-    'running' => ChatState.running,
-    'asking' => ChatState.asking,
-    'idle' => ChatState.idle,
-    'finished' => ChatState.finished,
-    'your_turn' => ChatState.yourTurn,
-    'limited' => ChatState.limited,
-    'ended' => ChatState.ended,
-    'failed' => ChatState.failed,
-    _ => ChatState.asked,
-  };
-
   factory Chat.fromJson(Map json) {
     final chat = ChatOverview(json);
     return Chat(
@@ -471,7 +472,7 @@ class Chat {
       preface: json['preface'] as String?,
       firstMessageExcerpt: chat.firstMessageExcerpt,
       taskUuid: json['task_uuid'] as String?,
-      state: _stateOf(chat.state),
+      state: ChatState.fromWire(chat.state) ?? ChatState.asked,
       note: json['note'] as String?,
       cols: json['cols'] as int? ?? 80,
       rows: json['rows'] as int? ?? 24,
@@ -3172,7 +3173,8 @@ class Agents extends ChangeNotifier {
           .select('state')
           .eq('id', chat)
           .maybeSingle();
-      if (!Chat._isLive(Chat._stateOf(row?['state'] as String?))) {
+      final state = ChatState.fromWire(row?['state'] as String?);
+      if (state == null || !Chat._isLive(state)) {
         if (earlyStop && row?['state'] == 'waiting' && active()) {
           await client
               .from('chat_in')

@@ -491,7 +491,6 @@ class S {
   String get chatSending => _word('chatSending');
   String chatUploading(int current, int total) =>
       _fill('chatUploading', {'current': current, 'total': total});
-  String get chatMessageQueued => _word('chatMessageQueued');
   String get chatOther => _word('chatOther');
   String get chatMessage => _word('chatMessage');
   String get shellCommand => _word('shellCommand');
@@ -525,7 +524,6 @@ class S {
   String get chatAgain => _word('chatAgain');
   String get chatStartsWhenDue => _word('chatStartsWhenDue');
   String get chatStartsWhenDueHint => _word('chatStartsWhenDueHint');
-  String get chatHeld => _word('chatHeld');
   String get chatRunsWith => _word('chatRunsWith');
   String get chatSwitch => _word('chatSwitch');
   String get chatMore => _word('chatMore');
@@ -539,12 +537,8 @@ class S {
   String get chatWhatToDo => _word('chatWhatToDo');
   String get chatWhatToDoHint => _word('chatWhatToDoHint');
   String get chatEditTask => _word('chatEditTask');
-  String get chatWaiting => _word('chatWaiting');
   String get chatStartNow => _word('chatStartNow');
-  String get chatStartRequested => _word('chatStartRequested');
   String get chatStartRequestFailed => _word('chatStartRequestFailed');
-  String get chatStopping => _word('chatStopping');
-  String get chatStopRequested => _word('chatStopRequested');
   String get chatStopRequestFailed => _word('chatStopRequestFailed');
   String get agentWaiting => _word('agentWaiting');
   String get agentWorking => _word('agentWorking');
@@ -570,13 +564,9 @@ class S {
   String get agentsChannel => _word('agentsChannel');
   String get agentsChannelHint => _word('agentsChannelHint');
   String get chatSelectAll => _word('chatSelectAll');
-  String get chatAsked => _word('chatAsked');
   String get chatRunning => _word('chatRunning');
-  String get chatAsking => _word('chatAsking');
-  String get chatIdle => _word('chatIdle');
   String get chatFinished => _word('chatFinished');
   String get chatLimited => _word('chatLimited');
-  String get chatEnded => _word('chatEnded');
   String get chatFailed => _word('chatFailed');
   String get chatBigger => _word('chatBigger');
   String get chatSmaller => _word('chatSmaller');
