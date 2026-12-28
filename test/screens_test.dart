@@ -1861,6 +1861,11 @@ void main() {
 
     TasksGlyph sample() => tester.widget<TasksGlyph>(find.byType(TasksGlyph));
     expect(sample().selected, isTrue);
+    final calendar = find.byType(CalendarGlyph);
+    expect(
+      tester.widget<CalendarGlyph>(calendar).color,
+      AppTheme.of(tester.element(calendar)).muted,
+    );
     await tester.tap(find.text('Icon style'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Outline'));
@@ -4449,9 +4454,7 @@ void main() {
     await drainDatabase(tester);
   });
 
-  testWidgets('phone tab labels share the colour of their icons', (
-    tester,
-  ) async {
+  testWidgets('phone tabs mute only the icon when unselected', (tester) async {
     addTearDown(() => Look.current = Look.defaults);
     await pumpScreen(tester, const HomeScreen());
     final bar = find.byKey(tabBarKey);
@@ -4468,6 +4471,7 @@ void main() {
 
     expect(labelColour(tasksLabel), const Color(0xFF35A7F6));
     expect(labelColour(calendarLabel), palette.text);
+    expect(tester.widget<CalendarGlyph>(calendar).color, palette.muted);
 
     const colour = Color(0xFF64B5F6);
     await tester.runAsync(
@@ -4486,17 +4490,27 @@ void main() {
     await tester.tap(calendarLabel);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
+    final progress = Curves.easeOutCubic.transform(60 / 150);
     expect(
       labelColour(tasksLabel),
-      tester.widget<TasksGlyph>(tasks.first).color,
+      Color.lerp(palette.text, colour, 1 - progress),
     );
     expect(
       labelColour(calendarLabel),
+      Color.lerp(palette.text, colour, progress),
+    );
+    expect(
+      tester.widget<TasksGlyph>(tasks.first).color,
+      Color.lerp(palette.muted, colour, 1 - progress),
+    );
+    expect(
       tester.widget<CalendarGlyph>(calendar.first).color,
+      Color.lerp(palette.muted, colour, progress),
     );
 
     await tester.pumpAndSettle();
     expect(labelColour(tasksLabel), palette.text);
+    expect(tester.widget<TasksGlyph>(tasks).color, palette.muted);
     expect(labelColour(calendarLabel), colour);
     expect(tester.widget<CalendarGlyph>(calendar).color, colour);
     await drainDatabase(tester);

@@ -393,8 +393,7 @@ void main() {
         of: navigation,
         matching: find.byType(CalendarGlyph),
       );
-      final palette = AppTheme.of(tester.element(navigation));
-      final idle = nav == tabBarKey ? palette.text : palette.muted;
+      final idle = AppTheme.of(tester.element(navigation)).muted;
       final taskIcon = tester.widget<TasksGlyph>(tasks);
       final calendarIcon = tester.widget<CalendarGlyph>(calendar);
       expect(taskIcon.selected, isFalse);
@@ -439,7 +438,7 @@ void main() {
     final palette = AppTheme.of(tester.element(glyph));
     if (key == tabBarKey) {
       expect(tester.getSize(glyph), const Size.square(26));
-      expect(color, selected ? const Color(0xFF35A7F6) : palette.text);
+      expect(color, selected ? const Color(0xFF35A7F6) : palette.muted);
     } else {
       expect(tester.getSize(glyph), const Size.square(24));
       expect(color, selected ? palette.text : palette.muted);
