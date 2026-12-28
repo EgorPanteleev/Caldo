@@ -724,6 +724,7 @@ const Map<String, Object> it = {
       "Ogni chat parte il giorno della sua attività, o alla sua ora. Un'attività già scaduta parte ora.",
   'chatStartNow': "Avvia ora",
   'chatSending': "Invio in corso…",
+  'chatConfirmingUpload': "Conferma del caricamento…",
   'chatUploading': "Caricamento {current}/{total}…",
   'chatStartRequestFailed': "Impossibile mettere in coda l’avvio",
   'chatStopRequestFailed': "Impossibile mettere in coda l’arresto",

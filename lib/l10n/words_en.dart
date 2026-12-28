@@ -696,6 +696,7 @@ const Map<String, Object> en = {
       "Each chat starts on its task's day, or at its time. A task due already starts now.",
   'chatStartNow': "Start now",
   'chatSending': "Sending…",
+  'chatConfirmingUpload': "Confirming upload…",
   'chatUploading': "Uploading {current}/{total}…",
   'chatStartRequestFailed': "Couldn't queue start",
   'chatStopRequestFailed': "Couldn't queue stop",

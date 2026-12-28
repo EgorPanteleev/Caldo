@@ -192,11 +192,11 @@ void main() {
           });
         });
         await received.future;
-        expect(counts.first.bytes, 0);
+        expect(counts.first, (bytes: 0, total: files.first.size));
         expect(counts.last.bytes, data.length);
         expect(counts.length, greaterThan(2));
         expect(
-          counts.every((progress) => progress.total == data.length),
+          counts.skip(1).every((progress) => progress.total == data.length),
           isTrue,
         );
         release.complete();

@@ -155,6 +155,7 @@ class ChatUploads {
           object,
           file,
           attachment.mime,
+          attachment.size,
         );
         transfer.check();
         return {

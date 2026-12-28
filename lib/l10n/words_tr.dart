@@ -704,6 +704,7 @@ const Map<String, Object> tr = {
       "Her sohbet görevinin gününde ya da saatinde başlar. Vakti gelmiş bir görev şimdi başlar.",
   'chatStartNow': "Şimdi başlat",
   'chatSending': "Gönderiliyor…",
+  'chatConfirmingUpload': "Yükleme onaylanıyor…",
   'chatUploading': "Yükleniyor {current}/{total}…",
   'chatStartRequestFailed': "Başlatma sıraya alınamadı",
   'chatStopRequestFailed': "Durdurma sıraya alınamadı",

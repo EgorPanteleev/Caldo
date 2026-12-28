@@ -759,6 +759,7 @@ const Map<String, Object> pl = {
       "Każdy czat zacznie się w dniu swojego zadania albo o jego godzinie. Zadanie, którego termin już minął, zacznie się teraz.",
   'chatStartNow': "Zacznij teraz",
   'chatSending': "Wysyłanie…",
+  'chatConfirmingUpload': "Oczekiwanie na potwierdzenie…",
   'chatUploading': "Przesyłanie {current}/{total}…",
   'chatStartRequestFailed': "Nie udało się dodać uruchomienia do kolejki",
   'chatStopRequestFailed': "Nie udało się dodać zatrzymania do kolejki",

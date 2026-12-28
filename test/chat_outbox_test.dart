@@ -65,6 +65,8 @@ void main() {
   Completer<String>? loginState;
   Completer<void>? openingReply;
   Completer<void>? sendReply;
+  Completer<void>? uploadReply;
+  final uploads = <String>[];
   Completer<void>? startReply;
   late bool online;
   late bool loseReceipt;
@@ -115,8 +117,11 @@ void main() {
           controls.add(req.body);
           if (jsonDecode(req.body)['kind'] == 'start') await startReply?.future;
         }
+        final storage = req.url.path.startsWith('/storage/v1/object/');
+        if (storage) uploads.add(endpoint);
         if (!online) throw http.ClientException('No internet');
-        if (req.url.path.startsWith('/storage/v1/object/')) {
+        if (storage) {
+          await uploadReply?.future;
           return reply({'Key': 'me/waiting/pick'});
         }
         if (endpoint == 'workers') return reply([worker]);
@@ -184,6 +189,8 @@ void main() {
     loginState = null;
     openingReply = null;
     sendReply = null;
+    uploadReply = null;
+    uploads.clear();
     startReply = null;
     loseReceipt = false;
     attempts = [];
@@ -738,9 +745,12 @@ void main() {
     },
   );
 
-  test(
-    'cancelling the first media transfer withdraws the whole unsent line',
-    () async {
+  for (final (step, cancel, early) in [
+    ('cancel on open', true, true),
+    ('cancel during confirmation', true, false),
+    ('deliver once saved', false, false),
+  ]) {
+    test('media starts while the outbox is busy — $step', () async {
       final attachments = Attachments.instance;
       final root = await Directory.systemTemp.createTemp('chat_cancel');
       attachments.dir = root.path;
@@ -759,6 +769,10 @@ void main() {
       await copy.writeAsString('movie');
       final feed = TalkFeed.held('waiting', []);
       addTearDown(feed.dispose);
+      final database = await db.database;
+      final release = Completer<void>();
+      final busy = database.transaction((_) => release.future);
+      uploadReply = Completer<void>();
       final send = agents.line(
         'waiting',
         'Caption',
@@ -767,18 +781,46 @@ void main() {
         over: feed,
       );
       final progress = agents.uploadOf('waiting', feed.items.single.id)!;
-      progress.addListener(() {
-        final transfer = progress.transfer;
-        transfer?.addListener(transfer.cancel);
-      });
-      await expectLater(send, throwsA(isA<ChatTransferCancelled>()));
-      expect(feed.items, isEmpty);
-      expect(await copy.readAsString(), 'movie');
-      expect(await (await db.database).query('chat_outbox'), isEmpty);
+      if (early) {
+        progress.addListener(() {
+          final transfer = progress.transfer;
+          transfer?.addListener(transfer.cancel);
+        });
+      }
+      final result = cancel
+          ? expectLater(send, throwsA(isA<ChatTransferCancelled>()))
+          : send;
+      try {
+        await Future<void>.delayed(Duration.zero);
+        expect(progress.value, 0);
+        if (!early) {
+          expect(progress.transfer!.value, isNotNull);
+          await waitFor(() => uploads.isNotEmpty);
+          expect(uploads, ['pick']);
+          expect(progress.transfer!.value, (bytes: 5, total: 5));
+          if (cancel) progress.transfer!.cancel();
+        }
+        uploadReply!.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, isEmpty);
+      } finally {
+        if (!uploadReply!.isCompleted) uploadReply!.complete();
+        release.complete();
+        await busy;
+      }
+      await result;
+      if (early) expect(uploads, isEmpty);
+      if (cancel) {
+        expect(feed.items, isEmpty);
+        expect(await copy.readAsString(), 'movie');
+      } else {
+        expect(attempts.single['p_text'], 'Caption');
+      }
+      expect(await database.query('chat_outbox'), isEmpty);
       await agents.load();
-      expect(attempts, isEmpty);
-    },
-  );
+      expect(attempts, hasLength(cancel ? 0 : 1));
+    });
+  }
 
   test(
     'attachment sweep protects offline picks until their upload is accepted',
@@ -809,9 +851,11 @@ void main() {
       );
       await attachments.sweep();
       expect(await copy.readAsString(), 'Hello');
+      expect(uploads, isEmpty);
       online = true;
       await agents.load();
       await waitFor(() => agents.canLaunch('waiting'));
+      expect(uploads, ['pick']);
       expect(attempts.last['p_text'], 'Caption');
       expect((attempts.last['p_files'] as List).single['key'], 'waiting/pick');
       await attachments.sweep();

@@ -9,6 +9,14 @@ String _amount(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
+String _count(int bytes, int total) {
+  final sent = _amount(bytes);
+  final size = _amount(total);
+  // Both sides can round to the same tenth with a chunk still to go.
+  if (bytes < total && sent == size) return '${bytes * 100 ~/ total}%';
+  return '$sent / $size';
+}
+
 /// The ring turns independently of the payload fraction. A stalled request
 /// keeps moving without claiming any extra bytes.
 class ChatTransferOverlay extends StatelessWidget {
@@ -35,9 +43,15 @@ class ChatTransferOverlay extends StatelessWidget {
       if (progress == null) return const SizedBox.shrink();
       final (:bytes, :total) = progress;
       final known = total != null && total > 0;
-      final fraction = known ? (bytes / total).clamp(0.0, 1.0) : null;
-      final text = known
-          ? '${_amount(bytes)} / ${_amount(total)}'
+      // The HTTP client can buffer the entire file before Storage replies.
+      final confirming = label != null && known && bytes >= total;
+      final fraction = known && bytes > 0 && !confirming
+          ? (bytes / total).clamp(0.0, 1.0)
+          : null;
+      final text = confirming
+          ? S.of(context).chatConfirmingUpload
+          : known
+          ? _count(bytes, total)
           : _amount(bytes);
       return Stack(
         alignment: Alignment.center,
@@ -93,7 +107,7 @@ class ChatTransferOverlay extends StatelessWidget {
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      _TransferRing(fraction, label),
+                      _TransferRing(fraction, confirming ? text : label),
                       const Icon(
                         Icons.close_rounded,
                         color: Colors.white,
@@ -151,7 +165,8 @@ class _TransferRingState extends State<_TransferRing>
         dimension: 46,
         child: CircularProgressIndicator(
           semanticsLabel: widget.label,
-          value: widget.fraction?.clamp(.001, 1.0) ?? .22,
+          semanticsValue: widget.fraction == null ? '' : null,
+          value: widget.fraction ?? .22,
           color: Colors.white,
           backgroundColor: Colors.transparent,
           padding: EdgeInsets.zero,
