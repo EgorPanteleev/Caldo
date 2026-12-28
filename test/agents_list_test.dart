@@ -203,6 +203,13 @@ void main() {
             request: request,
           );
         }
+        if (path == '/rest/v1/rpc/chat_list_head') {
+          return http.Response(
+            '{"code":"PGRST202","message":"Missing RPC"}',
+            404,
+            request: request,
+          );
+        }
         if (path == '/rest/v1/rpc/chat_unread_counts') {
           final anchors =
               (jsonDecode(request.body) as Map)['p_anchors'] as List;

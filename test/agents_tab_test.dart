@@ -1845,6 +1845,13 @@ void main() {
             transport: (_, _) => throw StateError('Realtime unavailable'),
           ),
           httpClient: MockClient((request) async {
+            if (request.url.pathSegments.last == 'chat_list_head') {
+              return http.Response(
+                '{"code":"PGRST202","message":"Missing RPC"}',
+                404,
+                request: request,
+              );
+            }
             final rows = switch (request.url.pathSegments.last) {
               'workers' => [
                 {'id': 'desk', 'name': 'Desk', 'seen_at': now},

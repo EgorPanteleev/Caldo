@@ -145,6 +145,10 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 
 Keep verification local and use test data. Releases and cloud operations use their existing approval process.
 
+### Chat list bandwidth
+
+Apply `20270102022000_chat_list_head.sql` before updating clients to enable smaller refreshes. The app keeps the latest server list in memory for the signed-in account. On refresh, `chat_list_head` returns the ordered IDs of unchanged chats and the full list fields of changed ones. Reopening the app starts with a fresh snapshot. Older servers continue to serve the existing paged reads.
+
 ### Offline chat messages
 
 Apply `20270102018000_chat_outbox.sql` before updating the app. The `send_chat_line` RPC records a message key and queues the line in one transaction. Each receipt lives until chat deletion so retrying a lost response cannot repeat a consumed or withdrawn line. Existing workers still read the same inbox.

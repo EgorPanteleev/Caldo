@@ -254,13 +254,20 @@ void main() {
         await connect(
           MockClient((request) async {
             if (request.method != 'GET' &&
-                request.url.pathSegments.last != 'sync_chat_reads') {
+                request.url.pathSegments.last != 'sync_chat_reads' &&
+                request.url.pathSegments.last != 'chat_list_head') {
               writes.add(request.url.path);
             }
             if (!online) throw http.ClientException('No internet');
             http.Response reply(Object data) =>
                 http.Response(jsonEncode(data), 200, request: request);
             switch (request.url.pathSegments.last) {
+              case 'chat_list_head':
+                return http.Response(
+                  '{"code":"PGRST202","message":"Missing RPC"}',
+                  404,
+                  request: request,
+                );
               case 'workers':
                 return reply([worker]);
               case 'chats':
