@@ -5096,9 +5096,14 @@ void main() {
           await tester.pump();
           await sendDraft(tester);
           Future<void> waitFor(String name) async {
-            await tester.runAsync(
-              () => started[name]!.future.timeout(const Duration(seconds: 5)),
-            );
+            // The multipart body now reads multiple asynchronous file chunks.
+            for (var i = 0; i < 250 && !started[name]!.isCompleted; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump();
+            }
+            expect(started[name]!.isCompleted, isTrue);
             await tester.pump();
           }
 
@@ -5112,10 +5117,22 @@ void main() {
               tester.widget<CircularProgressIndicator>(progress).semanticsLabel,
               label,
             );
-            expect(
-              tester.getCenter(progress).dy,
-              closeTo(tester.getCenter(saidInTalk(file)).dy, 1),
-            );
+            if (file == 'a.mp4') {
+              expect(saidInTalk('5 B / 5 B'), findsOneWidget);
+              expect(
+                tester.widget<CircularProgressIndicator>(progress).value,
+                1,
+              );
+              expect(
+                tester.getCenter(progress),
+                tester.getCenter(find.byIcon(Icons.close_rounded)),
+              );
+            } else {
+              expect(
+                tester.getCenter(progress).dy,
+                closeTo(tester.getCenter(saidInTalk(file)).dy, 1),
+              );
+            }
             expect(
               find.textContaining('Uploading', findRichText: true),
               findsNothing,
@@ -5553,6 +5570,12 @@ void main() {
 
         await sendDraft(tester);
         expect(draft.value, isEmpty);
+        for (var i = 0; i < 250 && inbox.isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
         expect(inbox.single['data'], 'Caption plus text');
         expect(
           (inbox.single['files'] as List).single,

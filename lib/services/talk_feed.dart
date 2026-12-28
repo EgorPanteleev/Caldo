@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:caldo_worker/caldo_chat.dart'
     show ChatItem, ChatTranscript, ChatUsage, Wire;
@@ -9,6 +10,7 @@ import 'chat_cache.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_line.dart' show chatBroadcastPayload;
 import 'chat_photos.dart';
+import 'chat_transfer.dart';
 import 'local_chat.dart';
 
 /// A chat's items, read from the newest page back and kept up by realtime; and the
@@ -1105,7 +1107,29 @@ class TalkFeed extends ChangeNotifier {
       user == client.auth.currentUser?.id &&
       ChatFiles.objectId(chat, key) != null;
 
-  Future<ChatPhoto> photo(String key, {bool refresh = false}) async {
+  ChatTransfer? downloadOf(String key) {
+    final client = _client;
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
+      return null;
+    }
+    return ChatPhotos.instance.downloadOf(client, user, key);
+  }
+
+  Future<File> video(String key, int? bytes) async {
+    final client = _client;
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
+      throw StateError('Video unavailable');
+    }
+    return ChatPhotos.instance.video(client, user, key, bytes, _photoReady);
+  }
+
+  Future<ChatPhoto> photo(
+    String key, {
+    bool refresh = false,
+    int? bytes,
+  }) async {
     final client = _client;
     final user = _photoUser;
     if (client == null || user == null || !_canReadPhoto(client, user, key)) {
@@ -1117,6 +1141,7 @@ class TalkFeed extends ChangeNotifier {
       key,
       // Only a cloud read needs to wait for the first upload.
       _photoReady,
+      bytes: bytes,
       refresh: refresh,
     );
   }

@@ -2,7 +2,6 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
 
 import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
@@ -21,6 +20,7 @@ import '../services/agents.dart';
 import '../services/chat_cache.dart' show ChatPlace;
 import 'package:caldo_worker/services/chat_files.dart';
 import '../services/chat_unread.dart';
+import '../services/chat_transfer.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
@@ -1535,13 +1535,17 @@ class TalkViewState extends State<TalkView>
   Alignment get _outgoingAlignment =>
       Desk.wideOf(context) ? Alignment.centerLeft : Alignment.centerRight;
 
-  ValueListenable<int?>? _uploadOf(ChatItem item) =>
+  ChatUpload? _uploadOf(ChatItem item) =>
       TalkFeed.pending(item) && item.body['files'] is List
       ? Agents.instance.uploadOf(widget.feed.chat, item.id)
       : null;
 
-  ChatBubbleMedia get _bubbleMedia =>
-      (load: widget.feed.photo, known: widget.feed.knownPhoto);
+  ChatBubbleMedia get _bubbleMedia => (
+    load: widget.feed.photo,
+    known: widget.feed.knownPhoto,
+    download: widget.feed.downloadOf,
+    video: widget.feed.video,
+  );
 
   ChatSendLift? _liftFor(String id) {
     final from = widget.sentFrom;

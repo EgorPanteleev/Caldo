@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -7,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import 'chat_cache.dart';
-import 'package:caldo_worker/services/chat_files.dart';
+import 'chat_transfer.dart';
 
 typedef ChatPhoto = ({ImageProvider image, Size size});
 
@@ -22,6 +23,8 @@ class ChatPhotos {
   final _known = <String, ChatPhoto>{};
   final _copies = <String, Future<void>>{};
   final _reads = <String, Future<ChatPhoto>>{};
+  final _downloads = <String, ChatTransfer>{};
+  final _videos = <String, Future<File>>{};
   final _sending = <String, Future<void>>{};
   Future<String?>? _directory;
   Future<void> _maintenance = Future.value();
@@ -64,11 +67,21 @@ class ChatPhotos {
     String key,
     Future<void> Function() beforeDownload, {
     bool refresh = false,
+    int? bytes,
   }) {
     final id = _id(client, user, key);
     if (refresh) _known.remove(id);
     return _reads[id] ??=
-        _read(id, client, user, key, beforeDownload, refresh: refresh)
+        _read(
+              id,
+              client,
+              user,
+              key,
+              beforeDownload,
+              _downloads[id] = ChatTransfer(),
+              bytes,
+              refresh: refresh,
+            )
             .then((photo) {
               final image = photo.image;
               // Flutter bounds decoded frames. Also bound compressed bytes here
@@ -82,6 +95,7 @@ class ChatPhotos {
             })
             .whenComplete(() {
               _reads.remove(id);
+              _downloads.remove(id);
             });
   }
 
@@ -108,7 +122,9 @@ class ChatPhotos {
     SupabaseClient client,
     String user,
     String key,
-    Future<void> Function() beforeDownload, {
+    Future<void> Function() beforeDownload,
+    ChatTransfer transfer,
+    int? length, {
     required bool refresh,
   }) async {
     await _copies[id];
@@ -141,9 +157,15 @@ class ChatPhotos {
     if (client.auth.currentUser?.id != user) {
       throw StateError('Photo unavailable');
     }
-    final bytes = await client.storage
-        .from(ChatFiles.bucket)
-        .download('$user/$key');
+    final buffer = BytesBuilder(copy: false);
+    await transfer.download(
+      client,
+      user,
+      key,
+      (stream) => stream.forEach(buffer.add),
+      size: length,
+    );
+    final bytes = buffer.takeBytes();
     final size = await _size(ui.ImmutableBuffer.fromUint8List(bytes));
     if (file != null) {
       await (_copies[id] ??=
@@ -155,6 +177,68 @@ class ChatPhotos {
       if (await file.exists()) return (image: FileImage(file), size: size);
     }
     return (image: MemoryImage(bytes), size: size);
+  }
+
+  ChatTransfer? downloadOf(SupabaseClient client, String user, String key) =>
+      _downloads[_id(client, user, key)];
+
+  /// Videos are fetched only on tap. Keep partial files outside the cache
+  /// index until the entire stream has reached disk.
+  Future<File> video(
+    SupabaseClient client,
+    String user,
+    String key,
+    int? size,
+    Future<void> Function() beforeDownload,
+  ) {
+    final id = _id(client, user, key);
+    return _videos[id] ??=
+        _video(
+          id,
+          client,
+          user,
+          key,
+          size,
+          beforeDownload,
+          _downloads[id] = ChatTransfer(),
+        ).whenComplete(() {
+          _videos.remove(id);
+          _downloads.remove(id);
+        });
+  }
+
+  Future<File> _video(
+    String id,
+    SupabaseClient client,
+    String user,
+    String key,
+    int? size,
+    Future<void> Function() beforeDownload,
+    ChatTransfer transfer,
+  ) async {
+    await _copies[id];
+    final file = await _file(id);
+    if (file == null) throw StateError('Cache unavailable');
+    if (!await file.exists()) {
+      await _sending[id];
+      await beforeDownload();
+      if (client.auth.currentUser?.id != user) {
+        throw StateError('Video unavailable');
+      }
+      await _save(
+        id,
+        (partial) => transfer.download(client, user, key, (stream) async {
+          final sink = partial.openWrite();
+          try {
+            await sink.addStream(stream);
+          } finally {
+            await sink.close();
+          }
+        }, size: size),
+      );
+      if (!await file.exists()) throw StateError('Video unavailable');
+    }
+    return file;
   }
 
   Future<void> _touch(File file, DateTime now) async {
