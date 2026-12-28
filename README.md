@@ -144,6 +144,10 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 
 Keep verification local and use test data. Releases and cloud operations use their existing approval process.
 
+### Shared project context
+
+The migration chain includes the shared backend for earlier Caldo clients and Chagen. Before applying `20270102023000_edit_project_info.sql` and `20270102024000_shared_project_context.sql` in order, upgrade every worker to resolve projects by ID. The latter migration removes embedded snapshots from linked chats and archives detached snapshots. Back up the database first if historical per-chat copies are needed.
+
 ### Cloud attachment retention
 
 Caldo tracks attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.

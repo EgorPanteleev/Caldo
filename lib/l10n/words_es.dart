@@ -139,7 +139,6 @@ const Map<String, Object> es = {
   'presetReplaces': "Sustituye al ajuste con este nombre",
   'presetCopy': "Copiar",
   'presetsCopy': "Copiar todos los ajustes",
-  'presetsCopied': "Copiado: pégalo en un chat u otro Caldo",
   'presetPaste': "Pegar ajuste",
   'presetPasteNone': "No hay ningún ajuste en el portapapeles",
   'presetsPasted': "Añadido: {names}",

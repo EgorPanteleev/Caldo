@@ -137,8 +137,6 @@ const Map<String, Object> tr = {
   'presetReplaces': "Bu addaki hazır ayarın yerini alır",
   'presetCopy': "Kopyala",
   'presetsCopy': "Tüm hazır ayarları kopyala",
-  'presetsCopied':
-      "Kopyalandı: bir sohbete ya da başka bir Caldo'ya yapıştırın",
   'presetPaste': "Hazır ayar yapıştır",
   'presetPasteNone': "Panoda hazır ayar yok",
   'presetsPasted': "Eklendi: {names}",

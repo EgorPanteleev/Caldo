@@ -139,7 +139,6 @@ const Map<String, Object> de = {
   'presetReplaces': "Ersetzt die Vorlage dieses Namens",
   'presetCopy': "Kopieren",
   'presetsCopy': "Alle Vorlagen kopieren",
-  'presetsCopied': "Kopiert: in einen Chat oder ein anderes Caldo einfügen",
   'presetPaste': "Vorlage einfügen",
   'presetPasteNone': "Keine Vorlage in der Zwischenablage",
   'presetsPasted': "Hinzugefügt: {names}",

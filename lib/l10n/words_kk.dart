@@ -135,7 +135,6 @@ const Map<String, Object> kk = {
   'presetReplaces': "Осы атаудағы үлгіні ауыстырады",
   'presetCopy': "Көшіру",
   'presetsCopy': "Барлық үлгілерді көшіру",
-  'presetsCopied': "Көшірілді: чатқа не басқа Caldo-ға қойыңыз",
   'presetPaste': "Үлгіні қою",
   'presetPasteNone': "Алмасу буферінде үлгі жоқ",
   'presetsPasted': "Қосылды: {names}",

@@ -139,7 +139,6 @@ const Map<String, Object> be = {
   'presetReplaces': "Заменіць прэсэт з гэтай назвай",
   'presetCopy': "Капіраваць",
   'presetsCopy': "Капіраваць усе прэсэты",
-  'presetsCopied': "Скапіравана: устаўце ў чат ці ў іншы Caldo",
   'presetPaste': "Уставіць прэсэт",
   'presetPasteNone': "У буферы абмену няма прэсэта",
   'presetsPasted': "Дададзена: {names}",

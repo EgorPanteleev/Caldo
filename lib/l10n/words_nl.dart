@@ -139,7 +139,6 @@ const Map<String, Object> nl = {
   'presetReplaces': "Vervangt de voorinstelling met deze naam",
   'presetCopy': "Kopiëren",
   'presetsCopy': "Alle voorinstellingen kopiëren",
-  'presetsCopied': "Gekopieerd: plak het in een chat of een andere Caldo",
   'presetPaste': "Voorinstelling plakken",
   'presetPasteNone': "Geen voorinstelling op het klembord",
   'presetsPasted': "Toegevoegd: {names}",

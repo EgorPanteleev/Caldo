@@ -140,7 +140,6 @@ const Map<String, Object> uk = {
   'presetReplaces': "Замінить пресет із цією назвою",
   'presetCopy': "Копіювати",
   'presetsCopy': "Копіювати всі пресети",
-  'presetsCopied': "Скопійовано: вставте в чат або в інший Caldo",
   'presetPaste': "Вставити пресет",
   'presetPasteNone': "У буфері обміну немає пресета",
   'presetsPasted': "Додано: {names}",

@@ -400,7 +400,6 @@ class S {
   String get presetReplaces => _word('presetReplaces');
   String get presetCopy => _word('presetCopy');
   String get presetsCopy => _word('presetsCopy');
-  String get presetsCopied => _word('presetsCopied');
   String get presetPaste => _word('presetPaste');
   String get presetPasteNone => _word('presetPasteNone');
   String presetsPasted(String names) =>

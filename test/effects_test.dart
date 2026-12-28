@@ -221,6 +221,17 @@ void main() {
     final midnight = LookPreset.builtIn.singleWhere(
       (preset) => preset.name == 'Midnight Glass',
     );
+    // The pre-split export includes both chat and task surfaces.
+    final exported = LookPreset.toText([supplied]);
+    for (final retired in [
+      'chatCards',
+      'messageBar',
+      'chatIslands',
+      'sendButton',
+    ]) {
+      expect(exported, isNot(contains(retired)));
+    }
+    expect(supplied.look.pipelineOf(Surface.panel)?.id, 4);
     expect(
       supplied.matches(
         midnight.themeMode,

@@ -70,22 +70,27 @@ void main() {
     await expectLater(stream, emitsDone);
   });
 
-  test('a different download origin is rejected before offering it', () async {
-    final data = [
-      {
-        'tag_name': 'v2.10.2',
-        'body': '',
-        'assets': [
+  for (final url in [
+    'https://other.invalid/app.apk',
+    'https://github.com/EgorPanteleev/Chagen/releases/download/v2.10.2/Caldo-arm64.apk',
+  ]) {
+    test(
+      'rejects a release asset outside the Caldo repository at $url',
+      () async {
+        final data = [
           {
-            'name': 'Caldo-arm64.apk',
-            'browser_download_url': 'https://other.invalid/app.apk',
+            'tag_name': 'v2.10.2',
+            'body': '',
+            'assets': [
+              {'name': 'Caldo-arm64.apk', 'browser_download_url': url},
+            ],
           },
-        ],
+        ];
+        final stream = ReleaseAnnouncements.decode(
+          Stream.value(_publication(1, data)),
+        );
+        await expectLater(stream, emitsError(isA<FormatException>()));
       },
-    ];
-    final stream = ReleaseAnnouncements.decode(
-      Stream.value(_publication(1, data)),
     );
-    await expectLater(stream, emitsError(isA<FormatException>()));
-  });
+  }
 }

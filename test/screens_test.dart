@@ -1526,8 +1526,11 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text('No preset on the clipboard'), findsOneWidget);
+    // Let the first notice leave before checking the next one.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
-    // Copied from its menu, as text an agent can read.
+    // Copy from the preset menu.
     await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
@@ -1535,6 +1538,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
+    expect(find.text('Copied'), findsOneWidget);
     expect(clipboard, contains('"name": "Round"'));
 
     // Pasted back under another name, it is kept beside the first.

@@ -383,7 +383,7 @@ Future<void> _copyPresets(
 ) async {
   final s = S.of(context);
   await Clipboard.setData(ClipboardData(text: LookPreset.toText(presets)));
-  if (context.mounted) _say(context, s.presetsCopied);
+  if (context.mounted) _say(context, s.copied);
 }
 
 /// Imports presets from the clipboard.

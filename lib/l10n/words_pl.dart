@@ -142,7 +142,6 @@ const Map<String, Object> pl = {
   'presetReplaces': "Zastąpi preset o tej nazwie",
   'presetCopy': "Kopiuj",
   'presetsCopy': "Kopiuj wszystkie presety",
-  'presetsCopied': "Skopiowano: wklej do czatu lub innego Caldo",
   'presetPaste': "Wklej preset",
   'presetPasteNone': "Brak presetu w schowku",
   'presetsPasted': "Dodano: {names}",

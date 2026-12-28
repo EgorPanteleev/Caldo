@@ -158,7 +158,7 @@ void main() {
   });
 
   test(
-    'the startup sweep preserves old drafts and their queued photos',
+    'task restore and the startup sweep preserve queued photos and drafts',
     () async {
       final folder = await Directory.systemTemp.createTemp('caldo_queued');
       addTearDown(() => folder.delete(recursive: true));
@@ -183,6 +183,10 @@ void main() {
         'message': 'Draft',
         'updated_at': 1,
       });
+      final backup = await store.dump();
+      expect(backup, isNot(contains('chat_outbox')));
+      expect(backup, isNot(contains('agent_task_drafts')));
+      await store.replaceAll(backup);
       await store.close();
       await Attachments.instance.sweep();
       expect(await photo.readAsString(), 'photo');
@@ -192,9 +196,6 @@ void main() {
         (await reopened.query('agent_task_drafts')).single['message'],
         'Draft',
       );
-      final backup = await store.dump();
-      expect(backup, isNot(contains('chat_outbox')));
-      expect(backup, isNot(contains('agent_task_drafts')));
     },
   );
 
