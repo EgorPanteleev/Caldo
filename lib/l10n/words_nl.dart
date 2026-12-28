@@ -965,6 +965,10 @@ const Map<String, Object> nl = {
   'deleteProjectHint':
       "Chats die erin zijn begonnen, houden wat hun is verteld.",
   'chatProject': "Project",
+  'chatProjectHint':
+      "De hoofdchat en alle subchats verhuizen samen. Bestaande werkmappen blijven op hun plek.",
+  'chatProjectFailed':
+      "Het project kon niet worden gewijzigd. Controleer je verbinding en de projectmappen en probeer het opnieuw.",
   'chatNoProject': "Geen",
   'chatOwnFolderHint':
       "Elke chat werkt in een eigen map op de computer, met de mappen van zijn project erin.",

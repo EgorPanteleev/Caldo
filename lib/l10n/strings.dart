@@ -345,6 +345,8 @@ class S {
   String get deleteProjectQuestion => _word('deleteProjectQuestion');
   String get deleteProjectHint => _word('deleteProjectHint');
   String get chatProject => _word('chatProject');
+  String get chatProjectHint => _word('chatProjectHint');
+  String get chatProjectFailed => _word('chatProjectFailed');
   String get chatNoProject => _word('chatNoProject');
   String get chatOwnFolderHint => _word('chatOwnFolderHint');
   String get newSubchat => _word('newSubchat');

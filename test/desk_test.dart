@@ -1964,6 +1964,9 @@ void main() {
               .descendant(of: profile, matching: find.byType(Scrollable))
               .first,
         );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(child);
+        await tester.pumpAndSettle();
         await tester.tap(child);
         await tester.pumpAndSettle();
         expect(profile, findsNothing);

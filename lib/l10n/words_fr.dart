@@ -969,6 +969,10 @@ const Map<String, Object> fr = {
   'deleteProjectHint':
       "Les chats commencés dedans gardent ce qu'on leur a dit.",
   'chatProject': "Projet",
+  'chatProjectHint':
+      "Le chat principal et tous ses sous-chats changent de projet ensemble. Les dossiers de travail existants restent en place.",
+  'chatProjectFailed':
+      "Impossible de changer de projet. Vérifiez la connexion et les dossiers du projet, puis réessayez.",
   'chatNoProject': "Aucun",
   'chatOwnFolderHint':
       "Chaque chat travaille dans son propre dossier sur l'ordinateur, avec les dossiers de son projet dedans.",

@@ -207,6 +207,42 @@ String chatModelName(S s, AgentKind kind, String? model) {
   return kind.modelLabels[id] ?? id ?? s.chatDefault;
 }
 
+/// New chats and existing chats share the same picker. Only an explicit
+/// choice of None clears the project.
+Future<void> chooseChatProject(
+  BuildContext context,
+  String? selected,
+  FutureOr<void> Function(AgentProject?) onPick,
+) async {
+  final s = S.of(context);
+  const none = '';
+  const edit = '+';
+  final projects = Agents.instance.projects;
+  final got = await choose<String>(
+    context,
+    title: s.chatProject,
+    selected: selected ?? none,
+    options: [
+      Option(none, s.chatNoProject),
+      for (final project in projects)
+        Option(
+          project.id,
+          project.name.trim().isEmpty ? s.untitledProject : project.name.trim(),
+        ),
+      Option(
+        edit,
+        projects.isEmpty ? s.newProject : s.editProjects,
+        icon: projects.isEmpty ? Icons.add : Icons.edit_outlined,
+      ),
+    ],
+  );
+  if (got == null || !context.mounted) return;
+  if (got == edit) {
+    return projects.isEmpty ? openProject(context) : openProjects(context);
+  }
+  await onPick(got == none ? null : projects.firstWhere((p) => p.id == got));
+}
+
 /// Effort chosen in a sheet: '' for the agent's default.
 Future<void> chooseChatEffort(
   BuildContext context,

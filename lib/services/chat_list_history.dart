@@ -10,6 +10,7 @@ class OlderChatPage {
   final String? project;
   final ChatListKey before;
   final _HistoryGap? _gap;
+  bool _reopened = false;
   final _changes = <String, ChatListRow?>{};
 
   OlderChatPage._(this.project, this.before, this._gap);
@@ -51,6 +52,16 @@ class ChatListHistory {
           (!_after.containsKey(null) || _after[null] != null) &&
           (!_after.containsKey(project) || _after[project] != null));
 
+  /// A moved chat can be older than a project's exhausted cursor.
+  /// Leave the global cursor and unrelated projects alone.
+  void reopen(String project) {
+    _after.remove(project);
+    for (final gap in _gaps) {
+      gap.after.remove(project);
+    }
+    if (_pending?.project == project) _pending!._reopened = true;
+  }
+
   OlderChatPage? begin(String? project) {
     if (loading || !hasOlder(project)) return null;
     final gap = _nextGap(project);
@@ -66,6 +77,7 @@ class ChatListHistory {
 
   Iterable<ChatListRow> accept(OlderChatPage request, List<ChatListRow> rows) {
     final page = rows.take(pageSize);
+    if (request._reopened) return page;
     final next = rows.length > pageSize ? chatListKey(page.last) : null;
     final gap = request._gap;
     if (gap == null) {

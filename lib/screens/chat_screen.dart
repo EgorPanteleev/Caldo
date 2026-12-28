@@ -68,6 +68,7 @@ import 'chat_rows.dart';
 import 'chat_subscriptions.dart';
 import 'chat_terminal.dart';
 import 'new_chat_screen.dart';
+import 'project_folders.dart';
 
 part 'chat_profile_motion.dart';
 part 'chat_settings.dart';

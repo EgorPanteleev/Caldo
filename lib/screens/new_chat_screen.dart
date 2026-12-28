@@ -901,7 +901,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
                             icon: AgentIcons.projects,
                             title: s.chatProject,
                             value: project?.name.trim() ?? s.chatNoProject,
-                            onTap: _chooseProject,
+                            onTap: () => chooseChatProject(
+                              context,
+                              _project,
+                              (p) => setState(() => _project = p?.id),
+                            ),
                           ),
                         ],
                       ),
@@ -1111,33 +1115,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
         ),
     ],
   ];
-
-  /// The project chosen in a sheet, or none, or the projects edited.
-  Future<void> _chooseProject() async {
-    final s = S.of(context);
-    const none = '';
-    const edit = '+';
-    final projects = _agents.projects;
-    final got = await choose<String>(
-      context,
-      title: s.chatProject,
-      selected: _agents.project(_project)?.id ?? none,
-      options: [
-        Option(none, s.chatNoProject),
-        for (final project in projects) Option(project.id, project.name.trim()),
-        Option(
-          edit,
-          projects.isEmpty ? s.newProject : s.editProjects,
-          icon: projects.isEmpty ? Icons.add : Icons.edit_outlined,
-        ),
-      ],
-    );
-    if (got == null || !mounted) return;
-    if (got == edit) {
-      return projects.isEmpty ? openProject(context) : openProjects(context);
-    }
-    setState(() => _project = got.isEmpty ? null : got);
-  }
 }
 
 /// The tasks a form is sending on, a line each in their own colour, as

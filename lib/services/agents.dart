@@ -209,10 +209,10 @@ class Chat {
   /// ([CarryOn]), its worker leaving that for later as it stops.
   final bool carryOn;
 
-  /// The project it was begun in, while that is still there.
+  /// The project shared by this chat and its family.
   final String? projectId;
 
-  /// Its project's name and colour as it began, for one since deleted.
+  /// The last chosen project's name and colour, even after deletion.
   final String? projectName;
   final String? projectColour;
 
@@ -1050,9 +1050,21 @@ class Agents extends ChangeNotifier {
         }
         // An update of a row not read yet may omit fields that did not change.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
+          if (isChat &&
+              row['project_id'] is String &&
+              row.containsKey('project')) {
+            _history.reopen(row['project_id'] as String);
+          }
           return _watch.refreshSoon();
         }
         final merged = {...?was, ...row};
+        // Realtime sends the snapshot, list reads send its two aliases.
+        // Keep the aliases current even when the project is cleared.
+        if (isChat && row.containsKey('project')) {
+          final snapshot = row['project'] as Map?;
+          merged['project_name'] = snapshot?['name'];
+          merged['project_colour'] = snapshot?['colour'];
+        }
         // Realtime DELETE lacks the inbox key. The same transaction
         // updates the held chat even when its title stays the same.
         if (isChat &&
@@ -1856,6 +1868,59 @@ class Agents extends ChangeNotifier {
     } catch (_) {
       return false;
     }
+  }
+
+  /// The server finds the whole family, including parents or children
+  /// beyond the pages on this device. Keep newer status and title edits.
+  Future<void> setChatProject(String chat, AgentProject? project) async {
+    final client = _client!;
+    final owner = client.auth.currentUser?.id;
+    bool current() =>
+        identical(client, _client) && client.auth.currentUser?.id == owner;
+    await _madeFirst(chat);
+    if (!current()) return;
+    final Map<String, dynamic> result;
+    try {
+      result = await client.rpc<Map<String, dynamic>>(
+        'set_chat_project',
+        params: {
+          'p_chat': chat,
+          'p_project': project?.id,
+          'p_sources': project?.sources,
+        },
+      );
+    } on PostgrestException catch (error) {
+      // Retry with fresh folder choices after a remote edit or deletion.
+      if (current() && error.code == '22023' && project != null) {
+        await refreshProject(project.id);
+      }
+      rethrow;
+    }
+    if (!current()) return;
+    final ids = (result['ids'] as List).cast<String>();
+    final fields = <String, dynamic>{
+      'project_id': project?.id,
+      'project_name': result['name'],
+      'project_colour': result['colour'],
+    };
+    final changed = <String, Chat>{};
+    for (final id in ids) {
+      _history.changed(id, {'project': null, ...fields});
+      final row = _chatRows[id] ?? _savedChats[id];
+      if (row == null) {
+        if (project != null) _history.reopen(project.id);
+        continue;
+      }
+      final updated = {...row, ...fields}..remove('project');
+      if (_savedChats.containsKey(id)) _savedChats[id] = updated;
+      if (_chatRows.containsKey(id)) {
+        _chatRows[id] = updated;
+        changed[id] = _chatFromRow(updated);
+        if (_talking.containsKey(id)) _rememberChat(id);
+      }
+    }
+    chats = [for (final c in chats) changed[c.id] ?? c];
+    notifyListeners();
   }
 
   /// What a chat begun in [project] keeps of it: its name, colour, the

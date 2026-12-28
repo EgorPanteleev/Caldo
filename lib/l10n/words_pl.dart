@@ -1010,6 +1010,10 @@ const Map<String, Object> pl = {
   'deleteProjectHint':
       "Czaty w nim rozpoczęte zachowają to, co im powiedziano.",
   'chatProject': "Projekt",
+  'chatProjectHint':
+      "Czat główny i wszystkie jego podczaty są przenoszone razem. Istniejące foldery robocze pozostają na miejscu.",
+  'chatProjectFailed':
+      "Nie udało się zmienić projektu. Sprawdź połączenie i foldery projektu, a następnie spróbuj ponownie.",
   'chatNoProject': "Brak",
   'chatOwnFolderHint':
       "Każdy czat pracuje we własnym folderze na komputerze, z folderami swojego projektu.",
