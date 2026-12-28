@@ -1094,7 +1094,7 @@ void main() {
     });
 
     testWidgets(
-      'a narrow Linux chat list keeps Accounts beside Search and Manage',
+      'a narrow Linux chat list keeps Accounts between Search and Manage',
       (tester) async {
         final s = S.forCode('en');
         final agents = Agents.instance
@@ -1122,15 +1122,24 @@ void main() {
         await tester.drag(find.byKey(agentsDividerKey), const Offset(-300, 0));
         await tester.pumpAndSettle();
         final manage = find.byTooltip(s.manageAgents);
+        final search = find.byTooltip(s.searchChats).hitTestable();
         final accounts = find.byTooltip(s.agentAccounts).hitTestable();
+        expect(tester.getCenter(search).dy, top);
         expect(tester.getCenter(accounts).dy, top);
         expect(
-          tester.getTopLeft(accounts).dx -
+          tester.getCenter(search).dx,
+          lessThan(tester.getCenter(accounts).dx),
+        );
+        expect(
+          tester.getCenter(accounts).dx,
+          lessThan(tester.getCenter(manage).dx),
+        );
+        expect(
+          tester.getTopLeft(search).dx -
               tester.getTopLeft(find.text(s.agents)).dx,
           greaterThanOrEqualTo(64),
         );
         expect(tester.getCenter(manage).dy, top);
-        expect(tester.getCenter(find.byTooltip(s.searchChats)).dy, top);
         expect(tester.getCenter(add).dy, top);
         await tester.tap(manage);
         await tester.pumpAndSettle();
