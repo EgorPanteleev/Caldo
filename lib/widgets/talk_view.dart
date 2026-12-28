@@ -1,5 +1,5 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:math' show max, min;
+import 'dart:math' show max, min, sqrt;
 
 import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
 import 'package:flutter/gestures.dart';
@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart'
         RenderAbstractViewport,
         RenderSliverMultiBoxAdaptor,
         RenderSliverPadding;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
@@ -220,6 +221,7 @@ class TalkViewState extends State<TalkView>
   final _labels = <String, GlobalKey>{};
   var _historyStart = GlobalKey();
   List<int> _rows = const [];
+  Map<Key, int> _rowIndices = const {};
   int _splitRow = 0;
 
   // Day and unread labels can change between visits. Anchor the contents
@@ -257,10 +259,10 @@ class TalkViewState extends State<TalkView>
   var _liveStart = GlobalKey();
 
   /// History grows up from this sequence, newer rows down. The split starts
-  /// at the saved row, unread marker or foot and can move to a tool or reply.
+  /// at the saved row, unread marker or foot and can move to a tool.
   int? _splitSeq;
   String? _boundaryId;
-  String? _replyBoundary;
+  String? _original;
   String? _highlighted;
   Timer? _endHighlight;
   int _jump = 0;
@@ -344,7 +346,7 @@ class TalkViewState extends State<TalkView>
     if (!mounted || widget.feed != feed) return;
     if (item != null && TranscriptLayout.isMessage(item)) {
       _openedAtPlace = true;
-      _showOriginal(item);
+      _placeOriginal(item);
     } else {
       _originalUnavailable();
     }
@@ -421,7 +423,7 @@ class TalkViewState extends State<TalkView>
       setState(() {
         if (_waitingForUnreadHistory) {
           _historyEnd = null;
-          if (_replyBoundary == null && !_openedAtPlace) _splitSeq = null;
+          if (_original == null && !_openedAtPlace) _splitSeq = null;
         }
         _waitingForUnreadHistory = !reached;
         _placeAtSeen(feed, latest);
@@ -618,7 +620,7 @@ class TalkViewState extends State<TalkView>
       _historyEnd = null;
       _splitSeq = null;
       _boundaryId = null;
-      _replyBoundary = null;
+      _original = null;
       _jump++;
       _endHighlight?.cancel();
       _highlighted = null;
@@ -842,14 +844,14 @@ class TalkViewState extends State<TalkView>
             TranscriptLayout.isRunItem(item) &&
             target.matches(item)) {
           final run = TranscriptRun.index(items, feed.gapsBefore)[i];
-          _showOriginal(run?.items.first ?? item);
+          _scrollToOriginal(run?.items.first ?? item, request);
           return;
         }
         if (!TranscriptLayout.isMessage(item)) continue;
         if (target != null
             ? target.matches(item)
             : replyExcerpt(item) == excerpt) {
-          _showOriginal(item);
+          _scrollToOriginal(item, request);
           return;
         }
       }
@@ -870,24 +872,80 @@ class TalkViewState extends State<TalkView>
     );
   }
 
-  void _showOriginal(ChatItem item) {
+  void _scrollToOriginal(ChatItem item, int request) {
+    if (!_animate) {
+      _placeOriginal(item);
+      return;
+    }
+    final at = _scroll.position as _TalkScrollPosition;
+    _ReplyOffset? target() {
+      if (!mounted || request != _jump) return null;
+      return _replyOffset(item.id);
+    }
+
+    final start = target();
+    if (start != null && start.rowsAway == 0 && start.pixels == at.pixels) {
+      _highlight(item.id);
+      return;
+    }
+    // Older pages can arrive before their rows have been laid out. The
+    // first tick runs after the tap and looks up the current row by ID.
+    at.beginActivity(_ToReply(at, target, () => _highlight(item.id)));
+  }
+
+  /// Use the same coordinates as the saved place. If the original is
+  /// outside the cache, travel only as far as the nearest measured edge
+  /// this frame so even a very tall message cannot cause an overshoot.
+  _ReplyOffset? _replyOffset(String id) {
+    final row = _rowIndices[ValueKey(id)];
+    if (row == null || _leaving.contains(id)) return null;
+    final history = row < _splitRow;
+    final key = history ? _historyStart : _liveStart;
+    final list = key.currentContext?.findRenderObject();
+    if (list is! RenderSliverMultiBoxAdaptor || list.firstChild == null) {
+      return null;
+    }
+    final index = history ? _splitRow - 1 - row : row - _splitRow;
+    var child = list.lastChild!;
+    if (index < list.indexOf(child)) {
+      child = list.firstChild!;
+      while (list.indexOf(child) < index) {
+        child = list.childAfter(child)!;
+      }
+    }
+    final i = list.indexOf(child);
+    var edge = list.childScrollOffset(child)!;
+    // History grows upwards, so the far edge is the top of the row.
+    if (index > i || (index == i && history)) edge += child.size.height;
+    final at = _scroll.position;
+    final boundary = at.viewportDimension - widget.padding.top - 8;
+    final pixels = history ? boundary - edge : boundary + edge;
+    return (
+      pixels: pixels.clamp(at.minScrollExtent, at.maxScrollExtent),
+      rowsAway: (i - index).abs(),
+    );
+  }
+
+  void _placeOriginal(ChatItem item) {
     // The opening boundary places even an unbuilt row below the header in
     // one layout. Keep the read marker and the unread divider independent.
-    _endHighlight?.cancel();
-    setState(() {
-      _splitSeq = item.seq;
-      _boundaryId = _replyBoundary = item.id;
-      _historyStart = GlobalKey();
-      _liveStart = GlobalKey();
-      _atFoot = false;
-      _placing = true;
-      _highlighted = item.id;
-    });
+    _splitSeq = item.seq;
+    _boundaryId = item.id;
+    _historyStart = GlobalKey();
+    _liveStart = GlobalKey();
+    _atFoot = false;
+    _placing = true;
+    _highlight(item.id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _placing = false;
       _scrolled();
     });
+  }
+
+  void _highlight(String id) {
+    _endHighlight?.cancel();
+    setState(() => _original = _highlighted = id);
     _endHighlight = Timer(const Duration(milliseconds: 1500), () {
       setState(() => _highlighted = null);
     });
@@ -895,6 +953,7 @@ class TalkViewState extends State<TalkView>
 
   Future<void> _toFoot() async {
     if (!_scroll.hasClients) return;
+    _jump++;
     final at = _scroll.position as _TalkScrollPosition;
     if (!_animate) {
       at.jumpTo(at.maxScrollExtent);
@@ -948,7 +1007,7 @@ class TalkViewState extends State<TalkView>
       // row so even a long run can open below it without laying out its end.
       if (index < _split && _splitSeq != null) {
         _splitSeq = item.seq;
-        _boundaryId = _replyBoundary = null;
+        _boundaryId = _original = null;
         _historyStart = GlobalKey();
         _liveStart = GlobalKey();
         _movingBoundary = true;
@@ -1134,7 +1193,7 @@ class TalkViewState extends State<TalkView>
         ? -1
         : items.indexWhere((item) => item.id == _boundaryId);
     if (firstLive < 0) {
-      _boundaryId = _replyBoundary = null;
+      _boundaryId = null;
       firstLive = items.indexWhere((item) => item.seq >= boundary);
     } else {
       _splitSeq = items[firstLive].seq;
@@ -1154,6 +1213,7 @@ class TalkViewState extends State<TalkView>
     final indices = {
       for (var i = 0; i < rows.length; i++) ValueKey(items[rows[i]].id): i,
     };
+    _rowIndices = indices;
     // Only the latest stop at the limit can be ticked, and only until the
     // user writes again: what was said after it stands in for carrying on.
     var live = items.lastIndexWhere(
@@ -1257,10 +1317,15 @@ class TalkViewState extends State<TalkView>
       },
     );
     final messages = SelectionArea(
-      child: NotificationListener<ScrollEndNotification>(
+      child: NotificationListener<ScrollNotification>(
         onNotification: (event) {
+          if (event.depth != 0) return false;
+          // A drag can also take over while the quoted page is loading.
+          if (event is ScrollStartNotification && event.dragDetails != null) {
+            _jump++;
+          }
           // A desktop window may close without disposing the route.
-          if (event.depth == 0) {
+          if (event is ScrollEndNotification) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted && widget.feed == feed && _visible) {
                 _keepPlace(widget);
@@ -1374,7 +1439,7 @@ class TalkViewState extends State<TalkView>
         ),
       );
     }
-    if (item.id == _replyBoundary) {
+    if (item.id == _original) {
       // Fade just the paint so an original photo stays mounted.
       final active = item.id == _highlighted && widget.selected.isEmpty;
       final accent = AppTheme.accentOf(context).color;
@@ -1966,6 +2031,72 @@ class _TalkScrollController extends ScrollController {
   );
 }
 
+typedef _ReplyOffset = ({double pixels, int rowsAway});
+
+/// Keep one interruptible scroll while the lazy lists measure the way to
+/// the original. A drag disposes the activity without triggering a highlight.
+class _ToReply extends ScrollActivity {
+  final _ReplyOffset? Function() target;
+  final VoidCallback arrived;
+  late final Ticker _ticker;
+  Duration _previous = Duration.zero;
+  double? _acceleration;
+
+  _ToReply(_TalkScrollPosition at, this.target, this.arrived) : super(at) {
+    _ticker = at.context.vsync.createTicker(_tick)..start();
+  }
+
+  @override
+  bool get shouldIgnorePointer => true;
+  @override
+  bool get isScrolling => true;
+  @override
+  double velocity = 0;
+
+  void _tick(Duration elapsed) {
+    final seconds =
+        (elapsed - _previous).inMicroseconds / Duration.microsecondsPerSecond;
+    _previous = elapsed;
+    if (seconds == 0) return;
+    final goal = target();
+    final at = delegate as ScrollMetrics;
+    if (goal == null || at.viewportDimension == 0) {
+      delegate.goIdle();
+      return;
+    }
+    final remaining = goal.pixels - at.pixels;
+    // Allow a short bubble per unseen row only to decide when to brake.
+    // At 64 screens/s² a one-screen trip takes about a quarter second.
+    final estimate = remaining.abs() + goal.rowsAway * 44.0;
+    final acceleration = _acceleration ??=
+        64 * min(at.viewportDimension, 2 * estimate);
+    final speed = min(
+      velocity.abs() + acceleration * seconds,
+      sqrt(2 * acceleration * estimate),
+    );
+    // Bound layout work and keep intervening rows visible on late frames.
+    final step = min(
+      (velocity.abs() + speed) * seconds / 2,
+      at.viewportDimension / 2,
+    );
+    velocity = speed * remaining.sign;
+    if (remaining.abs() > step) {
+      delegate.setPixels(at.pixels + step * remaining.sign);
+      return;
+    }
+    if (remaining != 0) delegate.setPixels(goal.pixels);
+    if (goal.rowsAway != 0 && remaining != 0) return;
+    delegate.goIdle();
+    if (goal.rowsAway == 0) arrived();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+}
+
 /// Glide from the reader's position even when many screens away. The lazy
 /// list revises its length as rows come into view. Travel the same fraction
 /// of the remaining distance each frame as on the original curve.
@@ -2077,6 +2208,7 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
     // guessed, it is brought back to it: the list clamps, so nothing else
     // would, and the empty room under the latest would stay.
     if ((followsFoot() &&
+                activity is! _ToReply &&
                 (!hasContentDimensions ||
                     this.maxScrollExtent != maxScrollExtent) ||
             pixels > maxScrollExtent) &&
