@@ -183,6 +183,17 @@ class TalkViewState extends State<TalkView>
   late final _pulse = ChatPulse(vsync: this);
   late final _sendMotion = AnimationController(vsync: this, value: 1);
 
+  late final _deleteMotion = AnimationController(vsync: this, value: 1)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        setState(_leaving.clear);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrolled();
+        });
+      }
+    });
+  final _leaving = <String>{};
+
   /// Last item read across devices when this chat opened, if marked.
   int? _seen;
 
@@ -565,11 +576,17 @@ class TalkViewState extends State<TalkView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _visible =
-        TickerMode.of(context) && ModalRoute.isCurrentOf(context) != false;
+    final ticking = TickerMode.of(context);
+    _visible = ticking && ModalRoute.isCurrentOf(context) != false;
     _sendMotion.duration = controlMotionOf(context);
+    // The confirmation dialog can still be closing when deletion arrives.
+    _deleteMotion.duration = ticking ? _sendMotion.duration : Duration.zero;
     _animate = _sendMotion.duration != Duration.zero;
     _syncPulse();
+    if (_deleteMotion.duration == Duration.zero) {
+      _deleteMotion.stop();
+      _leaving.clear();
+    }
     if (!_animate) {
       _clearRunMotion();
       _sendMotion.value = 1;
@@ -612,6 +629,8 @@ class TalkViewState extends State<TalkView>
       _toolAnchor = null;
       _movingBoundary = false;
       _clearRunMotion();
+      _deleteMotion.stop();
+      _leaving.clear();
       _sendMotion.value = 1;
       _readThrough = -1;
       _atFoot = true;
@@ -666,6 +685,7 @@ class TalkViewState extends State<TalkView>
             : boundary + distance;
         if (!top.isFinite ||
             top + box.size.height <= header ||
+            _leaving.contains(item.id) ||
             TalkFeed.pending(item)) {
           continue;
         }
@@ -700,9 +720,53 @@ class TalkViewState extends State<TalkView>
     _endHighlight?.cancel();
     _pulse.dispose();
     _sendMotion.dispose();
+    _deleteMotion.dispose();
     _downRevision.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  // The feed has already committed the removal. Keep the previous rows
+  // just for the exit, sharing one clock across a selection and any
+  // realtime echoes that arrive before the delete request returns.
+  void _beginDeletion(TalkFeed feed) {
+    if (_deleteMotion.duration == Duration.zero ||
+        !_placed ||
+        _rows.isEmpty ||
+        !_scroll.hasClients ||
+        _loadingHistory ||
+        feed.items.length >= _layout.items.length) {
+      return;
+    }
+    final remaining = {for (final item in feed.items) item.id};
+    final removed = {
+      for (final item in _layout.items)
+        if (!remaining.contains(item.id) &&
+            (!TalkFeed.pending(item) || widget.selectQueued))
+          item.id,
+    };
+    if (removed.isEmpty) return;
+    if (!_deleteMotion.isAnimating) {
+      // Deleting older history on another device needn't hold up live
+      // messages when none of the disappearing rows is mounted here.
+      if (!_mountedRemoval(removed)) return;
+      _deleteMotion.forward(from: 0);
+    }
+    _leaving.addAll(removed);
+  }
+
+  bool _mountedRemoval(Set<String> removed) {
+    for (final history in [true, false]) {
+      final key = history ? _historyStart : _liveStart;
+      final list = key.currentContext?.findRenderObject();
+      if (list is! RenderSliverMultiBoxAdaptor) continue;
+      for (var box = list.firstChild; box != null; box = list.childAfter(box)) {
+        final i = list.indexOf(box);
+        final index = _rows[history ? _splitRow - 1 - i : _splitRow + i];
+        if (removed.contains(_layout.items[index].id)) return true;
+      }
+    }
+    return false;
   }
 
   void _changed() {
@@ -712,6 +776,7 @@ class TalkViewState extends State<TalkView>
       setState(() {});
       return;
     }
+    _beginDeletion(feed);
     if (!_placed) _previewCached(feed);
     if (!_placed || (_waitingForUnreadHistory && feed.reaches())) {
       unawaited(_openUnread());
@@ -967,6 +1032,7 @@ class TalkViewState extends State<TalkView>
 
   /// What is laid out around the items, worked out once a build.
   late TranscriptLayout<TalkMark> _layout;
+  ({TranscriptLayout<TalkMark> layout, Map<String, int> index})? _afterDeletion;
 
   @override
   Widget build(BuildContext context) {
@@ -974,7 +1040,9 @@ class TalkViewState extends State<TalkView>
     final loading = _loadingHistory;
     final items = loading ? feed.itemsWhileOpening : feed.items;
     final ready = feed.loaded && !loading && _placed;
-    if (items.isNotEmpty) return _buildTranscript(items, ready: ready);
+    if (items.isNotEmpty || _leaving.isNotEmpty) {
+      return _buildTranscript(items, ready: ready);
+    }
     return ValueListenableBuilder(
       valueListenable: feed.pieces,
       builder: (context, pieces, _) {
@@ -993,7 +1061,7 @@ class TalkViewState extends State<TalkView>
   }
 
   Widget _buildTranscript(
-    List<ChatItem> items, {
+    List<ChatItem> current, {
     required bool ready,
     Map<String, String>? pieces,
   }) {
@@ -1001,8 +1069,8 @@ class TalkViewState extends State<TalkView>
     final end = ready
         ? _historyEnd ??= feed.latestConfirmedSeq
         : feed.latestConfirmedSeq;
-    _layout = TranscriptLayout<TalkMark>.of(
-      items,
+    final layout = TranscriptLayout<TalkMark>.of(
+      current,
       working: widget.working,
       seen: _seen,
       end: end,
@@ -1013,6 +1081,18 @@ class TalkViewState extends State<TalkView>
       markTime: (mark) => mark.at,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
     );
+    if (_leaving.isEmpty) {
+      _layout = layout;
+      _afterDeletion = null;
+    } else {
+      // Neighbours can become one group. Close their two half-gaps
+      // along with the deleted row so the final frame doesn't jump.
+      _afterDeletion = (
+        layout: layout,
+        index: {for (final (i, item) in layout.items.indexed) item.id: i},
+      );
+    }
+    final items = _layout.items;
     // Put the saved item at the sliver boundary so no height estimates
     // above it affect its position. A missing item falls back to unread.
     if (_splitSeq == null &&
@@ -1308,7 +1388,20 @@ class TalkViewState extends State<TalkView>
         ),
       );
     }
+    final leaving = _afterDeletion != null && _leaving.contains(item.id);
     final day = layout.dayAt[i];
+    final removeDay =
+        leaving &&
+        day != null &&
+        !_afterDeletion!.layout.dayAt.values.any(
+          (at) => DateUtils.isSameDay(at, day),
+        );
+    Widget dismiss(Widget child) => _DeletingMessage(
+      motion: _deleteMotion,
+      right: item.kind == 'user' && _outgoingAlignment == Alignment.centerRight,
+      child: child,
+    );
+    if (leaving && !removeDay) tile = dismiss(tile);
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
     // A day's pill, what happened before the item, and the line over what
@@ -1347,14 +1440,15 @@ class TalkViewState extends State<TalkView>
     }
     return KeyedSubtree(
       key: ValueKey(item.id),
-      child: GlassRow(child: tile),
+      child: GlassRow(child: removeDay ? dismiss(tile) : tile),
     );
   }
 
-  bool _messageBand(int i) =>
-      widget.onToggle != null &&
-      (_layout.runOf[i] != null ||
-          TranscriptLayout.isMessage(_layout.items[i]));
+  bool _messageBand(int i, [TranscriptLayout<TalkMark>? layout]) {
+    final rows = layout ?? _layout;
+    return widget.onToggle != null &&
+        (rows.runOf[i] != null || TranscriptLayout.isMessage(rows.items[i]));
+  }
 
   List? _photoFiles(ChatItem item) {
     final files = item.body['files'];
@@ -1369,16 +1463,20 @@ class TalkViewState extends State<TalkView>
 
   double _halfGap(ChatItem item) => _photoFiles(item) != null ? 4 : 7;
 
-  Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
+  EdgeInsets _spacing(
+    TranscriptLayout<TalkMark> layout,
+    int i,
+    BubbleGroup group,
+  ) {
+    final list = layout.items;
     final item = list[i];
     final above = i > 0 ? list[i - 1] : null;
     // Split each gap between the two rows even outside selection mode.
     // Neighbouring highlights meet without moving the scroll anchor.
-    final group = _layout.groupAt(i, streaming: _streaming);
-    final run = _layout.runOf[i];
+    final run = layout.runOf[i];
     final after = (run?.end ?? i) + 1;
-    final band = _messageBand(i);
-    final split = above == null ? band : _messageBand(i - 1);
+    final band = _messageBand(i, layout);
+    final split = above == null ? band : _messageBand(i - 1, layout);
     final top = split ? 7.0 : (above == null ? 0.0 : 14.0);
     final joinedTop = split ? ChatBubbleFrame.gap / 2 : ChatBubbleFrame.gap;
     final bottom = !band
@@ -1392,7 +1490,54 @@ class TalkViewState extends State<TalkView>
         above != null &&
         TranscriptLayout.isRunItem(above) &&
         TranscriptLayout.isRunItem(item);
+    if (run != null) {
+      final first = run.start == i;
+      final open = layout.open(run) || _runMotion.containsKey(run.id);
+      final last = open ? run.end == i : first;
+      return EdgeInsets.only(
+        top: first ? (group.first ? top : joinedTop) : 0,
+        bottom: last ? bottom : 0,
+      );
+    }
+    final separateTop = _photoFiles(item) != null
+        ? (split ? 4.0 : (above == null ? 0.0 : 8.0))
+        : (close ? 4.0 : top);
+    return EdgeInsets.only(
+      top: group.first ? separateTop : joinedTop,
+      bottom: bottom,
+    );
+  }
+
+  Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
+    final item = list[i];
+    final group = _layout.groupAt(i, streaming: _streaming);
+    final run = _layout.runOf[i];
     final at = item.at;
+    Widget spaced({Key? key, required Widget child}) {
+      final padding = _spacing(_layout, i, group);
+      final next = _afterDeletion;
+      final j = next?.index[item.id];
+      if (next != null && j != null) {
+        final target = _spacing(
+          next.layout,
+          j,
+          next.layout.groupAt(j, streaming: _streaming),
+        );
+        if (target != padding) {
+          return AnimatedBuilder(
+            key: key,
+            animation: _deleteMotion,
+            child: child,
+            builder: (_, child) => Padding(
+              padding: EdgeInsets.lerp(padding, target, _deleteMotion.value)!,
+              child: child,
+            ),
+          );
+        }
+      }
+      return Padding(key: key, padding: padding, child: child);
+    }
+
     if (run != null) {
       final open = _layout.open(run);
       final first = run.start == i;
@@ -1437,13 +1582,7 @@ class TalkViewState extends State<TalkView>
               )
             : tool,
       );
-      return Padding(
-        padding: EdgeInsets.only(
-          top: first ? (group.first ? top : joinedTop) : 0,
-          bottom: last ? bottom : 0,
-        ),
-        child: _messageRow(source, i, part, halfPane: !revealing),
-      );
+      return spaced(child: _messageRow(source, i, part, halfPane: !revealing));
     }
     if (_photoFiles(item) case final files?) {
       final attachments = ChatAttachments(
@@ -1460,16 +1599,8 @@ class TalkViewState extends State<TalkView>
         holdForMenu: !_canSelect(item),
         onActions: _messageActions(item),
       );
-      return Padding(
+      return spaced(
         key: ValueKey(item.id),
-        padding: EdgeInsets.only(
-          top: !group.first
-              ? joinedTop
-              : split
-              ? 4
-              : (above == null ? 0 : 8),
-          bottom: bottom,
-        ),
         child: _messageRow(
           item,
           i,
@@ -1497,16 +1628,8 @@ class TalkViewState extends State<TalkView>
             onActions: _messageActions(item),
           )
         : _shown(item, i, live, group: group);
-    return Padding(
+    return spaced(
       key: ValueKey(item.id),
-      padding: EdgeInsets.only(
-        top: !group.first
-            ? joinedTop
-            : close
-            ? 4
-            : top,
-        bottom: bottom,
-      ),
       child: _messageRow(
         item,
         i,
@@ -1991,6 +2114,51 @@ class _Stamped extends StatelessWidget {
       ],
     );
   }
+}
+
+class _DeletingMessage extends StatelessWidget {
+  final Animation<double> motion;
+  final bool right;
+  final Widget child;
+
+  const _DeletingMessage({
+    required this.motion,
+    required this.right,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: ExcludeFocus(
+        child: AnimatedBuilder(
+          animation: motion,
+          child: child,
+          builder: (_, child) {
+            final t = motion.value;
+            final height =
+                1 -
+                const Interval(.25, 1, curve: Curves.easeInOut).transform(t);
+            return ClipRect(
+              child: Align(
+                heightFactor: height,
+                child: Opacity(
+                  opacity: 1 - const Interval(0, .85).transform(t),
+                  child: Transform.scale(
+                    alignment: right
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    scale: 1 - .38 * t,
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 /// Keep rows on the left. Messages take at most half the pane, and

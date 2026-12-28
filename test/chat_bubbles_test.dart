@@ -24,6 +24,82 @@ void main() {
     home: Scaffold(body: child),
   );
 
+  testWidgets('a deleted bubble fades and closes the gap between replies', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('delete', [
+      const ChatItem(id: 'a', seq: 1, kind: 'text', body: {'text': 'Above'}),
+      const ChatItem(
+        id: 'u2',
+        seq: 2,
+        kind: 'user',
+        body: {'text': 'Delete me'},
+      ),
+      const ChatItem(id: 'b', seq: 3, kind: 'text', body: {'text': 'Below'}),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        TalkView(
+          feed: feed,
+          working: false,
+          onAnswer: (_, _, _) {},
+          onToggle: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Rect bubble(String text) => tester.getRect(
+      find.ancestor(
+        of: find.text(text),
+        matching: find.byType(ChatBubbleFrame),
+      ),
+    );
+    double gap() => bubble('Below').top - bubble('Above').bottom;
+    final start = gap();
+    final width = bubble('Delete me').width;
+    await feed.applyDeletion([feed.items[1]]);
+    expect(feed.items.map((row) => row.id), ['a', 'b']);
+    await tester.pump();
+    expect(gap(), closeTo(start, .1));
+    await tester.pump(const Duration(milliseconds: 85));
+    expect(find.text('Delete me').hitTestable(), findsNothing);
+    expect(gap(), inExclusiveRange(2, start));
+    expect(bubble('Delete me').width, lessThan(width));
+    final fade = find.ancestor(
+      of: find.text('Delete me'),
+      matching: find.byType(Opacity),
+    );
+    expect(tester.widget<Opacity>(fade.first).opacity, inExclusiveRange(0, 1));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(gap(), closeTo(2, 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete me'), findsNothing);
+    expect(gap(), closeTo(2, .1));
+  });
+
+  testWidgets('reduced motion removes the last message immediately', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('delete', [
+      const ChatItem(id: 'a', seq: 1, kind: 'text', body: {'text': 'Last'}),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Last'), findsOneWidget);
+    await feed.applyDeletion(feed.items);
+    await tester.pump();
+    expect(find.text('Last'), findsNothing);
+  });
+
   testWidgets(
     'tap a sent quote to reveal the exact older bubble and briefly highlight it',
     (tester) async {
