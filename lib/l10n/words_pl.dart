@@ -578,28 +578,24 @@ const Map<String, Object> pl = {
   'agentsSignIn': "Zaloguj się, aby korzystać z agentów",
   'agentsSignInHint':
       "Agenci działają na twoich komputerach i łączą się z aplikacją przez twoje konto. Zaloguj się w Ustawienia › Synchronizacja.",
-  'agentsNoWorker': "Jeszcze nie ma komputera",
-  'agentsNoWorkerHint':
-      "Połącz komputer z systemem Linux, aby uruchamiać agentów z Caldo.",
-  'workerSetup': "Skonfiguruj komputer",
-  'workerInstall': "Instalacja w Linuksie",
-  'workerRequirements':
-      "Potrzebujesz dostępu do prywatnego repozytorium. Zainstaluj CLI agenta i Python Tk do obsługi okna.",
-  'workerPair': "Parowanie komputera",
+  'agentsNoWorker': "Brak połączonego komputera",
+  'agentsNoWorkerHint': "Otwórz Caldo Worker na komputerze.",
+  'workerSetup': "Połącz komputer",
+  'workerPair': "Kod parowania",
   'workerTrust':
-      "Potwierdź tu hasło Caldo. W ciągu 3 minut wpisz nazwę użytkownika i kod jednorazowy w Caldo Worker lub terminalu. Sparuj tylko własny zaufany komputer. Uzyska pełny dostęp do konta.",
+      "Połącz tylko zaufany komputer. Uzyska on pełny dostęp do Twojego konta Caldo.",
+  'workerPassword': "Hasło dla {name}",
   'workerCode': "Pobierz kod",
-  'workerStart': "Uruchom usługę",
+  'workerCodeHint': "Wpisz swoją nazwę użytkownika i ten kod w Caldo Worker.",
+  'workerExpires': "Wygasa za {time}",
   'workerBluetoothHint':
-      "Aby nie przepisywać kodu, sparuj urządzenia w ustawieniach Bluetooth. W Caldo Worker wpisz nazwę użytkownika, wybierz Pair via Bluetooth i swój telefon. W terminalu zostaw pole kodu puste.",
+      "W Caldo Worker wybierz „Pair via Bluetooth”, a następnie swój telefon.",
   'workerBluetooth': "Sparuj przez Bluetooth",
   'workerChooseComputer': "Wybierz swój zaufany komputer",
   'workerSendCode': "Wyślij kod",
   'workerBluetoothFailed':
       "Sprawdź Bluetooth, uprawnienie Urządzenia w pobliżu i ustawienia workera. Spróbuj ponownie lub wpisz kod ręcznie.",
   'workerPaired': "Sparowano. Dokończ konfigurację na komputerze.",
-  'workerCheck':
-      "Wybierz Settings → Save and start lub dokończ konfigurację w terminalu. Odszukaj komputer w nowym czacie.",
   'workerPairFailed':
       "Parowanie nie powiodło się. Sprawdź połączenie i wersję serwera.",
   'noChats': "Jeszcze nie ma czatów",

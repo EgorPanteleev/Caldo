@@ -557,20 +557,19 @@ const Map<String, Object> fr = {
   'agentsSignIn': "Connectez-vous pour utiliser les agents",
   'agentsSignInHint':
       "Les agents tournent sur vos ordinateurs et joignent l'app par votre compte. Connectez-vous dans Réglages › Synchro.",
-  'agentsNoWorker': "Pas encore d'ordinateur",
-  'agentsNoWorkerHint':
-      "Connectez un ordinateur Linux pour lancer des agents depuis Caldo.",
-  'workerSetup': "Configurer un ordinateur",
-  'workerInstall': "Installer sous Linux",
-  'workerRequirements':
-      "Il faut avoir accès au dépôt privé. Installez la CLI de l’agent et Python Tk pour l’interface graphique.",
-  'workerPair': "Associer cet ordinateur",
+  'agentsNoWorker': "Aucun ordinateur connecté",
+  'agentsNoWorkerHint': "Ouvrez Caldo Worker sur votre ordinateur.",
+  'workerSetup': "Connecter un ordinateur",
+  'workerPair': "Code d’association",
   'workerTrust':
-      "Confirmez votre mot de passe Caldo ici. Saisissez votre nom et le code à usage unique dans Caldo Worker ou le terminal sous 3 minutes. Associez uniquement votre propre ordinateur de confiance. Il aura un accès complet au compte.",
+      "Ne connectez qu’un ordinateur de confiance. Il aura un accès complet à votre compte Caldo.",
+  'workerPassword': "Mot de passe de {name}",
   'workerCode': "Obtenir le code",
-  'workerStart': "Démarrer le service",
+  'workerCodeHint':
+      "Saisissez votre nom d’utilisateur et ce code dans Caldo Worker.",
+  'workerExpires': "Expire dans {time}",
   'workerBluetoothHint':
-      "Pour éviter de saisir le code, associez les appareils dans les réglages Bluetooth. Dans Caldo Worker, saisissez votre nom, puis choisissez Pair via Bluetooth et votre téléphone. Dans le terminal, laissez le code vide.",
+      "Dans Caldo Worker, choisissez « Pair via Bluetooth » puis sélectionnez votre téléphone.",
   'workerBluetooth': "Associer par Bluetooth",
   'workerChooseComputer': "Choisissez votre ordinateur de confiance",
   'workerSendCode': "Envoyer le code",
@@ -578,8 +577,6 @@ const Map<String, Object> fr = {
       "Vérifiez le Bluetooth, l’autorisation Appareils à proximité et la configuration du worker. Réessayez ou saisissez le code à la main.",
   'workerPaired':
       "Association réussie. Terminez la configuration sur l’ordinateur.",
-  'workerCheck':
-      "Choisissez Settings → Save and start ou suivez les instructions du terminal. Retrouvez votre ordinateur dans une nouvelle discussion.",
   'workerPairFailed':
       "Échec de l’association. Vérifiez la connexion et la version du serveur.",
   'noChats': "Pas encore de chats",

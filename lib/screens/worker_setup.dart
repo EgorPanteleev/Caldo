@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caldo_worker/services/caldo_server.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase/supabase.dart' show AuthException;
@@ -9,13 +10,11 @@ import '../services/account.dart';
 import '../services/worker_pairing.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';
-import '../widgets/background_surface.dart';
-import '../widgets/desk.dart';
-import '../widgets/screen_header.dart';
+import '../widgets/popups.dart';
+import '../widgets/surface_places.dart';
 
-void openWorkerSetup(BuildContext context) => Navigator.of(
-  context,
-).push(MaterialPageRoute<void>(builder: (_) => const WorkerSetup()));
+void openWorkerSetup(BuildContext context) =>
+    showAppDialog<void>(context: context, builder: (_) => const WorkerSetup());
 
 const _bluetooth = MethodChannel('caldo/workerBluetooth');
 
@@ -102,181 +101,145 @@ class _WorkerSetupState extends State<WorkerSetup> {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
+    final p = AppTheme.of(context);
     final account = Account.instance;
-    final colour = AppTheme.of(context);
-    final left = _invitation == null ? 0 : _seconds.clamp(0, 180);
-    final clock = '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
-    Widget step(int number, String title) => Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 10),
-      child: Text(
-        '$number   $title',
-        style: TextStyle(
-          color: colour.text,
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-    Widget detail(String text) => Text(
-      text,
-      style: TextStyle(color: colour.muted, height: 1.4, fontSize: 14),
-    );
-    return AppScaffold(
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        child: Column(
-          children: [
-            DeskColumn(
-              child: ScreenHeader(title: s.workerSetup, showBack: true),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        step(1, s.workerInstall),
-                        detail(
-                          'Git · Dart 3.10.7+ · Python 3 · tmux · systemd · Bubblewrap',
+    final email = account.email.value;
+    final name = email == null ? null : Account.nameIn(email);
+    return asPopup(
+      context,
+      Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_paired) ...[
+                const SizedBox(height: 12),
+                Icon(Icons.check_circle_outline, size: 36, color: p.text),
+                const SizedBox(height: 12),
+                Text(s.workerPaired, textAlign: TextAlign.center),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(s.done),
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _invitation == null ? s.workerSetup : s.workerPair,
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
                         ),
-                        detail(s.workerRequirements),
-                        const _Command(
-                          'git clone https://github.com/EgorPanteleev/Caldo-Worker.git\n'
-                          'cd Caldo-Worker\ndart pub get --enforce-lockfile\ntool/mcp/install.sh',
-                        ),
-                        step(2, s.workerPair),
-                        detail(s.workerTrust),
-                        const _Command('~/.local/bin/caldo-worker setup'),
-                        if (!onDesktop && !_paired) ...[
-                          detail(s.workerBluetoothHint),
-                          if (_invitation == null)
-                            TextButton.icon(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _bluetooth
-                                        .invokeMethod<void>('settings')
-                                        .ignore(),
-                              icon: const Icon(Icons.bluetooth),
-                              label: Text('Bluetooth · ${s.settings}'),
-                            ),
-                        ],
-                        if (account.email.value case final email?)
-                          Text(
-                            '${Account.nameIn(email)}  ·  ${account.server.value}',
-                          ),
-                        const SizedBox(height: 12),
-                        if (_paired)
-                          Text(s.workerPaired, textAlign: TextAlign.center)
-                        else if (_invitation case final invitation?) ...[
-                          Semantics(
-                            liveRegion: true,
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 12,
-                              runSpacing: 4,
-                              children: [
-                                for (int i = 0; i < 20; i += 4)
-                                  Text(
-                                    invitation.code.substring(i, i + 4),
-                                    style: TextStyle(
-                                      color: colour.text,
-                                      fontSize: 23,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (!onDesktop)
-                            _BluetoothSend(
-                              invitation: invitation,
-                              paired: () {
-                                if (identical(_invitation, invitation)) {
-                                  _timer?.cancel();
-                                  setState(() {
-                                    _invitation = null;
-                                    _paired = true;
-                                  });
-                                }
-                              },
-                            ),
-                          TextButton(
-                            onPressed: _reset,
-                            child: Text('${s.cancel}  ·  $clock'),
-                          ),
-                        ] else ...[
-                          TextField(
-                            controller: _password,
-                            obscureText: true,
-                            enableSuggestions: false,
-                            autocorrect: false,
-                            enabled: !_busy,
-                            onSubmitted: (_) => _pair(),
-                            decoration: InputDecoration(
-                              labelText: s.syncPassword,
-                              errorText: _error,
-                              errorMaxLines: 5,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton(
-                            onPressed: _busy ? null : _pair,
-                            child: Text(
-                              _busy ? s.accountSigningIn : s.workerCode,
-                            ),
-                          ),
-                        ],
-                        step(3, s.workerStart),
-                        detail(s.workerCheck),
-                        const _Command('~/.local/bin/caldo-worker status'),
-                      ],
+                      ),
+                    ),
+                    CloseButton(color: p.muted),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _invitation == null ? s.workerTrust : s.workerCodeHint,
+                  style: TextStyle(color: p.muted, height: 1.4, fontSize: 14),
+                ),
+                if (_invitation != null && name != null) ...[
+                  const SizedBox(height: 12),
+                  Text('${s.syncName} · $name'),
+                ],
+                if (account.server.value case final server?
+                    when server != CaldoServer.url) ...[
+                  const SizedBox(height: 8),
+                  Text(server, style: TextStyle(color: p.muted)),
+                ],
+                const SizedBox(height: 16),
+                if (_invitation case final invitation?)
+                  ..._code(s, p, invitation)
+                else ...[
+                  FieldSurface(
+                    child: TextField(
+                      controller: _password,
+                      autofocus: true,
+                      obscureText: true,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      enabled: !_busy,
+                      scrollPadding: const EdgeInsets.only(bottom: 80),
+                      onSubmitted: (_) => _pair(),
+                      decoration: InputDecoration(
+                        labelText: name == null
+                            ? s.syncPassword
+                            : s.workerPassword(name),
+                        errorText: _error,
+                        errorMaxLines: 5,
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
-          ],
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: _busy ? null : _pair,
+                    child: Text(_busy ? s.accountSigningIn : s.workerCode),
+                  ),
+                ],
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
 
-class _Command extends StatelessWidget {
-  const _Command(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 10),
-    decoration: BoxDecoration(
-      color: AppTheme.of(context).field,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Row(
-      children: [
-        const SizedBox(width: 14),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: SelectableText(
-              text,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-            ),
-          ),
+  List<Widget> _code(S s, AppPalette p, WorkerPairing invitation) {
+    final left = _seconds.clamp(0, 180);
+    final clock = '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
+    final narrow = MediaQuery.sizeOf(context).width < 360;
+    return [
+      Semantics(
+        liveRegion: true,
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: narrow ? 7 : 10,
+          runSpacing: 4,
+          children: [
+            for (int i = 0; i < invitation.code.length; i += 4)
+              Text(
+                invitation.code.substring(i, i + 4),
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: narrow ? 18 : 20,
+                  letterSpacing: 0,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'JetBrains Mono',
+                ),
+              ),
+          ],
         ),
-        IconButton(
-          tooltip: S.of(context).syncCopy,
-          icon: const Icon(Icons.copy_rounded, size: 19),
-          onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        s.workerExpires(clock),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: p.muted, fontSize: 13),
+      ),
+      if (!onDesktop) ...[
+        const SizedBox(height: 12),
+        _BluetoothSend(
+          invitation: invitation,
+          paired: () {
+            if (!identical(_invitation, invitation)) return;
+            _timer?.cancel();
+            setState(() {
+              _invitation = null;
+              _paired = true;
+            });
+          },
         ),
       ],
-    ),
-  );
+    ];
+  }
 }
 
 class _BluetoothSend extends StatefulWidget {
@@ -339,6 +302,8 @@ class _BluetoothSendState extends State<_BluetoothSend> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_computers.isNotEmpty) ...[
+          Text(s.workerBluetoothHint),
+          const SizedBox(height: 12),
           Text(s.workerChooseComputer),
           for (final device in _computers.entries)
             ListTile(
@@ -364,19 +329,17 @@ class _BluetoothSendState extends State<_BluetoothSend> {
             ),
         ],
         if (_failed) Text(s.workerBluetoothFailed),
-        FilledButton.icon(
-          onPressed: _busy || (_computers.isNotEmpty && _selected == null)
-              ? null
-              : _connect,
-          icon: const Icon(Icons.bluetooth),
-          label: Text(
-            _selected == null
-                ? s.workerBluetooth
-                : _busy
-                ? s.chatSending
-                : s.workerSendCode,
+        if (_computers.isEmpty)
+          TextButton.icon(
+            onPressed: _busy ? null : _connect,
+            icon: const Icon(Icons.bluetooth),
+            label: Text(s.workerBluetooth),
+          )
+        else
+          FilledButton(
+            onPressed: _busy || _selected == null ? null : _connect,
+            child: Text(_busy ? s.chatSending : s.workerSendCode),
           ),
-        ),
         if (_failed || _computers.isNotEmpty)
           TextButton(
             onPressed: _busy
