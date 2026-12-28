@@ -657,6 +657,8 @@ const Map<String, Object> tr = {
       "{name}, {when} itibarıyla çevrimdışı. Buraya gönderdiklerin, oradaki worker yeniden çalışana kadar bekler.",
   'chatAwaySent':
       "{name} çevrimdışı. Mesajın, worker yeniden çalıştığında ajana ulaşacak.",
+  'chatUnavailable': "Sohbet kullanılamıyor",
+  'chatRetryLoad': "Tekrar dene",
   'chatRetrySend': "Yeniden göndermeyi dene",
   'chatUnconfirmed':
       "Teslimat doğrulanamadı. Tekrar göndermeden önce neyin ulaştığını kontrol edin.",
