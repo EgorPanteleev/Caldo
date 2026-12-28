@@ -121,6 +121,100 @@ class _Remote implements SupabaseRemote {
 }
 
 void main() {
+  for (final outcome in ['cancelled', 'queued', 'legacy', 'lost']) {
+    test('compact opening and startup Stop ($outcome)', () async {
+      final calls = <String>[];
+      const at = '2026-11-25T10:00:00Z';
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          final table = request.url.pathSegments.last;
+          final call = '${request.method} $table';
+          calls.add(call);
+          final select = request.url.queryParameters['select'];
+          http.Response reply(Object value, [int code = 200]) =>
+              http.Response(jsonEncode(value), code, request: request);
+          switch (call) {
+            case 'POST chats':
+              expect(select, 'state,created_at,updated_at');
+              return reply({
+                'state': 'waiting',
+                'created_at': at,
+                'updated_at': at,
+              });
+            case 'PATCH chats':
+              if (jsonDecode(request.body)['state'] == 'ended') {
+                return reply([]);
+              }
+              expect(select, 'state,updated_at');
+              return reply([
+                {'state': 'new', 'updated_at': at},
+              ]);
+            case 'POST stop_chat_opening':
+              expect(jsonDecode(request.body)['p_key'], isNotEmpty);
+              return switch (outcome) {
+                'cancelled' => reply({'cancelled_at': at}),
+                'queued' => reply({'queued': true}),
+                'legacy' => reply({
+                  'message': 'Missing',
+                  'code': 'PGRST202',
+                }, 404),
+                _ => reply({'message': 'Lost response'}, 500),
+              };
+            case 'GET chats':
+              return reply([
+                {'state': 'running'},
+              ]);
+            case 'POST chat_in':
+              expect(jsonDecode(request.body)['data'], 'startup');
+              return http.Response('', 201, request: request);
+            default:
+              fail('Unexpected request $call');
+          }
+        }),
+      );
+      final agents = Agents.instance..clientForTest = client;
+      addTearDown(() async {
+        agents.clientForTest = null;
+        await agents.load();
+        await client.dispose();
+      });
+      final chat = await agents.start(
+        worker: _worker,
+        agent: 'codex',
+        project: const AgentProject(id: 'project', name: 'Desk'),
+        prompt: 'Check the plan',
+        waiting: true,
+        inChat: true,
+      );
+      expect(await agents.startNow(chat.id), isTrue);
+      expect(agents.chat(chat.id)?.projectName, 'Desk');
+      expect(agents.chat(chat.id)?.prompt, 'Check the plan');
+      final stop = agents.stopStarting(chat.id);
+      if (outcome == 'lost') {
+        await expectLater(stop, throwsA(isA<PostgrestException>()));
+      } else {
+        expect(await stop, outcome != 'cancelled');
+      }
+      if (outcome == 'cancelled') {
+        expect(agents.chat(chat.id)?.state, ChatState.ended);
+        expect(agents.chat(chat.id)?.projectName, 'Desk');
+      }
+      expect(calls, [
+        'POST chats',
+        'PATCH chats',
+        'POST stop_chat_opening',
+        if (outcome == 'legacy') ...[
+          'PATCH chats',
+          'GET chats',
+          'POST chat_in',
+        ],
+      ]);
+    });
+  }
+
   for (final legacy in [false, true]) {
     test(
       'app and CLI enqueue rows the ${legacy ? 'legacy' : 'durable'} inbox reads',

@@ -171,6 +171,8 @@ Choose **⋮ → Command editor** to draft a command, paste multiple lines or at
 
 Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
 
+Apply `20270102020000_chat_stop.sql` to speed up Stop. The app calls `stop_chat_opening` to cancel an unclaimed opening or queue a startup Stop under the same lock. The worker can use the six-argument `chat_inbox_take` to accept a live Stop or interrupt in the claim response. Targeted restart cancellations still check the Start key. Older apps, workers and servers keep the separate requests.
+
 Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app combines only adjacent keys still waiting to go out.
 
 ### Set up a Linux worker

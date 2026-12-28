@@ -99,6 +99,20 @@ class ChatOpenings {
       identical(opening.client, currentClient()) &&
       opening.client?.auth.currentUser?.id == opening.user;
 
+  // The project snapshot can be tens of kilobytes. Only a duplicate
+  // needs the full stored opening for comparison.
+  Future<Map<String, dynamic>> _insert(
+    SupabaseClient client,
+    Map<String, Object?> fields,
+  ) async {
+    final saved = await client
+        .from('chats')
+        .insert(fields)
+        .select('state, created_at, updated_at')
+        .single();
+    return {...fields, ...saved};
+  }
+
   /// Wait for confirmation before replacing a local task. A lost response
   /// can leave this exact opening on the server. Never overwrite it on retry.
   Future<({Map<String, dynamic> row, bool conflict})> publishDraft(
@@ -112,8 +126,7 @@ class ChatOpenings {
       throw StateError('A draft must wait for Start.');
     }
     try {
-      final row = await client.from('chats').insert(made).select().single();
-      return (row: row, conflict: false);
+      return (row: await _insert(client, made), conflict: false);
     } on PostgrestException catch (error) {
       if (error.code != '23505' ||
           !identical(client, currentClient()) ||
@@ -167,11 +180,10 @@ class ChatOpenings {
     }
     Future<Map<String, dynamic>> insert(Map<String, Object?> fields) {
       if (!owns(opening)) throw StateError('The account changed.');
-      return client
-          .from('chats')
-          .insert({...fields, if (cancelled?.call() == true) 'state': 'ended'})
-          .select()
-          .single();
+      return _insert(client, {
+        ...fields,
+        if (cancelled?.call() == true) 'state': 'ended',
+      });
     }
 
     // A retry uses the same keys. Let an earlier cleanup retire before it

@@ -3135,6 +3135,25 @@ class Agents extends ChangeNotifier {
       );
       await _madeFirst(chat);
       if (!active()) throw StateError('The account changed.');
+      // Once Start has settled, the server can cancel or enqueue under
+      // the worker's claim lock. Never duplicate an early Stop.
+      if (!earlyStop) {
+        try {
+          final result = await client.rpc<Map<String, dynamic>>(
+            'stop_chat_opening',
+            params: {'p_chat': chat, 'p_key': stopKey},
+          );
+          final current = _chatRows[chat];
+          if (result['cancelled_at'] case final String at
+              when active() && current != null && current['state'] == 'new') {
+            _shown(chat, {...current, 'state': 'ended', 'updated_at': at});
+          }
+          return result['queued'] == true;
+        } on PostgrestException catch (error) {
+          if (error.code != 'PGRST202') rethrow;
+          if (!active()) throw StateError('The account changed.');
+        }
+      }
       final rows = await client
           .from('chats')
           .update({'state': 'ended'})
@@ -3225,16 +3244,19 @@ class Agents extends ChangeNotifier {
     if (pending != null) await pending;
     if (!canLaunch(chat) || _outbox?.has(chat) == true) return false;
     if (!active()) throw StateError('The account changed.');
+    // Keep the opening and any newer Realtime edits already on this device.
+    final known = _chatRows[chat];
     final rows = await client
         .from('chats')
         .update({'state': 'new'})
         .eq('id', chat)
         .eq('state', 'waiting')
-        .select();
-    final row = rows.firstOrNull;
-    if (row == null) return false;
+        .select(known == null ? '*' : 'state, updated_at');
+    final saved = rows.firstOrNull;
+    if (saved == null) return false;
     // Realtime may have already shown the worker claiming the chat.
     if (!active() || this.chat(chat)?.state != ChatState.waiting) return true;
+    final row = {...?_chatRows[chat] ?? known, ...saved};
     _chatRows[chat] = row;
     final started = _chatFromRow(row);
     chats = Chat.listOrder([
