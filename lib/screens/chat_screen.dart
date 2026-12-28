@@ -1098,9 +1098,12 @@ class _ChatScreenState extends State<ChatScreen>
 
   // A reopened chat joins the same write so Stop can still target it.
   void _joinStart() {
-    if (_request != null) return;
     final write = _agents.pendingStart(widget.chat);
-    if (write == null) return;
+    if (write == null) {
+      if (_request == _ChatRequest.restart && _requestQueued) _clearRequest();
+      return;
+    }
+    if (_request != null) return;
     setState(() {
       _restartKey = _agents.pendingRestartKey(widget.chat);
       _request = _restartKey == null
@@ -1122,9 +1125,10 @@ class _ChatScreenState extends State<ChatScreen>
     if (!mounted || _request != request || _startWrite != write) {
       return;
     }
-    if (queued && request == _ChatRequest.restart && _canRequest(request)) {
+    if (queued &&
+        request == _ChatRequest.restart &&
+        _agents.pendingStart(widget.chat) != null) {
       setState(() => _requestQueued = true);
-      _requestFeedback = Timer(const Duration(seconds: 10), _clearRequest);
       return;
     }
     if (!queued && _canRequest(request)) {
@@ -1160,9 +1164,9 @@ class _ChatScreenState extends State<ChatScreen>
           return _watchStart(_agents.startNow(widget.chat));
         case _ChatRequest.restart:
           final key = _restartKey = newUuid();
-          await (_startWrite = _agents
-              .again(widget.chat, key: key)
-              .then((_) => true));
+          return _watchStart(
+            _agents.again(widget.chat, key: key).then((_) => true),
+          );
         case _ChatRequest.interrupt:
           await _agents.interrupt(widget.chat);
         case _ChatRequest.stop:
