@@ -549,6 +549,7 @@ class S {
   String get chatClear => _word('chatClear');
   String get chatCompact => _word('chatCompact');
   String get chatDelete => _word('chatDelete');
+  String get chatDeleteFailed => _word('chatDeleteFailed');
   String get deleteChatQuestion => _word('deleteChatQuestion');
   String deleteChatsQuestion(int n) => _count('deleteChatsQuestion', n);
   String get chatPin => _word('chatPin');

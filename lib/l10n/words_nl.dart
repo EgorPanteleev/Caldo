@@ -732,6 +732,7 @@ const Map<String, Object> nl = {
   'chatClear': "Context wissen",
   'chatCompact': "Context comprimeren",
   'chatDelete': "Chat verwijderen",
+  'chatDeleteFailed': "Kan de chat niet verwijderen. Probeer het opnieuw.",
   'deleteChatQuestion': "Deze chat verwijderen?",
   'chatPin': "Vastzetten",
   'chatUnpin': "Losmaken",

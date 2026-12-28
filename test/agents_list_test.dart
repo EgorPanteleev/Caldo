@@ -53,6 +53,9 @@ void main() {
   // Holds the chats back until completed.
   Completer<void>? chatsHeld;
   Completer<void>? historyHeld;
+  Completer<void>? insertHeld;
+  Completer<bool>? deleteHeld;
+  final deletes = <String>[];
   Completer<void>? accountsHeld;
   var withHistory = false;
   var historyFailed = false;
@@ -103,6 +106,9 @@ void main() {
     newer = 0;
     chatsHeld = null;
     historyHeld = null;
+    insertHeld = null;
+    deleteHeld = null;
+    deletes.clear();
     accountsHeld = null;
     withHistory = false;
     historyFailed = false;
@@ -120,6 +126,26 @@ void main() {
         final path = request.url.path;
         final query = request.url.queryParameters;
         if (path == '/rest/v1/chats') {
+          if (request.method == 'DELETE') {
+            deletes.add(query['id']!);
+            if (await deleteHeld?.future == false) {
+              return http.Response(
+                '{"message":"Refused"}',
+                400,
+                request: request,
+              );
+            }
+            return http.Response('', 204, request: request);
+          }
+          if (request.method == 'POST') {
+            final row = jsonDecode(request.body) as Map;
+            await insertHeld?.future;
+            return http.Response(
+              jsonEncode(_chat(row['id'], state: 'new')),
+              201,
+              request: request,
+            );
+          }
           await chatsHeld?.future;
           if (chatsFailed || historyFailed && query.containsKey('id')) {
             return http.Response(
@@ -221,6 +247,96 @@ void main() {
     Agents.instance.clientForTest = null;
     await Agents.instance.load();
     await client.dispose();
+  });
+
+  test('deleting a starting chat hides it before the insert settles', () async {
+    latest = 1;
+    final agents = Agents.instance;
+    await agents.load();
+    insertHeld = Completer<void>();
+    final chat = await agents.start(worker: 'pc', agent: 'codex');
+    expect(agents.listedChats, contains(chat));
+    final removal = agents.remove(chat.id);
+    expect(agents.listedChats.single.id, 'new');
+    await Future<void>.delayed(Duration.zero);
+    expect(deletes, isEmpty);
+    insertHeld!.complete();
+    await removal;
+    expect(deletes, ['in.("${chat.id}")']);
+    expect(agents.chat(chat.id), isNull);
+  });
+
+  test(
+    'a delete waiting for creation stays with the original account',
+    () async {
+      latest = 1;
+      final agents = Agents.instance;
+      await agents.load();
+      insertHeld = Completer<void>();
+      final chat = await agents.start(worker: 'pc', agent: 'codex');
+      final removal = agents.remove(chat.id);
+      await Future<void>.delayed(Duration.zero);
+      await client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'other-token',
+          'token_type': 'bearer',
+          'user': {'id': 'other'},
+        }),
+      );
+      insertHeld!.complete();
+      await expectLater(removal, throwsStateError);
+      expect(deletes, isEmpty);
+    },
+  );
+
+  test('a refused delete reveals live updates and keeps the draft', () async {
+    latest = 2;
+    final agents = Agents.instance;
+    await agents.load();
+    agents.heard(
+      'chats',
+      _change(
+        PostgresChangeEvent.insert,
+        row: {..._chat('child'), 'parent_id': 'new'},
+      ),
+    );
+    final draft = agents.draftOf('child')..value = 'still writing';
+    deleteHeld = Completer<bool>();
+    final removal = agents.remove('new');
+    expect(agents.listedChats.single.id, 'new001');
+    expect(agents.listedChats, same(agents.listedChats));
+    expect(agents.childrenOf('new'), isEmpty);
+    await agents.remove('child');
+    agents.heard(
+      'chats',
+      _change(
+        PostgresChangeEvent.update,
+        row: {'id': 'new', 'state': 'running'},
+      ),
+    );
+    expect(agents.listedChats.single.id, 'new001');
+    deleteHeld!.complete(false);
+    await expectLater(removal, throwsA(isA<PostgrestException>()));
+    expect(deletes, ['in.("new","child")']);
+    expect(agents.listedChats, hasLength(3));
+    expect(agents.chat('new')?.state, ChatState.running);
+    expect(agents.childrenOf('new').single.id, 'child');
+    expect(agents.draftOf('child'), same(draft));
+    expect(draft.value, 'still writing');
+    draft.value = '';
+  });
+
+  test('a stale launch refresh cannot bring back a deleted chat', () async {
+    latest = 2;
+    final agents = Agents.instance;
+    await agents.load();
+    chatsHeld = Completer<void>();
+    final refresh = agents.load();
+    await agents.remove('new');
+    chatsHeld!.complete();
+    await refresh;
+    expect(agents.listedChats.single.id, 'new001');
+    expect(agents.chat('new'), isNull);
   });
 
   test(

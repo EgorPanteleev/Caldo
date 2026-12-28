@@ -909,6 +909,7 @@ class Agents extends ChangeNotifier {
       await pending;
       if (!box.active || box.first(id) != post) return;
     }
+    if (_deleting.contains(id)) return;
     if (post.opening) {
       final opening = _unmade[id];
       if (opening == null || !_openings.owns(opening)) return;
@@ -966,6 +967,7 @@ class Agents extends ChangeNotifier {
       !_taskRequests.containsKey(chat.id);
 
   bool canLaunch(String chat) =>
+      !_deleting.contains(chat) &&
       canStartAgain(chat) &&
       _outbox?.waiting(chat) != true &&
       !(_outbox?.offline ?? false);
@@ -1012,7 +1014,10 @@ class Agents extends ChangeNotifier {
     try {
       final was = rows[id];
       if (deleted) {
-        if (isChat) _forgetChat(id);
+        if (isChat) {
+          _forgotDuringRead?.add(id);
+          _forgetChat(id);
+        }
         rows.remove(id);
       } else {
         if (isChat) _history.changed(id, row);
@@ -1168,6 +1173,7 @@ class Agents extends ChangeNotifier {
   bool _cacheListLoaded = false;
   final _savedChats = <String, ChatListRow>{};
   final _forgotWhileRestoring = <String>{};
+  Set<String>? _forgotDuringRead;
 
   bool openedPull(String chat) => switch (_chatRows[chat]?['chat_pulls']) {
     final List rows => rows.isNotEmpty,
@@ -1199,11 +1205,13 @@ class Agents extends ChangeNotifier {
   /// A message can belong to a chat outside every loaded list page.
   /// Only add that chat to the list when the reader chooses the result.
   Future<Chat?> chatForMessage(ChatMessageSearch search, String id) async {
-    if (!ownsSearch(search)) return null;
+    if (!ownsSearch(search) || _deleting.contains(id)) return null;
     final known = chat(id);
     if (known != null) return known;
     final rows = await ChatListSource(search.client).readHistory([id]);
-    if (!ownsSearch(search) || rows.isEmpty) return null;
+    if (!ownsSearch(search) || _deleting.contains(id) || rows.isEmpty) {
+      return null;
+    }
     if (chat(id) case final current?) return current;
     final row = rows.single;
     final found = _chatFromRow(row);
@@ -1368,6 +1376,8 @@ class Agents extends ChangeNotifier {
         _workerRows.clear();
       }
       if (chats.isEmpty) loaded = false;
+      _deleting = {};
+      _indexedChats = null;
       _listClient = client;
       _listAccount = account;
       unread.bind(client);
@@ -1471,6 +1481,8 @@ class Agents extends ChangeNotifier {
       }
     }
 
+    // A reply from before a committed delete can arrive after it.
+    final forgotten = _forgotDuringRead = <String>{};
     final accountRead = readAccounts();
     try {
       final (_, rows, history) = await (
@@ -1482,7 +1494,9 @@ class Agents extends ChangeNotifier {
       if (history != null) {
         final found = {for (final row in history) row['id'] as String: row};
         for (final MapEntry(key: id, value: was) in checked.entries) {
-          if (!identical(known(id), was) || _unmade.containsKey(id)) {
+          if (forgotten.contains(id) ||
+              !identical(known(id), was) ||
+              _unmade.containsKey(id)) {
             continue;
           }
           if (found[id] case final row?) {
@@ -1506,7 +1520,7 @@ class Agents extends ChangeNotifier {
         ..clear()
         ..addAll({
           for (final row in [...rows.recent, ...rows.open])
-            row['id'] as String: row,
+            if (!forgotten.contains(row['id'])) row['id'] as String: row,
         });
       for (final MapEntry(:key, :value) in kept.entries) {
         _chatRows.putIfAbsent(key, () => value);
@@ -1525,6 +1539,7 @@ class Agents extends ChangeNotifier {
       _showSavedChats();
     } finally {
       fallback?.cancel();
+      if (identical(_forgotDuringRead, forgotten)) _forgotDuringRead = null;
     }
     _readingAhead = false;
     _checkingWorkers = false;
@@ -2290,6 +2305,18 @@ class Agents extends ChangeNotifier {
     return rows == null || rows.isEmpty ? null : rows.first['id'] as String;
   }
 
+  // Keep live rows for the outgoing route and for rollback. Hide them from
+  // lists even as a refresh or a worker update replaces the underlying rows.
+  var _deleting = <String>{};
+  bool deletingChat(String? id) => _deleting.contains(id);
+
+  List<Chat> _listed = const [];
+  List<Chat> get listedChats {
+    if (_deleting.isEmpty) return chats;
+    _indexChats();
+    return _listed;
+  }
+
   List<Chat>? _indexedChats;
   var _chatsById = <String, Chat>{};
   var _childrenById = <String, List<Chat>>{};
@@ -2298,8 +2325,11 @@ class Agents extends ChangeNotifier {
     if (identical(_indexedChats, chats)) return;
     _indexedChats = chats;
     _chatsById = {for (final chat in chats) chat.id: chat};
+    _listed = _deleting.isEmpty
+        ? chats
+        : chats.where((chat) => !_deleting.contains(chat.id)).toList();
     _childrenById = {};
-    for (final chat in chats) {
+    for (final chat in _listed) {
       if (chat.parentId case final parent?) {
         (_childrenById[parent] ??= []).add(chat);
       }
@@ -2597,7 +2627,9 @@ class Agents extends ChangeNotifier {
       row = await _openings.publish(
         chat,
         unmade,
-        cancelled: () => _cancelledOpenings.contains(chat),
+        cancelled: () =>
+            _cancelledOpenings.contains(chat) ||
+            (_deleting.contains(chat) && unmade.made['state'] != 'waiting'),
       );
     } catch (error) {
       if (_openings.owns(unmade) && identical(_unmade[chat]?.row, shown)) {
@@ -3333,11 +3365,37 @@ class Agents extends ChangeNotifier {
   /// [ids] deleted in one go, from a selection in the list; their
   /// subchats with them, as the server would.
   Future<void> removeAll(Iterable<String> ids) async {
-    final gone = {
-      ...ids,
-      for (final id in ids) ...subchatsOf(id).map((c) => c.id),
-    };
+    final gone = ids.toSet()..removeAll(_deleting);
+    final queue = gone.toList();
+    for (var i = 0; i < queue.length; i++) {
+      for (final child in childrenOf(queue[i])) {
+        if (gone.add(child.id)) queue.add(child.id);
+      }
+    }
     if (gone.isEmpty) return;
+    final deleting = _deleting;
+    deleting.addAll(gone);
+    _indexedChats = null;
+    notifyListeners();
+    try {
+      await _removeChats(gone);
+    } finally {
+      deleting.removeAll(gone);
+      _indexedChats = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _removeChats(Set<String> gone) async {
+    final client = _client;
+    final owner = client?.auth.currentUser?.id;
+    void checkAccount() {
+      if (!identical(client, _client) ||
+          client?.auth.currentUser?.id != owner) {
+        throw StateError('The account changed.');
+      }
+    }
+
     // One begun here is deleted once it is there; one that never went,
     // here alone.
     final queued = <String>{};
@@ -3353,11 +3411,25 @@ class Agents extends ChangeNotifier {
         failed.add(chat);
       }
     }
-    final remote = gone.difference({...queued, ...failed});
-    if (remote.isNotEmpty) {
-      await _madeAll(remote);
-      await _client!.from('chats').delete().inFilter('id', [...remote]);
+    // A refused remote delete must not restore a cancellation already
+    // committed in the local task outbox.
+    final local = {...queued, ...failed};
+    if (local.isNotEmpty) {
+      checkAccount();
+      _retireChats(local, failed);
+      if (queued.isNotEmpty) _resumeTaskDispatches();
     }
+    final remote = gone.difference(local);
+    if (remote.isEmpty) return;
+    await _madeAll(remote);
+    checkAccount();
+    await client!.from('chats').delete().inFilter('id', [...remote]);
+    checkAccount();
+    _retireChats(remote, const {});
+  }
+
+  void _retireChats(Set<String> gone, Set<String> failed) {
+    _forgotDuringRead?.addAll(gone);
     for (final chat in gone) {
       _uploads.release(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
@@ -3375,8 +3447,6 @@ class Agents extends ChangeNotifier {
       for (final c in chats)
         if (!gone.contains(c.id)) c,
     ];
-    notifyListeners();
-    if (queued.isNotEmpty) _resumeTaskDispatches();
   }
 
   /// [ids] pinned to the top of the list, or let go of. A pin is the

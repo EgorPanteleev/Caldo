@@ -709,6 +709,7 @@ const Map<String, Object> en = {
   'chatClear': "Clear context",
   'chatCompact': "Compact context",
   'chatDelete': "Delete chat",
+  'chatDeleteFailed': "Couldn’t delete the chat. Try again.",
   'deleteChatQuestion': "Delete this chat?",
   'chatPin': "Pin",
   'chatUnpin': "Unpin",

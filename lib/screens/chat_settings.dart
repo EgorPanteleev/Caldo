@@ -743,7 +743,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final subchats = [
-      for (final c in _agents.chats)
+      for (final c in _agents.listedChats)
         if (c.parentId == chat.id) c,
     ];
     final files = [

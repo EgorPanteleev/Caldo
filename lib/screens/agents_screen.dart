@@ -190,7 +190,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   List<(Chat, String)>? _searchRows;
 
   AgentChatListRows _rowsOf(String? project) {
-    final chats = _agents.chats;
+    final chats = _agents.listedChats;
     final changed =
         !identical(_familyChats, chats) || _familyProject != project;
     if (changed) _searchRows = null;
@@ -317,7 +317,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   /// Keep settings and resource samples from invalidating the list.
   bool _rememberList() {
     final list = (
-      _agents.chats,
+      _agents.listedChats,
       _agents.projects,
       _agents.loaded,
       _agents.signedIn,
@@ -369,7 +369,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   List<Chat> get _pickedChats => _picked.isEmpty
       ? const []
       : [
-          for (final c in _agents.chats)
+          for (final c in _agents.listedChats)
             if (_picked.contains(c.id)) c,
         ];
 
@@ -422,21 +422,13 @@ class AgentsScreenState extends State<AgentsScreen> {
     );
     if (ok != true || !mounted) return;
     final ids = [for (final chat in chats) chat.id];
-    // Close any affected conversation in the local pane.
-    final gone = {
-      ...ids,
-      for (final id in ids) ..._agents.subchatsOf(id).map((c) => c.id),
-    };
     _drop();
-    try {
-      await _agents.removeAll(ids);
-      if (mounted && gone.contains(_openedChat)) {
-        _chatPane.currentState?.popUntil(
-          (route) => route is! AgentChatRoute || !gone.contains(route.chat),
-        );
-      }
-    } catch (e) {
-      _failed(e);
+    unawaited(deleteConfirmedChats(context, ids));
+    if (_agents.deletingChat(_openedChat)) {
+      _chatPane.currentState?.popUntil(
+        (route) =>
+            route is! AgentChatRoute || !_agents.deletingChat(route.chat),
+      );
     }
   }
 
@@ -696,7 +688,7 @@ class AgentsScreenState extends State<AgentsScreen> {
       body = const Center(child: CircularProgressIndicator());
     } else if (drafts.isEmpty &&
         _agents.workers.isEmpty &&
-        _agents.chats.isEmpty) {
+        _agents.listedChats.isEmpty) {
       body = _empty(
         AgentIcons.workers,
         s.agentsNoWorker,

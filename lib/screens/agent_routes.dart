@@ -136,7 +136,7 @@ List<Chat> chatsTakingFiles({int most = 6}) {
           ?.files ??
       false;
   return ([
-    ...agents.chats.where(takes),
+    ...agents.listedChats.where(takes),
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(most).toList();
 }
 

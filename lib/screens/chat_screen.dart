@@ -1688,8 +1688,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _delete() async {
     final ok = await confirmChatDeletion(context, count: 1);
     if (ok != true || !mounted) return;
-    await _agents.remove(widget.chat);
-    if (mounted) Navigator.of(context).pop();
+    unawaited(deleteConfirmedChats(context, [widget.chat]));
+    Navigator.of(context).pop();
   }
 
   /// The text size at which [cols] columns fill [width], no bigger than
