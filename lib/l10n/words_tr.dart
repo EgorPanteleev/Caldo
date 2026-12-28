@@ -544,28 +544,24 @@ const Map<String, Object> tr = {
   'agentsSignIn': "Ajanları kullanmak için giriş yapın",
   'agentsSignInHint':
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",
-  'agentsNoWorker': "Henüz bilgisayar yok",
-  'agentsNoWorkerHint':
-      "Caldo’dan ajan çalıştırmak için bir Linux bilgisayar bağlayın.",
-  'workerSetup': "Çalışanı ayarla",
-  'workerInstall': "Linux’a kurun",
-  'workerRequirements':
-      "Özel depoya erişmeniz gerekir. Ajanın CLI aracını ve grafik arayüz için Python Tk’yi kurun.",
-  'workerPair': "Bilgisayarı eşleştirin",
+  'agentsNoWorker': "Bağlı bilgisayar yok",
+  'agentsNoWorkerHint': "Bilgisayarınızda Caldo Worker’ı açın.",
+  'workerSetup': "Bilgisayar bağla",
+  'workerPair': "Eşleştirme kodu",
   'workerTrust':
-      "Caldo parolanızı burada doğrulayın. Kullanıcı adınızı ve tek kullanımlık kodu 3 dakika içinde Caldo Worker veya terminale girin. Yalnızca güvendiğiniz kendi bilgisayarınızı eşleştirin. Hesabınıza tam erişimi olacak.",
+      "Yalnızca güvendiğiniz bir bilgisayarı bağlayın. Bu bilgisayar Caldo hesabınıza tam erişim sağlayacak.",
+  'workerPassword': "{name} için parola",
   'workerCode': "Eşleştirme kodu al",
-  'workerStart': "Çalışanı başlatın",
+  'workerCodeHint': "Caldo Worker’a kullanıcı adınızı ve bu kodu girin.",
+  'workerExpires': "Kalan süre {time}",
   'workerBluetoothHint':
-      "Kodu yazmadan aktarmak için cihazları Bluetooth ayarlarından eşleştirin. Caldo Worker’da adınızı girin, Pair via Bluetooth seçeneğine dokunun ve telefonunuzu seçin. Terminalde kodu boş bırakın.",
+      "Caldo Worker’da önce “Pair via Bluetooth” seçeneğini, ardından telefonunuzu seçin.",
   'workerBluetooth': "Bluetooth ile eşleştir",
   'workerChooseComputer': "Güvendiğiniz bilgisayarınızı seçin",
   'workerSendCode': "Kodu gönder",
   'workerBluetoothFailed':
       "Bluetooth’u, yakındaki cihazlar iznini ve çalışan ayarlarını kontrol edin. Yeniden deneyin veya kodu elle girin.",
   'workerPaired': "Eşleştirildi. Kurulumu bilgisayarda tamamlayın.",
-  'workerCheck':
-      "Settings → Save and start seçeneğini seçin veya terminaldeki adımları tamamlayın. Yeni sohbette bilgisayarınızı bulun.",
   'workerPairFailed':
       "Eşleştirme başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",
   'noChats': "Henüz sohbet yok",

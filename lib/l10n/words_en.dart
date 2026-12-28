@@ -536,27 +536,24 @@ const Map<String, Object> en = {
   'agentsSignIn': "Sign in to use agents",
   'agentsSignInHint':
       "Agents run on your computers and reach the app through your account. Sign in under Settings › Sync.",
-  'agentsNoWorker': "No computer yet",
-  'agentsNoWorkerHint': "Connect a Linux computer to run agents from Caldo.",
-  'workerSetup': "Set up worker",
-  'workerInstall': "Install on Linux",
-  'workerRequirements':
-      "You need access to the private repository. Install your agent CLI and Python Tk for the desktop window.",
-  'workerPair': "Pair this computer",
+  'agentsNoWorker': "No worker connected",
+  'agentsNoWorkerHint': "Open Caldo Worker on your computer.",
+  'workerSetup': "Connect to worker",
+  'workerPair': "Pairing code",
   'workerTrust':
-      "Confirm your Caldo password here. Enter your username and one-time code in Caldo Worker or the terminal within 3 minutes. Only pair your own trusted computer. It gets full account access.",
+      "Only connect a computer you trust. It will have full access to your Caldo account.",
+  'workerPassword': "Password for {name}",
   'workerCode': "Get pairing code",
-  'workerStart': "Start the worker",
+  'workerCodeHint': "Enter your username and this code in Caldo Worker.",
+  'workerExpires': "Expires in {time}",
   'workerBluetoothHint':
-      "To skip typing the code, pair the devices in Bluetooth settings. In Caldo Worker, enter your name, choose Pair via Bluetooth and select your phone. In the terminal, leave the code blank.",
+      "In Caldo Worker, choose Pair via Bluetooth and select your phone.",
   'workerBluetooth': "Pair via Bluetooth",
   'workerChooseComputer': "Choose your trusted computer",
   'workerSendCode': "Send code",
   'workerBluetoothFailed':
       "Check Bluetooth, Nearby devices permission and worker setup. Try again or enter the code manually.",
   'workerPaired': "Paired. Finish setup on your computer.",
-  'workerCheck':
-      "Choose Settings → Save and start or finish the terminal prompts. Check for your computer in New chat.",
   'workerPairFailed':
       "Pairing failed. Check your connection and server version.",
   'noChats': "No chats yet",

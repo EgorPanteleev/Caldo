@@ -561,28 +561,25 @@ const Map<String, Object> de = {
   'agentsSignIn': "Anmelden, um Agenten zu nutzen",
   'agentsSignInHint':
       "Agenten laufen auf deinen Computern und erreichen die App über dein Konto. Melde dich unter Einstellungen › Sync an.",
-  'agentsNoWorker': "Noch kein Computer",
-  'agentsNoWorkerHint':
-      "Verbinde einen Linux-Rechner, um Agenten über Caldo zu starten.",
-  'workerSetup': "Worker einrichten",
-  'workerInstall': "Unter Linux installieren",
-  'workerRequirements':
-      "Du brauchst Zugriff auf das private Repository. Installiere die Agenten-CLI und für die Oberfläche Python Tk.",
-  'workerPair': "Rechner koppeln",
+  'agentsNoWorker': "Kein Worker verbunden",
+  'agentsNoWorkerHint': "Öffne Caldo Worker auf deinem Computer.",
+  'workerSetup': "Worker verbinden",
+  'workerPair': "Kopplungscode",
   'workerTrust':
-      "Bestätige hier dein Caldo-Passwort. Gib innerhalb von 3 Minuten deinen Namen und den Einmalcode in Caldo Worker oder im Terminal ein. Kopple nur deinen eigenen vertrauenswürdigen Rechner. Er erhält vollen Kontozugriff.",
+      "Verbinde nur einen Computer, dem du vertraust. Er erhält vollen Zugriff auf dein Caldo-Konto.",
+  'workerPassword': "Passwort für {name}",
   'workerCode': "Kopplungscode abrufen",
-  'workerStart': "Worker starten",
+  'workerCodeHint':
+      "Gib deinen Benutzernamen und diesen Code in Caldo Worker ein.",
+  'workerExpires': "Läuft in {time} ab",
   'workerBluetoothHint':
-      "Um den Code zu übertragen, kopple die Geräte in den Bluetooth-Einstellungen. Gib in Caldo Worker deinen Namen ein, wähle Pair via Bluetooth und dein Handy. Lass im Terminal den Code leer.",
+      "Wähle in Caldo Worker „Pair via Bluetooth“ und dann dein Smartphone.",
   'workerBluetooth': "Über Bluetooth koppeln",
   'workerChooseComputer': "Wähle deinen vertrauenswürdigen Computer",
   'workerSendCode': "Code senden",
   'workerBluetoothFailed':
       "Prüfe Bluetooth, die Berechtigung für Geräte in der Nähe und die Worker-Einrichtung. Versuche es erneut oder gib den Code ein.",
   'workerPaired': "Gekoppelt. Schließe die Einrichtung am Computer ab.",
-  'workerCheck':
-      "Wähle Settings → Save and start oder folge den Anweisungen im Terminal. Suche deinen Computer im neuen Chat.",
   'workerPairFailed':
       "Kopplung fehlgeschlagen. Prüfe Verbindung und Serverversion.",
   'noChats': "Noch keine Chats",

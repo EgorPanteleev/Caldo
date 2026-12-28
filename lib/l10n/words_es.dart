@@ -557,28 +557,25 @@ const Map<String, Object> es = {
   'agentsSignIn': "Inicia sesión para usar agentes",
   'agentsSignInHint':
       "Los agentes se ejecutan en tus ordenadores y llegan a la app a través de tu cuenta. Inicia sesión en Ajustes › Sincronización.",
-  'agentsNoWorker': "Aún no hay ordenador",
-  'agentsNoWorkerHint':
-      "Conecta un equipo Linux para ejecutar agentes desde Caldo.",
-  'workerSetup': "Configurar equipo",
-  'workerInstall': "Instalar en Linux",
-  'workerRequirements':
-      "Necesitas acceso al repositorio privado. Instala la CLI del agente y Python Tk para la interfaz gráfica.",
-  'workerPair': "Vincular equipo",
+  'agentsNoWorker': "Ningún ordenador conectado",
+  'agentsNoWorkerHint': "Abre Caldo Worker en tu ordenador.",
+  'workerSetup': "Conectar ordenador",
+  'workerPair': "Código de vinculación",
   'workerTrust':
-      "Confirma aquí tu contraseña de Caldo. Introduce tu usuario y el código de un solo uso en Caldo Worker o en la terminal en 3 minutos. Vincula solo un equipo propio de confianza. Tendrá acceso total a tu cuenta.",
+      "Conecta solo un ordenador de confianza. Tendrá acceso completo a tu cuenta de Caldo.",
+  'workerPassword': "Contraseña de {name}",
   'workerCode': "Obtener código",
-  'workerStart': "Iniciar el servicio",
+  'workerCodeHint':
+      "Introduce tu nombre de usuario y este código en Caldo Worker.",
+  'workerExpires': "Caduca en {time}",
   'workerBluetoothHint':
-      "Para evitar teclear el código, vincula los dispositivos en los ajustes de Bluetooth. En Caldo Worker, escribe tu nombre, pulsa Pair via Bluetooth y elige tu teléfono. En la terminal, deja el código vacío.",
+      "En Caldo Worker, pulsa «Pair via Bluetooth» y selecciona tu teléfono.",
   'workerBluetooth': "Vincular por Bluetooth",
   'workerChooseComputer': "Elige tu ordenador de confianza",
   'workerSendCode': "Enviar código",
   'workerBluetoothFailed':
       "Comprueba el Bluetooth, el permiso de dispositivos cercanos y la configuración del worker. Reinténtalo o introduce el código a mano.",
   'workerPaired': "Vinculado. Termina la configuración en el ordenador.",
-  'workerCheck':
-      "Elige Settings → Save and start o sigue las instrucciones de la terminal. Busca tu ordenador en un chat nuevo.",
   'workerPairFailed':
       "No se pudo vincular. Comprueba la conexión y la versión del servidor.",
   'noChats': "Aún no hay chats",

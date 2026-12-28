@@ -1090,10 +1090,12 @@ class AgentsScreenState extends State<AgentsScreen> {
         title: title,
         message: message,
         action: setup
-            ? FilledButton.icon(
+            ? FilledButton(
                 onPressed: () => openWorkerSetup(context),
-                icon: const Icon(Icons.add),
-                label: Text(S.of(context).workerSetup),
+                child: Text(
+                  S.of(context).workerSetup,
+                  textAlign: TextAlign.center,
+                ),
               )
             : null,
       ),

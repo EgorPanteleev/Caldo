@@ -4,15 +4,27 @@ import 'dart:convert';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/worker_setup.dart';
+import 'package:caldo/services/account.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/sealing.dart';
 import 'package:caldo/services/worker_pairing.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/widgets/popups.dart';
+import 'package:caldo_worker/services/caldo_server.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart' show SHA256Digest;
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _Invitation extends WorkerPairing {
+  _Invitation() : super('23456789ABCDEFGHJKLM');
+
+  bool cancelled = false;
+
+  @override
+  Future<void> cancel() async => cancelled = true;
+}
 
 void main() {
   test('the Linux worker can locate and open an invitation', () {
@@ -40,7 +52,7 @@ void main() {
     );
   });
 
-  testWidgets('setup is reachable before and after the first worker', (
+  testWidgets('one connect action opens the same dialog as the worker menus', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -67,9 +79,18 @@ void main() {
     }
 
     await open(const AgentsScreen());
+    expect(find.byType(FilledButton), findsOneWidget);
     await tester.tap(find.text(s.workerSetup));
     await tester.pumpAndSettle();
-    expect(find.byType(WorkerSetup), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text(s.workerTrust), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text(s.workerCode), findsOneWidget);
+    expect(find.text(s.workerBluetooth), findsNothing);
+    expect(find.textContaining('caldo-worker setup'), findsNothing);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkerSetup), findsNothing);
     agents.workers = [
       AgentWorker.fromJson({
         'id': 'desk',
@@ -77,6 +98,12 @@ void main() {
         'seen_at': DateTime.now().toIso8601String(),
       }),
     ];
+    await open(const AgentsScreen());
+    await tester.tap(find.byTooltip(s.manageAgents));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.workerSetup));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkerSetup), findsOneWidget);
     await open(const WorkersScreen());
     await tester.tap(find.text(s.agentWorkers));
     await tester.pumpAndSettle();
@@ -85,6 +112,50 @@ void main() {
     expect(find.byType(WorkerSetup), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'closing the manual code dialog cancels the invitation',
+    (tester) async {
+      final account = Account.instance;
+      final s = S.forCode('en');
+      final invitation = _Invitation();
+      account.email.value = Account.loginOf('alex');
+      account.server.value = CaldoServer.url;
+      addTearDown(() {
+        account.email.value = null;
+        account.server.value = null;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [S.delegate],
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: const Scaffold(),
+        ),
+      );
+      showAppDialog<void>(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => WorkerSetup(offer: (_) async => invitation),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(s.workerPassword('alex')), findsOneWidget);
+      expect(find.textContaining(CaldoServer.url), findsNothing);
+      await tester.enterText(find.byType(TextField), 'password');
+      await tester.tap(find.text(s.workerCode));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text(s.workerCodeHint), findsOneWidget);
+      expect(find.text(s.workerBluetooth), findsNothing);
+      expect(find.textContaining('alex'), findsOneWidget);
+      expect(find.text('2345'), findsOneWidget);
+      expect(find.text(s.workerExpires('3:00')), findsOneWidget);
+      expect(invitation.cancelled, isFalse);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(invitation.cancelled, isTrue);
+      expect(find.byType(WorkerSetup), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets(
     'pairing clears the password, reports failure and expires on a small phone',
@@ -109,8 +180,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       Future<void> submit() async {
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
         await tester.enterText(find.byType(TextField), 'password');
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(s.workerCode));
+        await tester.pumpAndSettle();
+        expect(find.text(s.workerCode).hitTestable(), findsOneWidget);
         await tester.testTextInput.receiveAction(TextInputAction.done);
+        tester.view.resetViewInsets();
         await tester.pumpAndSettle();
       }
 
@@ -171,7 +248,9 @@ void main() {
         return true;
       });
       expect(calls, isEmpty);
+      expect(find.text(words.workerBluetoothHint), findsNothing);
       await tap(tester, words.workerBluetooth);
+      expect(find.text(words.workerBluetoothHint), findsOneWidget);
       await tap(tester, address);
       expect(calls, ['devices']);
       await tap(tester, words.workerSendCode);
