@@ -29,8 +29,7 @@ class EdgeFade extends StatelessWidget {
     this.atTop = false,
   });
 
-  @override
-  Widget build(BuildContext context) {
+  static Color tintOf(BuildContext context, Surface surface, {Color? colour}) {
     final drawn = SurfaceBox.drawnOf(context, surface, colour: colour);
     final ground = SurfaceBox.groundColourOf(context);
     // Sample the surface over the screen colour. Blur leaves a flat colour
@@ -39,9 +38,14 @@ class EdgeFade extends StatelessWidget {
       for (final effect in drawn.effects)
         if (effect.kind.shader == null) effect,
     ], drawn.glass ? ground : drawn.colour)!;
-    final tint = drawn.glass
+    return drawn.glass
         ? Color.alphaBlend(drawn.colour, fill)
         : Color.alphaBlend(fill, ground);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = tintOf(context, surface, colour: colour);
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(

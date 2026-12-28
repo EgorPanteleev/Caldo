@@ -63,7 +63,8 @@ class TalkOverlap extends InheritedWidget {
       LayoutBuilder(
         builder: (_, pane) => TalkOverlap(
           height: height == null ? 0 : max(0, height - pane.maxHeight),
-          child: child,
+          // Retain the transcript and its glass while the footer changes.
+          child: RepaintBoundary(child: child),
         ),
       );
 

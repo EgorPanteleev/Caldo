@@ -11,6 +11,7 @@ import 'bar_room.dart';
 import 'chat_formatting.dart';
 import 'chat_send_surface.dart';
 import 'desk.dart';
+import 'glass.dart';
 import 'photo_viewer.dart';
 import 'surface_box.dart';
 
@@ -145,53 +146,89 @@ class ChatComposer extends StatelessWidget {
     BuildContext context, {
     required Widget toolbar,
     required Widget input,
-    required Widget actions,
+    required Widget send,
+    required Widget? attach,
     required Widget? attachments,
   }) {
     final progress =
         expansion?.progress ?? const AlwaysStoppedAnimation<double>(1);
-    // Reveal the controls out of the growing space, leaving the draft visible
-    // even when the editor is still only as tall as the compact bar.
-    final editor = TextFieldTapRegion(
-      child: Column(
+    final phone = !flush && !ChatSendGlyph.usesPlaneOf(context);
+    final ground = SurfaceBox.groundColourOf(context);
+    final bar = flush ? ground : EdgeFade.tintOf(context, Surface.messageBar);
+    final radius = phone ? phoneHeight / 2 : 28.0;
+    final head = SizeTransition(
+      sizeFactor: progress,
+      axisAlignment: 1,
+      child: FadeTransition(
+        opacity: progress.drive(CurveTween(curve: const Interval(0.55, 1))),
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [toolbar, ?contextBar],
+          ),
+        ),
+      ),
+    );
+    final files = attachments == null
+        ? null
+        : SizeTransition(sizeFactor: progress, child: attachments);
+    // Keep Send on the keyboard edge. Move Attach across only once
+    // the field has made space for the buttons underneath it.
+    Widget contents(double t) {
+      final below = const Interval(0, 0.3).transform(t);
+      final beside = (1 - below) * _buttonSize;
+      final across = flush ? 1.0 : const Interval(0.3, 1).transform(t);
+      final inner = !phone && !flush ? _inset * (1 - t) : 0.0;
+      final sendInset = phone ? (_phoneInset + _inset) * (1 - t) : 0.0;
+      return Stack(
+        fit: StackFit.expand,
         children: [
-          SizeTransition(
-            sizeFactor: progress,
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [toolbar, ?contextBar],
-              ),
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: inner + below * _buttonSize + 10 * t,
+            ),
+            child: Column(
+              children: [
+                head,
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      inner + (flush && attach != null ? beside : 0),
+                      inner,
+                      inner + beside * (attach != null && !flush ? 2 : 1),
+                      0,
+                    ),
+                    child: input,
+                  ),
+                ),
+                ?files,
+              ],
             ),
           ),
-          Expanded(child: input),
-          SizeTransition(
-            sizeFactor: progress,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          Positioned(
+            left: 10 * t + inner,
+            right: 10 * t + inner,
+            bottom: 8 * t + inner,
+            child: Row(
               children: [
-                ?attachments,
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-                  child: actions,
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional(1 - 2 * across, 0),
+                    child: attach,
+                  ),
+                ),
+                Transform.scale(
+                  scale: 1 - 2 * sendInset / _buttonSize,
+                  child: send,
                 ),
               ],
             ),
           ),
         ],
-      ),
-    );
-    final ground = SurfaceBox.groundColourOf(context);
-    final bar = flush
-        ? ground
-        : Color.alphaBlend(
-            SurfaceBox.fillWithoutNoise(
-              SurfaceBox.drawnOf(context, Surface.messageBar),
-            ),
-            ground,
-          );
-    final radius = ChatSendGlyph.usesPlaneOf(context) ? 28.0 : phoneHeight / 2;
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         final travel = (box.maxHeight - (expansion?.height ?? 0)).clamp(
@@ -200,28 +237,29 @@ class ChatComposer extends StatelessWidget {
         );
         return AnimatedBuilder(
           animation: progress,
-          child: editor,
-          builder: (context, child) {
-            final remaining = 1 - progress.value;
+          builder: (context, _) {
+            final t = progress.value;
+            final remaining = 1 - t;
             final inset = flush ? 0.0 : remaining;
+            final overhang = phone ? _phoneInset * remaining : 0.0;
             return IgnorePointer(
               ignoring: progress.status == AnimationStatus.reverse,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   10 * inset,
                   travel * remaining + _top * inset,
-                  10 * inset,
-                  8 * inset,
+                  10 * inset - overhang,
+                  8 * inset - overhang,
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(radius * inset),
                   clipBehavior: inset == 0 ? Clip.none : Clip.antiAlias,
                   child: ColoredBox(
                     // Once the transcript is offstage, expose the real Screens texture.
-                    color: remaining == 0
+                    color: progress.isCompleted
                         ? Colors.transparent
                         : Color.lerp(ground, bar, remaining)!,
-                    child: child,
+                    child: TextFieldTapRegion(child: contents(t)),
                   ),
                 ),
               ),
@@ -483,6 +521,9 @@ class ChatComposer extends StatelessWidget {
             },
             child: field,
           );
+    final attachButton = attach == null
+        ? null
+        : SizedBox.square(dimension: _buttonSize, child: attach);
     if (expanded) {
       final toolbar = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -518,14 +559,12 @@ class ChatComposer extends StatelessWidget {
         context,
         toolbar: toolbar,
         input: input,
-        actions: Row(children: [?attach, const Spacer(), send]),
+        send: send,
+        attach: attachButton,
         attachments: attachments,
       );
     }
 
-    final attachButton = attach == null
-        ? null
-        : SizedBox.square(dimension: _buttonSize, child: attach);
     final compact = LayoutBuilder(
       builder: (context, box) => Stack(
         children: [

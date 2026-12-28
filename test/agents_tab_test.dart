@@ -6992,6 +6992,49 @@ void main() {
       );
     }
 
+    testWidgets('shrinking the editor keeps the transcript and Send in place', (
+      tester,
+    ) async {
+      const id = 'editor-motion';
+      await openBegun(tester, id: id, state: 'idle', acceptsFiles: true);
+      addTearDown(() => Agents.instance.draftOf(id).value = '');
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 240 * tester.view.devicePixelRatio,
+      );
+      await tester.enterText(draftField, 'One\nTwo\nThree\nFour');
+      await tester.pumpAndSettle();
+      final s = S.forCode('en');
+      final send = find.byTooltip(s.chatSendNow);
+      final attach = find.byTooltip(s.chatAttachFiles);
+      final talk = find.byType(TalkView, skipOffstage: false);
+      final transcript = tester.widget<TalkView>(talk);
+      final compact = tester.getRect(draftField);
+      final button = tester.getCenter(send);
+      final paperclip = tester.getCenter(attach);
+      await tester.tap(find.byTooltip(s.chatExpandComposer));
+      await tester.pumpAndSettle();
+      final full = tester.getRect(draftField);
+      await tester.tap(find.byTooltip(s.chatCollapseComposer));
+      await tester.pump();
+
+      // A late first frame should still show the start of the motion.
+      await tester.pump(const Duration(milliseconds: 40));
+      final first = tester.getRect(draftField);
+      expect(
+        first.top,
+        inExclusiveRange(full.top, (full.top + compact.top) / 2),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      final last = tester.getRect(draftField);
+      expect(last.top, inExclusiveRange(first.top, compact.top));
+      expect((tester.getCenter(send) - button).distance, lessThan(3));
+      expect((tester.getCenter(attach) - paperclip).distance, lessThan(3));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(draftField), compact);
+      expect(tester.widget<TalkView>(talk), same(transcript));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('expands the message editor and keeps the same draft', (
       tester,
     ) async {
