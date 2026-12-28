@@ -6,7 +6,7 @@ import '../presentation/transcript_layout.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import 'chat_diff.dart';
-import 'chat_working_dot.dart';
+import 'chat_working_orbit.dart';
 import 'markdown_text.dart';
 import 'surface_box.dart';
 
@@ -143,7 +143,7 @@ class ChatToolRow extends StatelessWidget {
           onTap: expandable ? () => onTap(context) : null,
           open: open,
           trailing: !done
-              ? ChatWorkingDot(pulse: pulse)
+              ? ChatWorkingOrbit(pulse: pulse)
               : failed
               ? Icon(
                   Icons.error_outline_rounded,
