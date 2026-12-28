@@ -29,11 +29,6 @@ class AgentManageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      // Allow for the title and the buttons before fitting the label.
-      final room = box.maxWidth - (add == null ? 0 : 48) - (showBack ? 32 : 0);
-      final compact =
-          actions.isNotEmpty ||
-          room < 144 + MediaQuery.textScalerOf(context).scale(14) * 9;
       final header = ScreenHeader(
         title: title,
         menu: menu,
@@ -45,7 +40,7 @@ class AgentManageHeader extends StatelessWidget {
               icon: Icon(icon, color: AppTheme.of(context).muted),
               onPressed: action,
             ),
-          _ManageAgents(compact: compact, items: items),
+          _ManageAgents(items: items),
           if (add case final action?)
             IconButton(
               icon: Icon(Icons.add, color: AppTheme.of(context).muted),
@@ -73,10 +68,9 @@ class AgentManageHeader extends StatelessWidget {
 }
 
 class _ManageAgents extends StatelessWidget {
-  final bool compact;
   final List<(IconData, String, VoidCallback)> items;
 
-  const _ManageAgents({required this.compact, required this.items});
+  const _ManageAgents({required this.items});
 
   Future<void> _open(BuildContext context) async {
     final p = AppTheme.of(context);
@@ -110,23 +104,11 @@ class _ManageAgents extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final label = S.of(context).manageAgents;
-    final p = AppTheme.of(context);
-    if (compact) {
-      return IconButton(
-        tooltip: label,
-        icon: Icon(Icons.more_vert_rounded, color: p.muted),
-        onPressed: () => _open(context),
-      );
-    }
-    return TextButton.icon(
-      onPressed: () => _open(context),
-      iconAlignment: IconAlignment.end,
-      icon: Icon(Icons.expand_more_rounded, size: 18, color: p.muted),
-      label: Text(label),
-    );
-  }
+  Widget build(BuildContext context) => IconButton(
+    tooltip: S.of(context).manageAgents,
+    icon: Icon(Icons.more_vert_rounded, color: AppTheme.of(context).muted),
+    onPressed: () => _open(context),
+  );
 }
 
 class ChatSearchHeader extends StatelessWidget {

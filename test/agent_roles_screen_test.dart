@@ -59,13 +59,14 @@ void main() {
   ) async {
     await pump(tester, const RolesScreen());
     expect(find.byIcon(AgentIcons.roles), findsOneWidget);
+    expect(find.text(s.manageAgents), findsNothing);
     for (final (label, screen) in [
       (s.agentRules, RulesScreen),
       (s.permissionSets, AllowSetsScreen),
       (s.keptSubscriptions, KeptSubscriptionsScreen),
     ]) {
       expect(find.text(label), findsNothing);
-      await tap(tester, find.text(s.manageAgents));
+      await tap(tester, find.byIcon(Icons.more_vert_rounded));
       await tap(tester, find.text(label));
       expect(find.byType(screen), findsOneWidget);
       await back(tester);
