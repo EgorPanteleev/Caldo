@@ -659,6 +659,7 @@ const Map<String, Object> en = {
   'shellSymbols': "Symbols",
   'shellPlainLine':
       "Use one line without control characters or attachments for this key.",
+  'chatChanges': "Changes",
   'chatRanTools': ["Ran {n} tool", "Ran {n} tools"],
   'chatRunningTools': ["Running {n} tool", "Running {n} tools"],
   'chatNewSince': ["{n} new since you left"],

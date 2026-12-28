@@ -1002,6 +1002,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
 
 /// Completed and streaming agent messages share the same left-hand bubble.
 class IncomingChatBubble extends StatelessWidget {
+  final Widget? footer;
   final BubbleGroup group;
   final ChatBubbleMedia media;
   final String text;
@@ -1011,6 +1012,7 @@ class IncomingChatBubble extends StatelessWidget {
 
   const IncomingChatBubble({
     super.key,
+    this.footer,
     this.group = const BubbleGroup(),
     required this.media,
     required this.text,
@@ -1060,6 +1062,7 @@ class IncomingChatBubble extends StatelessWidget {
               _MessageWords(text: text, stamp: stamp)
             else
               ?stamp,
+            ?footer,
           ],
         ),
       ),

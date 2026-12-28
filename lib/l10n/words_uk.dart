@@ -702,6 +702,7 @@ const Map<String, Object> uk = {
   'shellSymbols': "Символи",
   'shellPlainLine':
       "Для цієї клавіші потрібен один рядок без керівних символів і вкладень.",
+  'chatChanges': "Зміни",
   'chatRanTools': [
     "Виконано {n} інструмент",
     "Виконано {n} інструменти",

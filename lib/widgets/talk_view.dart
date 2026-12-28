@@ -1498,8 +1498,10 @@ class TalkViewState extends State<TalkView>
         ),
       );
     }
+    final edits = _layout.editsAt(i);
     final message = item.kind == 'text'
         ? IncomingChatBubble(
+            footer: edits.isEmpty ? null : ChatChangesButton(edits),
             media: _bubbleMedia,
             text: item.text,
             group: group,
@@ -3160,8 +3162,20 @@ class _RunLabel extends StatelessWidget {
         ],
       ),
     );
-    if (summary.changes.empty) return label;
-    final count = ChatChangeCount(summary.changes);
+    final changes = summary.changes;
+    if (changes.empty) return label;
+    final count = Tooltip(
+      message: S.of(context).chatChanges,
+      triggerMode: TooltipTriggerMode.manual,
+      child: InkWell(
+        onTap: () => showChatChanges(context, summary.edits),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
+          child: ChatChangeCount(changes),
+        ),
+      ),
+    );
     return LayoutBuilder(
       builder: (_, box) {
         // Keep the tool count readable in a narrow split pane or at large type.

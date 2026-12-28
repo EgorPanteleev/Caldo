@@ -697,6 +697,7 @@ const Map<String, Object> be = {
   'shellSymbols': "Сімвалы",
   'shellPlainLine':
       "Для гэтай клавішы патрэбны адзін радок без кіравальных сімвалаў і ўкладанняў.",
+  'chatChanges': "Змены",
   'chatRanTools': [
     "Выканана {n} прылада",
     "Выканана {n} прылады",

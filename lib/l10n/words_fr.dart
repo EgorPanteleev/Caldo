@@ -682,6 +682,7 @@ const Map<String, Object> fr = {
   'shellSymbols': "Symboles",
   'shellPlainLine':
       "Pour cette touche, utilisez une seule ligne sans caractères de contrôle ni pièces jointes.",
+  'chatChanges': "Modifications",
   'chatRanTools': ["{n} outil utilisé", "{n} outils utilisés"],
   'chatRunningTools': ["{n} outil en cours", "{n} outils en cours"],
   'chatNewSince': [

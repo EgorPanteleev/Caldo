@@ -696,6 +696,7 @@ const Map<String, Object> ru = {
   'shellSymbols': "Символы",
   'shellPlainLine':
       "Для этой клавиши нужна одна строка без управляющих символов и вложений.",
+  'chatChanges': "Изменения",
   'chatRanTools': [
     "Выполнен {n} инструмент",
     "Выполнено {n} инструмента",

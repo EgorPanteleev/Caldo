@@ -6,6 +6,9 @@ class LineChanges {
 
   const LineChanges(this.added, this.removed);
 
+  factory LineChanges.total(Iterable<ToolEdit> edits) =>
+      edits.fold(const LineChanges(0, 0), (sum, edit) => sum + edit.changes);
+
   bool get empty => added == 0 && removed == 0;
 
   LineChanges operator +(LineChanges other) =>

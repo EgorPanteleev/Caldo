@@ -29,6 +29,39 @@ void main() {
     mustOpen: mustOpen ?? (_) => false,
   );
 
+  test('the latest reply collects edits across progress and folded runs', () {
+    ChatItem edit(int seq, String path) => ChatItem(
+      id: 'tool-$seq',
+      seq: seq,
+      kind: 'tool',
+      body: {
+        'name': 'Edit',
+        'done': true,
+        'line': path,
+        'detail': '@@ -1 +1 @@\n-old\n+new',
+      },
+    );
+    final items = [
+      item(0, 'user'),
+      edit(1, 'a'),
+      item(2, 'tool'),
+      item(3, 'text'),
+      edit(4, 'b'),
+      edit(5, 'a'),
+      item(6, 'text'),
+      item(7, 'user'),
+      item(8, 'text'),
+    ];
+    final table = layout(items);
+    expect(table.editsAt(3), isEmpty);
+    expect(table.editsAt(6).map((e) => e.path), ['a', 'b', 'a']);
+    expect(table.editsAt(8), isEmpty);
+    final split = layout(items, gapsBefore: {4});
+    expect(split.editsAt(3).single.path, 'a');
+    expect(split.editsAt(6).map((e) => e.path), ['b', 'a']);
+    expect(layout(items, gapsBefore: {6}).editsAt(6), isEmpty);
+  });
+
   test('only adjacent messages with a shared edge join', () {
     final day = DateTime(2026, 12, 21, 12);
     final later = DateTime(2026, 12, 21, 13);

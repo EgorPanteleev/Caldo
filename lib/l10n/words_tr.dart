@@ -668,6 +668,7 @@ const Map<String, Object> tr = {
   'shellSymbols': "Simgeler",
   'shellPlainLine':
       "Bu tuş için kontrol karakteri veya ek içermeyen tek bir satır kullanın.",
+  'chatChanges': "Değişiklikler",
   'chatRanTools': ["{n} araç kullanıldı"],
   'chatRunningTools': ["{n} araç çalışıyor"],
   'chatNewSince': ["Siz yokken {n} yeni"],

@@ -17,23 +17,22 @@ class ToolSummary {
   final String names;
   final bool failed;
 
-  final LineChanges changes;
+  final List<ToolEdit> edits;
+  LineChanges get changes => LineChanges.total(edits);
 
   String get text => '$count · $names';
 
-  const ToolSummary._(this.count, this.names, this.failed, this.changes);
+  const ToolSummary._(this.count, this.names, this.failed, this.edits);
 
   factory ToolSummary(S s, TranscriptRun run) {
     final counts = <String, int>{};
-    var changes = const LineChanges(0, 0);
+    final edits = <ToolEdit>[];
     var total = 0;
     var failed = false;
     for (final item in run.items) {
       if (item.kind != 'tool') continue;
       total++;
-      for (final edit in ToolEdit.of(item.body)) {
-        changes += edit.changes;
-      }
+      edits.addAll(ToolEdit.of(item.body));
       failed |= item.body['failed'] == true;
       final name = '${item.body['name']}';
       counts[name] = (counts[name] ?? 0) + 1;
@@ -46,7 +45,7 @@ class ToolSummary {
       run.running ? s.chatRunningTools(total) : s.chatRanTools(total),
       names,
       failed,
-      changes,
+      edits,
     );
   }
 }

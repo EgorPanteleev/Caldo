@@ -682,6 +682,7 @@ const Map<String, Object> nl = {
   'shellSymbols': "Symbolen",
   'shellPlainLine':
       "Gebruik voor deze toets één regel zonder stuurtekens of bijlagen.",
+  'chatChanges': "Wijzigingen",
   'chatRanTools': ["{n} tool gebruikt", "{n} tools gebruikt"],
   'chatRunningTools': ["{n} tool bezig", "{n} tools bezig"],
   'chatNewSince': ["{n} nieuw sinds je weg was", "{n} nieuw sinds je weg was"],
