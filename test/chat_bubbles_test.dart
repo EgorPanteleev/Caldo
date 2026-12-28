@@ -24,6 +24,11 @@ void main() {
     home: Scaffold(body: child),
   );
 
+  ScrollPosition transcriptPosition(WidgetTester tester) => tester
+      .widget<CustomScrollView>(find.byType(CustomScrollView))
+      .controller!
+      .position;
+
   testWidgets('a deleted bubble fades and closes the gap between replies', (
     tester,
   ) async {
@@ -101,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-    'tap a sent quote to reveal the exact older bubble and briefly highlight it',
+    'a sent quote scrolls to the exact older bubble before highlighting it',
     (tester) async {
       const target = ReplyTarget('m20', 20);
       final feed = TalkFeed.held('reply', [
@@ -136,11 +141,39 @@ void main() {
       await tester.pumpAndSettle();
       final source = find.byKey(const ValueKey('m20'));
       final highlight = find.byKey(const ValueKey(('reply', 'm20')));
+      final position = transcriptPosition(tester);
+      final start = position.pixels;
+      final replyTop = tester.getTopLeft(find.text('Reply')).dy;
       expect(source, findsNothing);
       await tester.tap(find.text('Reply'));
       expect(menus, 1);
       await tester.tapAt(tester.getCenter(find.text('Same words')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(position.pixels, start);
+      expect(tester.getTopLeft(find.text('Reply')).dy, replyTop);
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(
+        position.pixels,
+        inExclusiveRange(start - position.viewportDimension, start),
+      );
+      expect(source, findsNothing);
+      var previous = position.pixels;
+      var passedMiddle = false;
+      for (
+        var frame = 0;
+        frame < 90 && position.isScrollingNotifier.value;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          position.pixels,
+          inInclusiveRange(previous - position.viewportDimension, previous),
+        );
+        previous = position.pixels;
+        passedMiddle |= find.text('Message 70').evaluate().isNotEmpty;
+      }
+      expect(passedMiddle, isTrue);
+      expect(position.isScrollingNotifier.value, isFalse);
       expect(menus, 1);
       expect(highlight, findsOneWidget);
       expect(tester.getTopLeft(source.first).dy, closeTo(88, 1));
@@ -154,6 +187,106 @@ void main() {
       expect(find.text('Reply').hitTestable(), findsOneWidget);
     },
   );
+
+  for (final loading in [true, false]) {
+    final phase = loading ? 'loading' : 'scrolling';
+    testWidgets('a drag interrupts a reply preview while $phase', (
+      tester,
+    ) async {
+      final feed = _ReplyFeed();
+      addTearDown(feed.dispose);
+      await tester.pumpWidget(
+        host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+      );
+      await tester.pumpAndSettle();
+      final view = tester.state<TalkViewState>(find.byType(TalkView));
+      final position = transcriptPosition(tester);
+      final start = position.pixels;
+      final request = view.jumpToReply(const ReplyTarget('source', 1));
+      await tester.pump();
+      expect(position.pixels, start);
+      if (!loading) {
+        feed.page.complete();
+        await request;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(position.pixels, lessThan(start));
+      }
+      final during = position.pixels;
+      await tester.drag(find.byType(TalkView), Offset(0, loading ? 80 : -80));
+      if (loading) feed.page.complete();
+      await request;
+      await tester.pumpAndSettle();
+      expect(position.pixels, loading ? lessThan(during) : greaterThan(during));
+      expect(find.text('Original'), findsNothing);
+    });
+  }
+
+  testWidgets('a preview scrolls both ways across the opening message', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('reply', [
+      for (var i = 1; i <= 90; i++)
+        ChatItem(
+          id: 'm$i',
+          seq: i,
+          kind: 'text',
+          body: {'text': i == 52 ? 'Long answer\n' * 80 : 'Message $i'},
+        ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        TalkView(
+          feed: feed,
+          message: feed.items[39],
+          padding: const EdgeInsets.only(top: 64),
+          working: false,
+          onAnswer: (_, _, _) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final view = tester.state<TalkViewState>(find.byType(TalkView));
+    final position = transcriptPosition(tester);
+    double top(int i) =>
+        tester.getTopLeft(find.byKey(ValueKey('m$i')).first).dy;
+    expect(top(40), closeTo(72, 1));
+    for (final i in [44, 65, 12]) {
+      final start = position.pixels;
+      await view.jumpToReply(ReplyTarget('m$i', i));
+      await tester.pump();
+      expect(position.pixels, start);
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(position.pixels, i == 12 ? lessThan(start) : greaterThan(start));
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(top(i), closeTo(72, 1));
+      expect(find.byKey(ValueKey(('reply', 'm$i'))), findsOneWidget);
+    }
+  });
+
+  testWidgets('reduced motion reveals an offscreen original immediately', (
+    tester,
+  ) async {
+    final feed = _ReplyFeed();
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final view = tester.state<TalkViewState>(find.byType(TalkView));
+    expect(find.text('Message 5'), findsNothing);
+    await view.jumpToReply(const ReplyTarget('m5', 5));
+    await tester.pump();
+    expect(find.text('Message 5').hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey(('reply', 'm5'))), findsOneWidget);
+    expect(transcriptPosition(tester).isScrollingNotifier.value, isFalse);
+  });
 
   testWidgets(
     'legacy quotes match earlier text but a deleted target never redirects to a duplicate',
@@ -969,4 +1102,34 @@ void main() {
     await tester.pumpWidget(row(open: true));
     expect(find.text('Details\n\nOutput'), findsOneWidget);
   });
+}
+
+class _ReplyFeed extends TalkFeed {
+  final page = Completer<void>();
+
+  _ReplyFeed()
+    : super.held('reply', [
+        for (var i = 2; i <= 80; i++)
+          ChatItem(
+            id: 'm$i',
+            seq: i,
+            kind: 'text',
+            body: {'text': 'Message $i'},
+          ),
+      ]);
+
+  @override
+  bool reaches({int? seq, DateTime? since}) => page.isCompleted;
+
+  @override
+  Future<bool> loadOlderForReply() async {
+    await page.future;
+    hearItem({
+      'id': 'source',
+      'seq': 1,
+      'kind': 'text',
+      'body': {'text': 'Original'},
+    });
+    return true;
+  }
 }
