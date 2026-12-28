@@ -149,6 +149,18 @@ void main() {
             {'id': 'intro', 'opening': 'Check the tests.'},
           ]);
         }
+        if (endpoint == 'chat_list_head') {
+          final known = jsonDecode(req.body)['p_known'] as Map;
+          return reply({
+            'rows': [
+              for (final row in [chat, ended, finished, ...openings])
+                if (known[row['id']] == jsonEncode(row))
+                  row['id']
+                else
+                  {'tag': jsonEncode(row), 'row': row},
+            ],
+          });
+        }
         if (endpoint == 'chats') {
           if (req.method == 'POST') {
             final row = {
