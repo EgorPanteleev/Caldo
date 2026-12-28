@@ -683,6 +683,7 @@ const Map<String, Object> it = {
   'shellSymbols': "Simboli",
   'shellPlainLine':
       "Per questo tasto usa una sola riga senza caratteri di controllo o allegati.",
+  'chatChanges': "Modifiche",
   'chatRanTools': ["{n} strumento usato", "{n} strumenti usati"],
   'chatRunningTools': ["{n} strumento in corso", "{n} strumenti in corso"],
   'chatNewSince': [

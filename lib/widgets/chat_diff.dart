@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../presentation/tool_edit.dart';
 import '../theme/app_theme.dart';
 import 'markdown_text.dart';
+import 'popups.dart';
 
 Color _ink(BuildContext context, String sign) {
   final dark = Theme.of(context).brightness == Brightness.dark;
@@ -45,6 +47,100 @@ class ChatChangeCount extends StatelessWidget {
     );
   }
 }
+
+class ChatChangesButton extends StatelessWidget {
+  final List<ToolEdit> edits;
+
+  const ChatChangesButton(this.edits, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final count = LineChanges.total(edits);
+    return SelectionContainer.disabled(
+      child: TextButton(
+        onPressed: () => showChatChanges(context, edits),
+        style: TextButton.styleFrom(
+          foregroundColor: AppTheme.of(context).text,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+        ),
+        child: Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Icon(Icons.difference_outlined, size: 18),
+            Text(S.of(context).chatChanges),
+            if (!count.empty) ChatChangeCount(count),
+            const Icon(Icons.chevron_right_rounded, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Keep successive edits of the same file in order. Each patch has its
+/// own line numbers and may have been clipped by the worker.
+Future<void> showChatChanges(BuildContext context, List<ToolEdit> edits) =>
+    showAppDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        constraints: const BoxConstraints(maxWidth: 840, maxHeight: 760),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      S.of(context).chatChanges,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const CloseButton(),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
+                itemCount: edits.length,
+                itemBuilder: (context, index) {
+                  final edit = edits[index];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              edit.path,
+                              style: const TextStyle(
+                                fontFamily: MarkdownText.mono,
+                                fontSize: 13,
+                              ),
+                            ),
+                            if (!edit.changes.empty)
+                              ChatChangeCount(edit.changes),
+                          ],
+                        ),
+                      ),
+                      if (edit.patch.isNotEmpty) ChatDiff(edit),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
 
 /// One horizontal scroll offset across the hunk, including unchanged lines.
 class ChatDiff extends StatelessWidget {

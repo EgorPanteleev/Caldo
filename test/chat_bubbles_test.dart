@@ -753,8 +753,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('+102'), findsOneWidget);
-    expect(find.text('-1'), findsOneWidget);
+    expect(find.text('+102'), findsNWidgets(2));
+    expect(find.text('-1'), findsNWidgets(2));
+    expect(find.text('a.dart'), findsNothing);
+    await tester.tap(find.text('Changes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatDiff), findsNWidgets(2));
+    expect(find.text('42  +  new'), findsOneWidget);
+    expect(find.text('1  +  first'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Changes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatDiff), findsNWidgets(2));
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
     expect(find.text('a.dart'), findsNothing);
     await tester.tap(find.text('Ran 2 tools'));
     await tester.pumpAndSettle();
@@ -807,7 +820,7 @@ void main() {
             'done': true,
             'edits': [
               {
-                'path': 'a.dart',
+                'path': '/home/example/long/path/to/lib/widgets/chat_diff.dart',
                 'added': 12345,
                 'removed': 67890,
                 'patch': '@@ -1 +1 @@\n-old\n+new\n…',
@@ -832,9 +845,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('+12345'), findsOneWidget);
-      expect(find.text('-67890'), findsOneWidget);
-      expect(tester.getSize(find.text('+12345')).height, greaterThan(0));
+      expect(find.text('+12345'), findsNWidgets(2));
+      expect(find.text('-67890'), findsNWidgets(2));
+      expect(tester.getSize(find.byTooltip('Changes')).height, greaterThan(0));
+      await tester.tap(find.text('Changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('1  +  new'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

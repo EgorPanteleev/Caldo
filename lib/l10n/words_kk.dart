@@ -671,6 +671,7 @@ const Map<String, Object> kk = {
   'shellSymbols': "Таңбалар",
   'shellPlainLine':
       "Бұл перне үшін басқару таңбалары мен тіркемелерсіз бір жолды пайдаланыңыз.",
+  'chatChanges': "Өзгерістер",
   'chatRanTools': ["{n} құрал қолданылды"],
   'chatRunningTools': ["{n} құрал жұмыс істеп тұр"],
   'chatNewSince': ["Сіз кеткеннен бері {n} жаңа"],

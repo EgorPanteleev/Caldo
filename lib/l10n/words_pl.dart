@@ -711,6 +711,7 @@ const Map<String, Object> pl = {
   'shellSymbols': "Symbole",
   'shellPlainLine':
       "Dla tego klawisza użyj jednego wiersza bez znaków sterujących i załączników.",
+  'chatChanges': "Zmiany",
   'chatRanTools': [
     "Użyto {n} narzędzia",
     "Użyto {n} narzędzi",

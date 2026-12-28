@@ -1,6 +1,8 @@
 import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatItem, CutOff;
 import 'package:caldo_worker/services/chat_files.dart';
 
+import 'tool_edit.dart';
+
 /// The ends of a group can fall in different slivers of the transcript.
 class BubbleGroup {
   final bool first;
@@ -80,6 +82,18 @@ class TranscriptLayout<Mark> {
   /// The day an item begins, for its pill.
   final Map<int, DateTime> dayAt;
 
+  // Only decode patches when the reply that links to them is on screen.
+  final Map<int, int> _toolsFrom;
+
+  List<ToolEdit> editsAt(int reply) {
+    final start = _toolsFrom[reply];
+    if (start == null) return const [];
+    return [
+      for (var i = start; i < reply; i++)
+        if (items[i].kind == 'tool') ...ToolEdit.of(items[i].body),
+    ];
+  }
+
   /// The first item come since the chat was left, and how many came.
   final int? newAt;
   final int newCount;
@@ -96,11 +110,12 @@ class TranscriptLayout<Mark> {
     required this.gapsBefore,
     required this.runOf,
     required this.dayAt,
+    required Map<int, int> toolsFrom,
     required this.newAt,
     required this.newCount,
     required this.marksAt,
     required this.footMarks,
-  });
+  }) : _toolsFrom = toolsFrom;
 
   factory TranscriptLayout.of(
     List<ChatItem> items, {
@@ -123,6 +138,7 @@ class TranscriptLayout<Mark> {
       gapsBefore: gapsBefore,
       runOf: runOf,
       dayAt: {},
+      toolsFrom: {},
       newAt: null,
       newCount: 0,
       marksAt: {},
@@ -130,8 +146,23 @@ class TranscriptLayout<Mark> {
     );
     // A pill where a day begins, among what is shown.
     final days = <int, DateTime>{};
+    final toolsFrom = <int, int>{};
+    int? firstTool;
+    int? reply;
     DateTime? last;
     for (var i = 0; i < items.length; i++) {
+      // Progress messages split tool runs. Collect them at the latest
+      // reply to each request, without reaching across missing history.
+      final item = items[i];
+      if (gapsBefore.contains(i) || (item.kind == 'user' && !carriedOn(item))) {
+        firstTool = reply = null;
+      }
+      if (item.kind == 'tool') firstTool ??= i;
+      if (item.kind == 'text' && firstTool != null) {
+        if (reply != null) toolsFrom.remove(reply);
+        toolsFrom[i] = firstTool;
+        reply = i;
+      }
       final at = items[i].at;
       if (at == null || layout.hidden(i)) continue;
       if (last == null ||
@@ -177,6 +208,7 @@ class TranscriptLayout<Mark> {
       gapsBefore: gapsBefore,
       runOf: runOf,
       dayAt: days,
+      toolsFrom: toolsFrom,
       newAt: newAt,
       newCount: newCount,
       marksAt: marksAt,

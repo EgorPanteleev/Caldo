@@ -490,6 +490,7 @@ class S {
   String get shellCommandEditor => _word('shellCommandEditor');
   String get shellSymbols => _word('shellSymbols');
   String get shellPlainLine => _word('shellPlainLine');
+  String get chatChanges => _word('chatChanges');
   String chatRanTools(int n) => _count('chatRanTools', n);
   String chatRunningTools(int n) => _count('chatRunningTools', n);
   String chatNewSince(int n) => _count('chatNewSince', n);
