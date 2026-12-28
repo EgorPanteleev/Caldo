@@ -6,7 +6,6 @@ import '../widgets/background_surface.dart';
 import '../widgets/gallery_video.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/settings_panel.dart';
-import 'send_recording.dart';
 
 String recordingSize(SavedRecording recording) =>
     '${(recording.bytes / (1 << 20)).toStringAsFixed(1)} MB';
@@ -32,7 +31,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     if (_sending) return;
     _sending = true;
     try {
-      if (!await sendRecording(context, item) && mounted) {
+      if (!await item.share() && mounted) {
         Recording.instance.look();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not send this recording')),

@@ -18,7 +18,6 @@ class MainActivity : FlutterActivity() {
     private val carry by lazy { KeysCarry(this) }
     private val keyboard by lazy { KeyboardChannel(this, carry) }
     private val launches by lazy { WidgetLaunchChannel(this) }
-    private val pairing by lazy { WorkerBluetooth(this) }
     private val calendars by lazy { CalendarsChannel(this) }
     private val backups by lazy { BackupChannel(this) }
     private val updates by lazy { UpdatesChannel(this) }
@@ -101,16 +100,6 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    override fun onResume() {
-        super.onResume()
-        Push.inFront = true
-    }
-
-    override fun onPause() {
-        Push.inFront = false
-        super.onPause()
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The keyboard may have gone while another window had focus.
@@ -151,7 +140,6 @@ class MainActivity : FlutterActivity() {
         updates.listen(messenger)
         launches.listen(messenger)
         calendars.listen(messenger)
-        pairing.listen(messenger)
         backups.listen(messenger)
         syncChannel = DailySync.listen(applicationContext, messenger)
         MethodChannel(messenger, "caldo/attachments").setMethodCallHandler { call, result ->
@@ -165,7 +153,6 @@ class MainActivity : FlutterActivity() {
             this.recording = recording
             channel.setMethodCallHandler { call, result -> recording.call(call, result) }
         }
-        Push.listen(applicationContext, messenger)
         ReminderChannel(this) { cover.shown }.listen(messenger)
     }
 
@@ -174,10 +161,8 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost(): Boolean = false
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        pairing.cancel()
         val sync = syncChannel
         syncChannel = null
-        Push.dart = null
         super.cleanUpFlutterEngine(flutterEngine)
         Handler(Looper.getMainLooper()).post {
             // Run after the embedding detaches the Activity and its plugins.
@@ -201,8 +186,6 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (attachments.permissionAnswered(requestCode, granted)) return
-        pairing.permissionAnswered(requestCode, granted)
         calendars.permissionAnswered(requestCode, granted)
     }
 

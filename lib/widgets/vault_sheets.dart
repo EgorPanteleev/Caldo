@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../models/secret.dart';
 import '../providers/vault_provider.dart';
-import '../services/agents.dart' show openPage;
+import '../services/open_page.dart';
 import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';

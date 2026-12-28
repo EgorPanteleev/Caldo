@@ -8,7 +8,7 @@ import '../l10n/strings.dart';
 /// Where a [Surface] is listed in Settings › Appearance › Surfaces, like
 /// with like: what is everywhere, what pops up, what is touched, what is
 /// read, and the colours alone.
-enum SurfaceGroup { everywhere, popups, controls, content, chat, colours }
+enum SurfaceGroup { everywhere, popups, controls, content, colours }
 
 /// Every part of the app Settings › Appearance › Surfaces sets, the like
 /// ones as one (asked 2026-12-02: fifty-odd were too many to set): its
@@ -79,7 +79,7 @@ enum Surface {
   /// later.
   chips(SurfaceGroup.controls, palette: 'field'),
 
-  /// The common tab tracks, including task groups and Agents projects.
+  /// The common tab tracks for task groups.
   /// Stored as `folders` before v7.
   islands(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
@@ -89,14 +89,14 @@ enum Surface {
   /// Filled and outlined form buttons.
   buttons(SurfaceGroup.controls, palette: 'text'),
 
-  /// Today, the counts, a chat's day and the switches between views.
+  /// Today, the counts and the switches between views.
   pills(SurfaceGroup.controls, palette: 'panel'),
 
   /// The List/Hours highlight tints the pill underneath in either theme.
   dayViewSelection(SurfaceGroup.controls, palette: 'text', fill: 0.16),
 
   /// Notices and the bars that stand in for the add field: Undo, selection,
-  /// putting off, editing a message, a terminal's keys.
+  /// and putting off a task.
   actionBars(SurfaceGroup.controls, palette: 'field'),
 
   /// The cards: each one's pane, under its words. Their colour is each
@@ -109,53 +109,6 @@ enum Surface {
 
   /// The month's grid.
   calendar(SurfaceGroup.content, palette: 'calendar', owns: true),
-
-  /// The header, usage and family islands inside a chat.
-  chatIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),
-
-  /// The full-width highlight behind the chat open in the desktop pane.
-  chatSelection(SurfaceGroup.chat, palette: 'text', fill: 0.08, effects: false),
-
-  /// The shared background of adjacent selected messages in a conversation.
-  messageSelection(
-    SurfaceGroup.chat,
-    palette: 'text',
-    fill: 0.08,
-    effects: false,
-  ),
-
-  /// The compact editor floats over the scrolling transcript.
-  messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72),
-
-  /// The chat's Send, Stop and Start button. Its ready state uses the
-  /// accent in the absence of a custom colour.
-  sendButton(SurfaceGroup.chat, palette: 'panelHi'),
-
-  /// Reply arrows share an optional colour. Only the swipe has a circle.
-  replyIcon(SurfaceGroup.chat, fixed: Color(0xFFFFFFFF), effects: false),
-  replyCircle(SurfaceGroup.chat, effects: false),
-
-  /// The usage limit and auto-resume card at the foot of the transcript.
-  usageLimit(SurfaceGroup.chat, palette: 'panel'),
-
-  /// What the user wrote in a chat.
-  bubble(SurfaceGroup.chat, palette: 'panelHi'),
-
-  /// What an agent shows in a chat beside its words: tools at work,
-  /// questions, code and tables, messages from other chats.
-  chatCards(SurfaceGroup.chat, palette: 'panel'),
-
-  /// The lines in the Agents list. Until set, they follow the root chat's
-  /// project colour, with secondary text as the fallback.
-  subchatLines(SurfaceGroup.chat, palette: 'muted', effects: false),
-
-  /// The flat tint over the Gallery sheet where a thumbnail is still absent.
-  galleryPlaceholders(
-    SurfaceGroup.chat,
-    palette: 'text',
-    fill: 0.08,
-    effects: false,
-  ),
 
   /// The words, and the quieter words beside them.
   text(SurfaceGroup.colours, palette: 'text', owns: true, effects: false),
@@ -170,7 +123,7 @@ enum Surface {
   outlines(SurfaceGroup.colours, palette: 'rim', owns: true, effects: false),
 
   /// The colours that say something: danger, overdue, Sundays, holidays,
-  /// a usage limit, a task in progress, the priorities ([Signal]).
+  /// a task in progress, the priorities ([Signal]).
   signals(SurfaceGroup.colours, effects: false);
 
   final SurfaceGroup group;
@@ -251,7 +204,6 @@ enum Signal {
   overdue(Color(0xFFE05252)),
   weekend(Color(0xFFE06C75)),
   holiday(Color(0xFF35A06A)),
-  limit(Color(0xFFE0A040)),
   inProgress(Color(0xFF579DFF)),
   priorityHigh(Color(0xFFEF4444)),
   priorityMedium(Color(0xFFF59E0B)),

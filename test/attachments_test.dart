@@ -1,8 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
@@ -155,6 +156,47 @@ void main() {
     expect(orphan.parent.existsSync(), isFalse);
     expect(fresh.existsSync(), isTrue);
   });
+
+  test(
+    'the startup sweep preserves old drafts and their queued photos',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('caldo_queued');
+      addTearDown(() => folder.delete(recursive: true));
+      Attachments.instance.dir = folder.path;
+      final photo = File('${folder.path}/${fence.file}');
+      await photo.create(recursive: true);
+      await photo.writeAsString('photo');
+      await photo.setLastModified(DateTime(2010));
+      final store = AppDatabase.instance;
+      final db = await store.database;
+      await db.insert('chat_outbox', {
+        'owner': 'owner',
+        'chat': 'chat',
+        'key': 'line',
+        'at': 1,
+        'message': 'Unsent',
+        'files': jsonEncode([fence.toJson()]),
+      });
+      await db.insert('agent_task_drafts', {
+        'owner': 'owner',
+        'id': 'draft',
+        'message': 'Draft',
+        'updated_at': 1,
+      });
+      await store.close();
+      await Attachments.instance.sweep();
+      expect(await photo.readAsString(), 'photo');
+      final reopened = await store.database;
+      expect((await reopened.query('chat_outbox')).single['message'], 'Unsent');
+      expect(
+        (await reopened.query('agent_task_drafts')).single['message'],
+        'Draft',
+      );
+      final backup = await store.dump();
+      expect(backup, isNot(contains('chat_outbox')));
+      expect(backup, isNot(contains('agent_task_drafts')));
+    },
+  );
 
   test('sizes are written as the pickers write them', () {
     final s = S.forCode('en');

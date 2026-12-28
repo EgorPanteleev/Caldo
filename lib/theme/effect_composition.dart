@@ -306,7 +306,7 @@ abstract final class EffectComposition {
         hasShaderWork(run.last)) {
       // A constant tint commutes with the Gaussian and lens sampling.
       // Let the lens apply it before lighting, saving a full-size colour
-      // filter ahead of each chat island's blur.
+      // filter ahead of the blur.
       final lens = run.last
           .withValue('tint', 1.0)
           .withValue('tintColour', run.first['colour']);

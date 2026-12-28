@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// The rounded, six-tooth Settings gear shared by navigation and chat settings.
+/// The rounded, six-tooth Settings gear.
 class SettingsGlyph extends StatelessWidget {
   final bool selected;
   final Color color;

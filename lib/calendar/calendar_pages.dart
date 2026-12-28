@@ -1,4 +1,4 @@
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 
 /// Maps the calendar's three pagers onto civil dates.
 class CalendarPages {

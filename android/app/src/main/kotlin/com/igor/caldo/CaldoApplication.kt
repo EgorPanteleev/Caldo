@@ -15,29 +15,15 @@ import android.content.res.Configuration
  * shares.
  */
 class CaldoApplication : Application() {
-    private var widgetAccount: WidgetAccount? = null
-
     // Held here because the preferences only keep a weak hold on it.
     private val watcher = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == WidgetAccount.SESSION || key == WidgetAccount.SERVER) {
-            val account = WidgetAccount.read(this)
-            if (account != widgetAccount) {
-                widgetAccount = account
-                val prefs = TodayWidget.prefs(this)
-                val chats = TodayWidget.objectIn(prefs.getString(WidgetAccount.CHATS, null))
-                if (chats != null && account?.matches(chats) != true) {
-                    prefs.edit().remove(WidgetAccount.CHATS).apply()
-                }
-                TodayWidget.refresh(this)
-            }
-        } else if (key in WATCHED) {
+        if (key in WATCHED) {
             TodayWidget.refresh(this)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        widgetAccount = WidgetAccount.read(this)
         TodayWidget.prefs(this).registerOnSharedPreferenceChangeListener(watcher)
     }
 
@@ -50,7 +36,7 @@ class CaldoApplication : Application() {
         /** The copy itself, and the two settings that change how it reads. */
         val WATCHED = setOf(
             TodayWidget.KEY, TodayWidget.KEY_SHOW_DONE, TodayWidget.KEY_24_HOUR,
-            WidgetAppearance.KEY, WidgetAccount.CHATS,
+            WidgetAppearance.KEY,
         )
     }
 }

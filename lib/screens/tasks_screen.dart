@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_list_projection.dart';
 import '../models/task_move.dart';
 import '../providers/settings_provider.dart';
@@ -55,11 +55,7 @@ class _TasksScreenState extends State<TasksScreen> {
       openTaskForm(context, task: task, initialDate: date);
 
   /// Files an all-day task on today straight from the field at the foot.
-  Future<void> _addQuickTask(
-    int? group,
-    List<Attachment> attached,
-    String? claude,
-  ) async {
+  Future<void> _addQuickTask(int? group, List<Attachment> attached) async {
     final title = _quickAdd.text;
     _quickAdd.clear();
     await quickAddTask(
@@ -68,7 +64,6 @@ class _TasksScreenState extends State<TasksScreen> {
       title: title,
       group: group,
       attachments: attached,
-      claude: claude,
     );
   }
 

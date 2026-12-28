@@ -8,10 +8,6 @@
     <string name="widget_no_date">Senza data</string>
     <string name="widget_day_selected">Selezionata</string>
     <string name="widget_calendar">Calendario</string>
-    <string name="widget_chats">Chat</string>
-    <string name="widget_untitled_chat">Chat senza titolo</string>
-    <string name="widget_no_chats">Ancora nessuna chat</string>
-    <string name="widget_agents_sign_in">Accedi per usare gli agenti</string>
     <string name="widget_nothing_on_day">Niente in questo giorno</string>
     <string name="widget_all_day">Tutto il giorno</string>
     <string name="widget_new_task">Nuova attività</string>

@@ -9,11 +9,11 @@ class WidgetKindTest {
     fun eachHomeScreenWidgetHasItsOwnProviderAndLayout() {
         val widgets = WidgetKind.entries
         assertEquals(
-            listOf(TodayWidget::class.java, CalendarWidget::class.java, ChatsWidget::class.java),
+            listOf(TodayWidget::class.java, CalendarWidget::class.java),
             widgets.map { it.provider },
         )
         assertEquals(widgets.size, widgets.map { it.layout }.distinct().size)
-        assertEquals(listOf("schedule", "calendar", "agents"), widgets.map { it.destination })
+        assertEquals(listOf("schedule", "calendar"), widgets.map { it.destination })
     }
 
     @Test

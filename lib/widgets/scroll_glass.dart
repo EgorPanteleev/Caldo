@@ -365,7 +365,7 @@ class _ListRows extends RenderSliverList {
 }
 
 class GlassRow extends SingleChildRenderObjectWidget {
-  // Simple list rows are cheap to replay. Dense transcript text benefits
+  // Simple list rows are cheap to replay. Dense text benefits
   // from sharing the finished pixels with the viewport.
   final bool replay;
   const GlassRow({super.key, this.replay = false, required super.child});
@@ -428,7 +428,7 @@ abstract interface class GlassPixels {
 }
 
 // Keep the sliver's own repaint boundary. Only a new or repainted row
-// reaches addToScene. Most Agents rows already have a single display
+// reaches addToScene. Simple rows already have a single display
 // list. Replay it directly into a strip without an intermediate texture.
 // Composite rows need their child layers flattened together first.
 class _RowLayer extends ContainerLayer implements GlassPixels {

@@ -2,74 +2,24 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
 import 'control_motion.dart';
-import 'markdown_text.dart';
 
-/// Opens a draft or sent chat photo with room to zoom and pan; [action]
-/// stands at the end of its head, as the gallery's selection mark does.
-Future<void> showPhotoViewer(
-  BuildContext context, {
-  required FutureOr<ImageProvider> Function() image,
-  ImageProvider? preview,
-  Widget? Function()? loading,
-  double? previewSide,
-  required String name,
-  String caption = '',
-  String? time,
-  Widget? action,
-  MediaOpening? opening,
-}) => showPhotoRoute(
-  context,
-  rootNavigator: true,
-  opening: opening,
-  builder: (context) => MediaQuery.removeViewInsets(
-    context: context,
-    removeBottom: true,
-    child: Dialog.fullscreen(
-      backgroundColor: Colors.black,
-      child: _PhotoViewer(
-        image: image,
-        loading: loading,
-        preview: preview,
-        previewSide: previewSide,
-        name: name,
-        caption: caption,
-        time: time,
-        action: action,
-      ),
-    ),
-  ),
-);
-
-/// An opaque page lets the transcript or gallery stop painting once open.
 Future<void> showPhotoRoute(
   BuildContext context, {
   required WidgetBuilder builder,
   bool rootNavigator = false,
-  MediaOpening? opening,
 }) {
   final navigator = Navigator.of(context, rootNavigator: rootNavigator);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
-  final motion = controlMotionOf(context);
-  final duration = opening == null || motion == Duration.zero
-      ? motion
-      : const Duration(milliseconds: 260);
+  final duration = controlMotionOf(context);
   return navigator.push(
     PageRouteBuilder<void>(
       transitionDuration: duration,
       reverseTransitionDuration: duration,
       pageBuilder: (context, _, _) => themes.wrap(builder(context)),
       transitionsBuilder: (_, animation, _, child) {
-        if (opening != null && duration != Duration.zero) {
-          return _MediaOpeningTransition(
-            opening: opening,
-            animation: animation,
-            child: child,
-          );
-        }
         return SlideTransition(
           position: animation.drive(
             Tween(
@@ -84,237 +34,7 @@ Future<void> showPhotoRoute(
   );
 }
 
-/// A thumbnail's current bounds in the same navigator as the viewer.
-class MediaOpening {
-  final Rect bounds;
-  final ImageProvider preview;
-  final Size imageSize;
-
-  const MediaOpening._(this.bounds, this.preview, this.imageSize);
-
-  static MediaOpening? fromThumbnail(
-    BuildContext context,
-    ImageProvider preview,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) return null;
-    final tile = context.findRenderObject();
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final overlay = navigator.overlay?.context.findRenderObject();
-    if (tile is! RenderBox || overlay is! RenderBox || !tile.hasSize) {
-      return null;
-    }
-    final bounds = MatrixUtils.transformRect(
-      tile.getTransformTo(overlay),
-      Offset.zero & tile.size,
-    );
-    if (bounds.isEmpty) return null;
-    var imageSize = bounds.size;
-    final stream = preview.resolve(createLocalImageConfiguration(context));
-    final listener = ImageStreamListener((info, _) {
-      imageSize = Size(
-        info.image.width.toDouble(),
-        info.image.height.toDouble(),
-      );
-      info.dispose();
-    }, onError: (_, _) {});
-    stream.addListener(listener);
-    stream.removeListener(listener);
-    return MediaOpening._(bounds, preview, imageSize);
-  }
-}
-
-class _MediaOpeningTransition extends StatelessWidget {
-  final MediaOpening opening;
-  final Animation<double> animation;
-  final Widget child;
-
-  const _MediaOpeningTransition({
-    required this.opening,
-    required this.animation,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final viewport = Offset.zero & constraints.biggest;
-      final imageSize = opening.imageSize;
-      final target = Alignment.center.inscribe(
-        applyBoxFit(BoxFit.contain, imageSize, viewport.size).destination,
-        viewport,
-      );
-      final source = opening.bounds;
-      final crop = applyBoxFit(BoxFit.cover, imageSize, source.size).source;
-      final covered = Alignment.center.inscribe(
-        imageSize * (source.width / crop.width),
-        source,
-      );
-      return AnimatedBuilder(
-        animation: animation,
-        child: child,
-        builder: (_, viewer) {
-          final t = Curves.easeOutCubic.transform(animation.value);
-          final closing = animation.status == AnimationStatus.reverse;
-          final flying = !closing && t < 1;
-          final frame = Rect.lerp(source, target, t)!;
-          final image = Rect.lerp(covered, target, t)!.shift(-frame.topLeft);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Offstage(
-                offstage: flying,
-                child: FractionalTranslation(
-                  translation: Offset(0, closing ? 1 - t : 0),
-                  child: viewer,
-                ),
-              ),
-              if (flying) ...[
-                ColoredBox(color: Colors.black.withValues(alpha: t)),
-                Positioned.fromRect(
-                  rect: frame,
-                  child: ClipRRect(
-                    key: const ValueKey('gallery-media-flight'),
-                    borderRadius: BorderRadius.circular(8 * (1 - t)),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fromRect(
-                          rect: image,
-                          child: Image(
-                            image: opening.preview,
-                            fit: BoxFit.fill,
-                            frameBuilder:
-                                (context, child, frame, synchronous) =>
-                                    frame != null || synchronous
-                                    ? child
-                                    : ColoredBox(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.surface,
-                                      ),
-                            errorBuilder: (context, _, _) => ColoredBox(
-                              color: Theme.of(context).colorScheme.surface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
-      );
-    },
-  );
-}
-
-class _PhotoViewer extends StatefulWidget {
-  final FutureOr<ImageProvider> Function() image;
-  final ImageProvider? preview;
-  final double? previewSide;
-  final Widget? Function()? loading;
-  final String name;
-  final String caption;
-  final String? time;
-  final Widget? action;
-
-  const _PhotoViewer({
-    required this.image,
-    required this.preview,
-    required this.previewSide,
-    required this.loading,
-    required this.name,
-    required this.caption,
-    required this.time,
-    required this.action,
-  });
-
-  @override
-  State<_PhotoViewer> createState() => _PhotoViewerState();
-}
-
-class _PhotoViewerState extends State<_PhotoViewer> {
-  bool _showControls = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final time = widget.time;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: ColoredBox(
-        color: Colors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PhotoViewport(
-              image: widget.image,
-              loading: widget.loading,
-              preview: widget.preview,
-              previewSide: widget.previewSide,
-              name: widget.name,
-              onTap: () => setState(() => _showControls = !_showControls),
-            ),
-            if (_showControls)
-              Align(
-                alignment: Alignment.topCenter,
-                child: ColoredBox(
-                  color: Colors.black54,
-                  child: SafeArea(
-                    bottom: false,
-                    child: ListTile(
-                      leading: const BackButton(color: Colors.white),
-                      title: Text(
-                        widget.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      subtitle: time == null
-                          ? null
-                          : Text(
-                              time,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                      trailing: widget.action,
-                    ),
-                  ),
-                ),
-              ),
-            if (_showControls && widget.caption.trim().isNotEmpty)
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: ColoredBox(
-                  color: Colors.black54,
-                  child: SafeArea(
-                    top: false,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * 0.25,
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: Theme(
-                            data: ThemeData.dark(),
-                            child: MarkdownText(widget.caption, size: 16),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One full-screen photo, shared by chat previews and the task photo pager.
+/// One full-screen photo in the task photo pager.
 class PhotoViewport extends StatefulWidget {
   final FutureOr<ImageProvider> Function() image;
   final ImageProvider? preview;

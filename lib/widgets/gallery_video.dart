@@ -14,11 +14,9 @@ Future<void> showGalleryVideo(
   ImageProvider? preview,
   required String name,
   required Widget action,
-  MediaOpening? opening,
 }) => showPhotoRoute(
   context,
   rootNavigator: true,
-  opening: opening,
   builder: (_) => _GalleryVideo(video, preview, name, action),
 );
 

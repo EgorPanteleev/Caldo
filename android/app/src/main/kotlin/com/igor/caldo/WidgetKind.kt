@@ -12,7 +12,6 @@ enum class WidgetKind(
 ) {
     SCHEDULE("schedule", R.string.widget_schedule, R.layout.widget_today, TodayWidget::class.java),
     CALENDAR("calendar", R.string.widget_calendar, R.layout.widget_calendar, CalendarWidget::class.java),
-    CHATS("agents", R.string.widget_chats, R.layout.widget_chats, ChatsWidget::class.java),
 }
 
 class CalendarWidget : TodayWidget() {
@@ -28,8 +27,4 @@ class CalendarWidget : TodayWidget() {
         fun selectedDay(week: List<LocalDate>, today: LocalDate, saved: String?): LocalDate =
             week.firstOrNull { it.toString() == saved } ?: today
     }
-}
-
-class ChatsWidget : TodayWidget() {
-    override val kind = WidgetKind.CHATS
 }

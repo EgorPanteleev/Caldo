@@ -1,4 +1,4 @@
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 

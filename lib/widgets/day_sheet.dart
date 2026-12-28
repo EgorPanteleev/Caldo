@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../screens/task_edit_screen.dart';
@@ -89,11 +89,7 @@ class _DaySheetState extends State<_DaySheet> {
   }
 
   /// Adds an all-day task on this day straight from the field.
-  Future<void> _addQuickTask(
-    int? group,
-    List<Attachment> attached,
-    String? claude,
-  ) async {
+  Future<void> _addQuickTask(int? group, List<Attachment> attached) async {
     final title = _quickAdd.text;
     _quickAdd.clear();
     await quickAddTask(
@@ -102,7 +98,6 @@ class _DaySheetState extends State<_DaySheet> {
       title: title,
       group: group,
       attachments: attached,
-      claude: claude,
     );
   }
 

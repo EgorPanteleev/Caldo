@@ -8,7 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/device_calendars.dart';
@@ -167,9 +167,7 @@ class TaskCard extends StatelessWidget {
     final flag = task.priority == Priority.none
         ? null
         : Icon(Icons.flag, size: 16, color: priorityColor(task.priority));
-    // An agent's word on where it stands says more than In progress.
-    final agentStands = task.done ? null : task.agentState;
-    final started = task.stage == Stage.inProgress && agentStands == null
+    final started = task.stage == Stage.inProgress
         ? const InProgressBadge()
         : null;
 
@@ -208,18 +206,7 @@ class TaskCard extends StatelessWidget {
       final attachment = task.attachments.isEmpty
           ? null
           : AttachmentMark(count: task.attachments.length, color: p.muted);
-      final agentLabel = ClaudeMark.of(task);
-      final agent = agentLabel == null
-          ? null
-          : ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160),
-              child: ClaudeMark(
-                label: agentLabel,
-                color: p.muted,
-                state: agentStands,
-              ),
-            );
-      final details = [?started, ?time, ?attachment, ?agent, ?count];
+      final details = [?started, ?time, ?attachment, ?count];
       if (schedule) {
         return _ScheduleRow(
           leading: tick,
@@ -256,7 +243,6 @@ class TaskCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         attachment,
                       ],
-                      if (agent != null) ...[const SizedBox(width: 8), agent],
                       if (count != null) ...[const SizedBox(width: 10), count],
                     ],
                   ),
@@ -793,82 +779,6 @@ const _leave = Duration(milliseconds: 280);
 /// screen would otherwise show it as one more open task. Jira's status
 /// lozenge, in Jira's blue for it: small capitals on a tint of their own
 /// colour, so it reads as a status rather than as the task's colour.
-/// A card's word that the task is handed to Claude, or sent to an agent,
-/// and to which — and, once sent, where the agent stands with it, in the
-/// colour the Agents tab gives its chat in that state.
-class ClaudeMark extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  /// [Task.agentState], or null to say only what it went to.
-  final String? state;
-
-  const ClaudeMark({
-    super.key,
-    required this.label,
-    required this.color,
-    this.state,
-  });
-
-  /// What [task]'s mark says, if it has one: the watcher's model first.
-  static String? of(Task task) => switch (task.claude) {
-    final model? => ClaudeModels.name(model),
-    null => task.agent,
-  };
-
-  /// The colour [state] is said in: at work green, held up on the user
-  /// orange, answered as plain as text, failed red, waiting quiet.
-  static Color colourOf(AppPalette p, String state) => switch (state) {
-    AgentState.working => AppColors.holiday,
-    AgentState.asking => AppColors.overdue,
-    AgentState.review => p.text,
-    AgentState.failed => AppColors.danger,
-    _ => p.muted,
-  };
-
-  static String? nameOf(S s, String? state) => switch (state) {
-    AgentState.waiting => s.agentWaiting,
-    AgentState.working => s.agentWorking,
-    AgentState.asking => s.agentAsking,
-    AgentState.review => s.agentReview,
-    AgentState.failed => s.agentFailed,
-    _ => null,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final stands = nameOf(S.of(context), state);
-    final ink = state == null ? color : colourOf(AppTheme.of(context), state!);
-    return Row(
-      key: claudeMarkKey,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.auto_awesome, size: 13, color: ink),
-        const SizedBox(width: 3),
-        Flexible(
-          child: Text.rich(
-            TextSpan(
-              text: label,
-              style: TextStyle(color: color),
-              children: [
-                if (stands != null)
-                  TextSpan(
-                    text: ' · $stands',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w600),
-                  ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.5),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-const claudeMarkKey = Key('claude-mark');
 
 class InProgressBadge extends StatelessWidget {
   static Color get color => AppColors.inProgress;

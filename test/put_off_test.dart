@@ -1,7 +1,6 @@
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
-import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/task_card.dart';
@@ -61,24 +60,20 @@ void main() {
   testWidgets('under the calendar a card is pulled open leftwards', (
     tester,
   ) async {
-    Agents.instance.signedInForTest = true;
-    addTearDown(() => Agents.instance.signedInForTest = null);
     final pager = await pumpDays(tester);
     await pull(tester, 'Day 5', -150);
     // Open on its actions, the day where it was.
     expect(pager.page, 5);
     expect(find.text(s.tomorrow), findsOneWidget);
     expect(find.text(s.pickDay), findsOneWidget);
-    expect(find.text(s.swipeAgent), findsOneWidget);
+    expect(find.byIcon(Icons.terminal_rounded), findsNothing);
   });
 
   testWidgets('rightwards over a card the day turns back', (tester) async {
     final pager = await pumpDays(tester);
     await pull(tester, 'Day 5', 260);
     expect(pager.page, 4);
-    // Signed out: no agent to send to.
     await pull(tester, 'Day 4', -150);
     expect(find.text(s.pickDay), findsOneWidget);
-    expect(find.text(s.swipeAgent), findsNothing);
   });
 }

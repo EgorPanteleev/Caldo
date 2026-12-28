@@ -1,6 +1,6 @@
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -82,6 +82,14 @@ void main() {
             reason: '$code has different blanks in $key',
           );
         }
+      }
+    });
+
+    test('account deletion names both apps in every language', () {
+      for (final code in S.names.keys) {
+        final warning = S.forCode(code).syncDeleteNote;
+        expect(warning, contains('Caldo'), reason: code);
+        expect(warning, contains('Chagen'), reason: code);
       }
     });
 

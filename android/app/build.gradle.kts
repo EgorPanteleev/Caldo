@@ -18,7 +18,7 @@ val keyProperties = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 
-// Firebase, for the Agents tab's pushes (Push.kt): what the project's
+// Firebase, for release announcements (Push.kt): what the project's
 // google-services.json says, written as the strings Firebase reads when the
 // app starts — what Google's own plugin writes, without the plugin, so a
 // build without the file still builds, only with no pushes. Kept beside the
@@ -147,6 +147,6 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // The daily sync round while the app is closed (DailySync).
     implementation("androidx.work:work-runtime-ktx:2.10.5")
-    // The Agents tab's pushes (Push).
+    // Release announcements (Push).
     implementation("com.google.firebase:firebase-messaging:26.0.2")
 }

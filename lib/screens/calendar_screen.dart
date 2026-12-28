@@ -11,7 +11,7 @@ import '../calendar/calendar_pages.dart';
 import '../calendar/month_geometry.dart';
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/events_provider.dart';
 import '../providers/settings_provider.dart';
@@ -215,11 +215,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   /// Creates an all-day task on the selected day straight from the field.
-  Future<void> _addQuickTask(
-    int? group,
-    List<Attachment> attached,
-    String? claude,
-  ) async {
+  Future<void> _addQuickTask(int? group, List<Attachment> attached) async {
     final title = _quickAdd.text;
     _quickAdd.clear();
     await quickAddTask(
@@ -228,7 +224,6 @@ class _CalendarScreenState extends State<CalendarScreen>
       title: title,
       group: group,
       attachments: attached,
-      claude: claude,
     );
   }
 

@@ -1,11 +1,8 @@
-import 'dart:math' show max;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import '../theme/effects.dart';
 import '../theme/look.dart';
-import 'chat_bubble_frame.dart';
 import 'keyboard_gap.dart';
 import 'notice_bar.dart';
 import 'popup_placement.dart';
@@ -102,15 +99,15 @@ const menuMotion = AnimationStyle(
   curve: Curves.easeOutQuart,
 );
 
-const _chatPopupOpening = Duration(milliseconds: 200);
-const _chatPopupCorners = BorderRadius.all(Radius.circular(28));
+const _cornerPopupOpening = Duration(milliseconds: 200);
+const _cornerPopupCorners = BorderRadius.all(Radius.circular(28));
 
 Radius _islandRadius(Size size) => Radius.circular(size.shortestSide / 2);
 
-RoundedRectangleBorder _chatMenuShape(PopupMenuThemeData theme) {
+RoundedRectangleBorder _cornerMenuShape(PopupMenuThemeData theme) {
   final shape = theme.shape;
   return RoundedRectangleBorder(
-    borderRadius: _chatPopupCorners,
+    borderRadius: _cornerPopupCorners,
     side: shape is OutlinedBorder ? shape.side : BorderSide.none,
   );
 }
@@ -361,408 +358,6 @@ Future<T?> showAppMenu<T>({
   );
 }
 
-/// Message actions beside the bubble at the global [position] of the tap.
-Future<T?> showMessageMenu<T>({
-  required BuildContext bubble,
-  Offset? position,
-  required List<PopupMenuEntry<T>> items,
-  PopupMenuEntry<T>? reactions,
-  bool alignRight = true,
-}) {
-  if (items.isEmpty && reactions == null) return Future.value();
-  final navigator = Navigator.of(bubble);
-  final box = bubble.findRenderObject()! as RenderBox;
-  final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
-  final anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
-  final frame = bubble.findAncestorWidgetOfExactType<ChatBubbleFrame>();
-  final outline =
-      frame?.outline(box.size).shift(anchor.topLeft) ??
-      (Path()
-        ..addRRect(RRect.fromRectAndRadius(anchor, const Radius.circular(18))));
-  return navigator.push(
-    _MessageMenuRoute<T>(
-      requestFocus: popupRequestFocus(bubble),
-      anchor: anchor,
-      tap: position == null ? anchor.center : overlay.globalToLocal(position),
-      outline: outline,
-      items: items,
-      reactions: reactions,
-      alignRight: alignRight,
-      themes: InheritedTheme.capture(from: bubble, to: navigator.context),
-      barrierLabel: MaterialLocalizations.of(bubble).menuDismissLabel,
-      reduceMotion: MediaQuery.disableAnimationsOf(bubble),
-    ),
-  );
-}
-
-class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
-  final Rect anchor;
-  final Offset tap;
-  final Path outline;
-  final List<PopupMenuEntry<T>> items;
-  final PopupMenuEntry<T>? reactions;
-  final bool alignRight;
-  final CapturedThemes themes;
-  final bool reduceMotion;
-
-  _MessageMenuRoute({
-    super.requestFocus,
-    required this.anchor,
-    required this.tap,
-    required this.outline,
-    required this.items,
-    required this.reactions,
-    required this.alignRight,
-    required this.themes,
-    required this.barrierLabel,
-    required this.reduceMotion,
-  });
-
-  @override
-  final String barrierLabel;
-
-  @override
-  Color get builtDim => Colors.black54;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : _chatPopupOpening;
-
-  @override
-  Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : menuMotion.duration!;
-
-  // Keep the actual message bright, including photos and selectable text.
-  // The whole screen still dismisses the menu, even inside the cutout.
-  @override
-  Widget buildModalBarrier() => Stack(
-    fit: StackFit.expand,
-    children: [
-      ExcludeSemantics(
-        child: IgnorePointer(
-          child: ClipPath(
-            clipper: _AroundMessage(outline),
-            child: super.buildModalBarrier(),
-          ),
-        ),
-      ),
-      ModalBarrier(dismissible: true, semanticsLabel: barrierLabel),
-    ],
-  );
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
-    final media = MediaQuery.of(context);
-    final insets = media.padding + media.viewInsets;
-    final motion = animation.drive(CurveTween(curve: Curves.easeOutCubic));
-    return themes.wrap(
-      Builder(
-        builder: (context) {
-          final theme = PopupMenuTheme.of(context);
-          Widget panel(List<PopupMenuEntry<T>> entries) => Material(
-            type: MaterialType.card,
-            color: Colors.transparent,
-            elevation: theme.elevation ?? 8,
-            shape: _chatMenuShape(theme),
-            shadowColor: theme.shadowColor,
-            clipBehavior: Clip.antiAlias,
-            child: SingleChildScrollView(
-              primary: false,
-              child: _MenuSurface<T>(entries, radius: _chatPopupCorners),
-            ),
-          );
-          // Keep the whole menu scrollable together in a very short window.
-          final separate =
-              reactions != null &&
-              items.isNotEmpty &&
-              media.size.height - insets.vertical >= 150;
-          return Semantics(
-            role: SemanticsRole.menu,
-            scopesRoute: true,
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: MaterialLocalizations.of(context).popupMenuLabel,
-            child: Flow(
-              clipBehavior: Clip.none,
-              delegate: _MessageMenuLayout(
-                anchor,
-                tap,
-                insets,
-                separate,
-                alignRight,
-                motion,
-              ),
-              children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  textDirection: TextDirection.ltr,
-                  crossAxisAlignment: alignRight
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.end,
-                  children: [
-                    if (separate) ...[
-                      SizedBox(
-                        height: PopupPlacement.reactionHeight,
-                        width: double.infinity,
-                        child: panel([reactions!]),
-                      ),
-                      const SizedBox(height: PopupPlacement.reactionGap),
-                    ],
-                    Flexible(
-                      child: SizedBox(
-                        width: PopupPlacement.messageWidth,
-                        child: panel([if (!separate) ?reactions, ...items]),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _AroundMessage extends CustomClipper<Path> {
-  final Path outline;
-  const _AroundMessage(this.outline);
-
-  @override
-  Path getClip(Size size) => Path()
-    ..fillType = PathFillType.evenOdd
-    ..addRect(Offset.zero & size)
-    ..addPath(outline, Offset.zero);
-
-  @override
-  bool shouldReclip(_AroundMessage old) => outline != old.outline;
-}
-
-/// Transform the two panels as one retained child while the menu grows.
-class _MessageMenuLayout extends FlowDelegate {
-  final Rect anchor;
-  final Offset tap;
-  final EdgeInsets insets;
-  final bool reactions;
-  final bool alignRight;
-  final Animation<double> motion;
-
-  _MessageMenuLayout(
-    this.anchor,
-    this.tap,
-    this.insets,
-    this.reactions,
-    this.alignRight,
-    this.motion,
-  ) : super(repaint: motion);
-
-  @override
-  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
-      PopupPlacement.messageMenuConstraints(
-        constraints,
-        insets,
-        reactions: reactions,
-      );
-
-  @override
-  void paintChildren(FlowPaintingContext context) {
-    final child = context.getChildSize(0)!;
-    final at = PopupPlacement.messageMenu(
-      size: context.size,
-      child: child,
-      anchor: anchor,
-      tap: tap,
-      insets: insets,
-      reactions: reactions,
-      alignRight: alignRight,
-    );
-    final scale = 0.65 + 0.35 * motion.value;
-    final pivot = alignRight
-        ? child.centerRight(Offset.zero)
-        : child.centerLeft(Offset.zero);
-    final origin = at + pivot * (1 - scale);
-    context.paintChild(
-      0,
-      transform: Matrix4.translationValues(origin.dx, origin.dy, 0)
-        ..scaleByDouble(scale, scale, 1, 1),
-    );
-  }
-
-  @override
-  bool shouldRelayout(_MessageMenuLayout old) =>
-      insets != old.insets || reactions != old.reactions;
-
-  @override
-  bool shouldRepaint(_MessageMenuLayout old) =>
-      anchor != old.anchor ||
-      tap != old.tap ||
-      alignRight != old.alignRight ||
-      motion != old.motion;
-}
-
-/// A scrollable popup growing down from the island in the navigator overlay.
-/// Use [matchAnchorRadius] when the island remains visible behind the popup.
-Future<T?> showIslandPopup<T>({
-  required BuildContext context,
-  required Rect anchor,
-  required Widget child,
-  bool matchAnchorRadius = false,
-  bool scrollsItself = false,
-  Color? colour,
-  List<Effect>? effects,
-}) {
-  final navigator = Navigator.of(context);
-  final content = InheritedTheme.capture(
-    from: context,
-    to: navigator.context,
-  ).wrap(child);
-  return navigator.push(
-    _IslandPopupRoute<T>(
-      requestFocus: popupRequestFocus(context),
-      anchor: anchor,
-      radius: matchAnchorRadius
-          ? _islandRadius(anchor.size)
-          : _chatPopupCorners.topLeft,
-      content: SurfaceBox(
-        surface: Surface.popups,
-        colour: colour,
-        effects: effects,
-        child: _Inked(
-          child: scrollsItself
-              ? content
-              : SingleChildScrollView(child: content),
-        ),
-      ),
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      reduceMotion: MediaQuery.disableAnimationsOf(context),
-    ),
-  );
-}
-
-class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
-  final Rect anchor;
-  final Radius radius;
-  final Widget content;
-  final bool reduceMotion;
-
-  _IslandPopupRoute({
-    super.requestFocus,
-    required this.anchor,
-    required this.radius,
-    required this.content,
-    required this.barrierLabel,
-    required this.reduceMotion,
-  });
-
-  @override
-  final String barrierLabel;
-
-  @override
-  Color get builtDim => Colors.black54;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : _chatPopupOpening;
-
-  @override
-  Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : sheetMotion.reverseDuration!;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
-    return ListenableBuilder(
-      listenable: KeyboardGap.instance.covered,
-      builder: (context, _) => _popup(context, animation),
-    );
-  }
-
-  Widget _popup(BuildContext context, Animation<double> animation) {
-    final media = MediaQuery.of(context);
-    final safe = media.viewPadding.copyWith(
-      bottom: max(media.viewPadding.bottom, KeyboardGap.coverageOf(context)),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final bounds = PopupPlacement.islandPopup(
-          size: box.biggest,
-          anchor: anchor,
-          safe: safe,
-        );
-        return Stack(
-          children: [
-            Positioned(
-              top: bounds.top,
-              left: bounds.left,
-              width: bounds.width,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: bounds.height),
-                child: ClipRRect(
-                  clipper: IslandReveal(
-                    anchor.shift(-bounds.topLeft),
-                    animation.drive(CurveTween(curve: Curves.easeOutCubic)),
-                    radius: radius,
-                  ),
-                  child: RepaintBoundary(child: content),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Reveals the full-size content through an opening that starts as the island.
-/// The child keeps its layout throughout the transition.
-class IslandReveal extends CustomClipper<RRect> {
-  final Rect anchor;
-  final Animation<double> progress;
-  final Rect? Function()? closingBounds;
-  final Radius radius;
-
-  const IslandReveal(
-    this.anchor,
-    this.progress, {
-    this.closingBounds,
-    this.radius = Radius.zero,
-  }) : super(reclip: progress);
-
-  @override
-  RRect getClip(Size size) {
-    // When the page pops, the chat lays out again before the clip is
-    // painted. It may have been covered when the window was resized.
-    final island = closingBounds?.call() ?? anchor;
-    return RRect.lerp(
-      RRect.fromRectAndRadius(island, _islandRadius(island.size)),
-      RRect.fromRectAndRadius(Offset.zero & size, radius),
-      progress.value,
-    )!;
-  }
-
-  @override
-  bool shouldReclip(IslandReveal old) =>
-      anchor != old.anchor ||
-      progress != old.progress ||
-      radius != old.radius ||
-      closingBounds != old.closingBounds;
-}
-
 /// A menu that opens from the pill at [anchor] into a rounded rectangle.
 /// Its top right corner stays on the island's unless it needs room to fit.
 /// Use [matchAnchorRadius] when the pill remains visible behind the menu.
@@ -816,7 +411,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : _chatPopupOpening;
+      reduceMotion ? Duration.zero : _cornerPopupOpening;
 
   @override
   Duration get reverseTransitionDuration =>
@@ -836,7 +431,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final theme = PopupMenuTheme.of(context);
-    final card = _chatMenuShape(theme);
+    final card = _cornerMenuShape(theme);
     final motion = reduceMotion ? kAlwaysCompleteAnimation : animation;
     final clip = _CornerClip(anchor.size, motion, matchAnchorRadius);
     final media = MediaQuery.of(context);
@@ -911,7 +506,7 @@ class _CornerClip extends CustomClipper<RRect> {
     );
     final end = RRect.fromRectAndRadius(
       Offset.zero & size,
-      matchAnchorRadius ? radius : _chatPopupCorners.topLeft,
+      matchAnchorRadius ? radius : _cornerPopupCorners.topLeft,
     );
     return RRect.lerp(start, end, motion.value)!;
   }

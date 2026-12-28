@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/widgets/attachments_field.dart';
 import 'package:caldo/widgets/photo_viewer.dart';
@@ -15,6 +15,18 @@ void main() {
     'xaMWj1o8avGoxaMWj1o8ciwGAOR0po4n7NN/AAAAAElFTkSuQmCC',
   );
   final viewport = find.byType(InteractiveViewer);
+
+  void showPhotoViewer(
+    BuildContext context, {
+    required String name,
+    required FutureOr<ImageProvider> Function() image,
+    ImageProvider? preview,
+  }) {
+    showPhotoRoute(
+      context,
+      builder: (_) => PhotoViewport(name: name, image: image, preview: preview),
+    );
+  }
 
   Future<void> open(
     WidgetTester tester,

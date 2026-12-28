@@ -1,8 +1,7 @@
 import 'dart:ui' show Color;
 
 import 'package:caldo/db/database.dart';
-import 'package:caldo/db/sync_store.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,90 +87,6 @@ void main() {
     await provider.loadTasks();
     expect(provider.upcoming.map((t) => t.title), isNot(contains('Passport')));
     expect((await provider.remindedAhead()).map((t) => t.title), ['Passport']);
-  });
-
-  test('tasks sent to agents are marked and put in progress', () async {
-    final provider = await seedProvider();
-    await provider.toggleDone(await taskNamed('Someday idea'));
-    final ship = await taskNamed('Ship');
-    final idea = await taskNamed('Someday idea');
-    expect(idea.done, isTrue);
-
-    await provider.sentToAgents({ship: 'Opus', idea: 'Codex · gpt-5'});
-
-    final shipAfter = await taskNamed('Ship');
-    expect(shipAfter.agent, 'Opus');
-    expect(shipAfter.stage, Stage.inProgress);
-    // Done, it is opened again: an agent is working on it.
-    final ideaAfter = await taskNamed('Someday idea');
-    expect(ideaAfter.agent, 'Codex · gpt-5');
-    expect(ideaAfter.stage, Stage.inProgress);
-    // Nothing the watcher takes a task up by.
-    expect(shipAfter.claude, isNull);
-
-    // Sent again, one already in progress keeps its start.
-    await provider.sentToAgents({shipAfter: 'Sonnet'});
-    final again = await taskNamed('Ship');
-    expect(again.agent, 'Sonnet');
-    expect(again.startedAt, shipAfter.startedAt);
-    // Waiting for its worker to take it up.
-    expect(again.agentState, AgentState.waiting);
-  });
-
-  test('agent assignment reopens only the selected completion', () async {
-    final provider = await seedProvider();
-    final db = AppDatabase.instance;
-    final store = SyncStore(db);
-    final open = await taskNamed('Someday idea');
-    final at = DateTime.now().millisecondsSinceEpoch;
-    final stale = (await db.complete(open, at))!;
-    final reopened = (await db.setDone(
-      open.id!,
-      stale.occurrence,
-      done: false,
-      now: at + 1,
-    ))!;
-    final current = (await db.complete(reopened, at + 2))!;
-    await db.update(current.copyWith(notes: 'Edited since selection'));
-    await store.sent((await store.outgoingPage(200)).rows);
-    final tick = current.tickMark;
-
-    await provider.sentToAgents({stale: 'Codex'});
-    final assigned = await taskNamed('Someday idea');
-    expect(assigned.done, isTrue);
-    expect(assigned.tickMark, tick);
-    expect(assigned.notes, 'Edited since selection');
-    expect(assigned.agent, 'Codex');
-    expect((await db.getCompletions(0)).single.doneAt, at + 2);
-
-    await provider.sentToAgents({assigned: 'Codex'});
-    final working = await taskNamed('Someday idea');
-    expect(working.stage, Stage.inProgress);
-    expect(working.agent, 'Codex');
-    expect(working.agentState, AgentState.waiting);
-    expect(working.notes, 'Edited since selection');
-    expect(await db.getCompletions(0), isEmpty);
-    final outgoing = (await store.outgoingPage(200)).rows;
-    expect(outgoing.where((row) => row.table == 'completions'), isEmpty);
-    final task = outgoing.singleWhere((row) => row.table == 'tasks');
-    expect(task.data?['agent'], 'Codex');
-    expect(task.data?['done'], 0);
-    expect(task.ticks.single.uuid, tick);
-    expect(task.ticks.single.deleted, isTrue);
-  });
-
-  test('a task sent to start when due waits as it is', () async {
-    final provider = await seedProvider();
-    final ship = await taskNamed('Ship');
-    expect(ship.stage, Stage.notStarted);
-
-    await provider.sentToAgents({ship: 'Opus'}, later: {ship});
-
-    final after = await taskNamed('Ship');
-    expect(after.agent, 'Opus');
-    expect(after.agentState, AgentState.waiting);
-    // Not begun: its worker puts it in progress once it starts it.
-    expect(after.stage, Stage.notStarted);
   });
 
   test('high priority leads a day nobody has arranged', () async {

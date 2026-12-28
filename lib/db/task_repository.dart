@@ -2,15 +2,14 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import 'package:caldo_worker/models/completion.dart';
-import 'package:caldo_worker/models/task.dart';
-import 'package:caldo_worker/models/task_completion.dart';
+import '../models/completion.dart';
+import '../models/task.dart';
+import '../models/task_completion.dart';
 import '../models/task_move.dart';
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 import 'database_schema.dart';
-import 'task_dispatch.dart';
 
-/// Local task, completion and dispatch queries. Each command resolves the
+/// Local task and completion queries. Each command resolves the
 /// current connection from its owner and keeps related writes together.
 class TaskRepository {
   const TaskRepository(this._database);
@@ -18,8 +17,6 @@ class TaskRepository {
   final Future<Database> Function() _database;
   static const _tasks = DatabaseSchema.tasks;
   static const _completions = DatabaseSchema.completions;
-  static const _syncState = DatabaseSchema.syncState;
-  static const _taskDispatches = DatabaseSchema.taskDispatches;
   static const _taskTickOutbox = DatabaseSchema.taskTickOutbox;
 
   // ---- Tasks --------------------------------------------------------------
@@ -151,16 +148,12 @@ class TaskRepository {
     return rows.isEmpty ? null : Task.fromMap(rows.first);
   }
 
-  /// The task going by [uuid] on the server, as a chat names its own;
-  /// null if it is not on this device.
   Future<Task?> taskByUuid(String uuid) async {
     final db = await _database();
     final rows = await db.query(_tasks, where: 'uuid = ?', whereArgs: [uuid]);
     return rows.isEmpty ? null : Task.fromMap(rows.first);
   }
 
-  /// The uuid a task goes by on the server: the Agents tab's chats name
-  /// their task by it.
   Future<String?> taskUuid(int id) async {
     final db = await _database();
     final rows = await db.query(
@@ -170,130 +163,6 @@ class TaskRepository {
       whereArgs: [id],
     );
     return rows.isEmpty ? null : rows.first['uuid'] as String?;
-  }
-
-  /// Keep an unsent assignment and its original chat id across restarts.
-  /// The server will mark or reopen the task when it accepts the chat.
-  Future<TaskDispatch> queueTaskDispatch({
-    required String owner,
-    required Task selected,
-    required String label,
-    required Map<String, Object?> chat,
-  }) async {
-    final db = await _database();
-    return db.transaction((txn) async {
-      final held = (await txn.query(_syncState)).single['account'];
-      if (held != null && held != owner) {
-        throw StateError('This device’s tasks belong to another account.');
-      }
-      final id = selected.id;
-      final row = id == null ? null : await _tickRow(txn, id);
-      final current = row == null ? null : Task.fromMap(row);
-      if (current == null ||
-          current.done != selected.done ||
-          current.completedAt != selected.completedAt ||
-          current.tickMark != selected.tickMark) {
-        throw StateError('The selected task was completed or removed.');
-      }
-      final task = row!['uuid'] as String;
-      final earlier = (await txn.query(
-        _taskDispatches,
-        where:
-            'owner = ? AND task_uuid = ? AND cancelled = 0 AND failure IS NULL',
-        whereArgs: [owner, task],
-      )).map(TaskDispatch.fromRow);
-      for (final request in earlier) {
-        if (request.stillApplies(current)) return request;
-      }
-      final request = TaskDispatch(
-        owner: owner,
-        chat: {...chat, 'task_uuid': task, 'title': current.title.trim()},
-        label: label,
-        completedAt: current.completedAt,
-        tickMark: current.tickMark,
-        reopenMark: current.done
-            ? Task.reopenMark(task, current.occurrence)
-            : null,
-      );
-      await txn.insert(_taskDispatches, request.toRow());
-      return request;
-    });
-  }
-
-  Future<List<TaskDispatch>> taskDispatches(String owner) async {
-    final db = await _database();
-    final rows = await db.query(
-      _taskDispatches,
-      where: 'owner = ?',
-      whereArgs: [owner],
-      orderBy: 'rowid',
-    );
-    return rows.map(TaskDispatch.fromRow).toList();
-  }
-
-  Future<TaskDispatch?> taskDispatch(String owner, String chat) async {
-    final db = await _database();
-    final row = (await db.query(
-      _taskDispatches,
-      where: 'owner = ? AND id = ?',
-      whereArgs: [owner, chat],
-    )).firstOrNull;
-    return row == null ? null : TaskDispatch.fromRow(row);
-  }
-
-  Future<bool> cancelTaskDispatch(
-    String owner,
-    String chat, {
-    bool removeChat = false,
-  }) async {
-    final db = await _database();
-    final changed = await db.rawUpdate(
-      'UPDATE $_taskDispatches SET cancelled = MAX(cancelled, ?) '
-      'WHERE owner = ? AND id = ? AND failure IS NULL',
-      [removeChat ? 2 : 1, owner, chat],
-    );
-    return changed != 0;
-  }
-
-  /// The server definitively rejected creation. Keep the failed opening
-  /// for the user, unless they already asked to remove it.
-  Future<void> rejectTaskDispatch(TaskDispatch request, String reason) async {
-    final db = await _database();
-    await db.transaction((txn) async {
-      final keys = [request.owner, request.id];
-      await txn.delete(
-        _taskDispatches,
-        where: 'owner = ? AND id = ? AND cancelled = 2',
-        whereArgs: keys,
-      );
-      await txn.update(
-        _taskDispatches,
-        {'failure': reason, 'cancelled': 0},
-        where: 'owner = ? AND id = ?',
-        whereArgs: keys,
-      );
-    });
-  }
-
-  Future<bool> removeFailedTaskDispatch(TaskDispatch request) async {
-    final db = await _database();
-    final removed = await db.delete(
-      _taskDispatches,
-      where: 'owner = ? AND id = ? AND failure IS NOT NULL',
-      whereArgs: [request.owner, request.id],
-    );
-    return removed != 0;
-  }
-
-  /// A cancellation queued during the request still needs its own reply,
-  /// even if the create happened to finish first.
-  Future<void> finishTaskDispatch(TaskDispatch request) async {
-    final db = await _database();
-    await db.delete(
-      _taskDispatches,
-      where: 'owner = ? AND id = ? AND cancelled = ? AND failure IS NULL',
-      whereArgs: [request.owner, request.id, request.cancellation],
-    );
   }
 
   Future<Task> insert(Task task) async {
@@ -451,7 +320,7 @@ class TaskRepository {
   }
 
   /// Every task that has a subtask or is one: few, and what a subtask's
-  /// card, its form and an agent it is sent to need of the rest.
+  /// card and its form need of the rest.
   Future<List<Task>> getFamilies() async {
     final db = await _database();
     // Find both sets of IDs through the parent index before fetching the
@@ -709,51 +578,6 @@ class TaskRepository {
     'task_uuid': task,
     'undo_fields': undoFields == null ? null : jsonEncode(undoFields),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
-
-  /// Record tasks already sent to agents. Move only the observed occurrence
-  /// to its new stage, bundling any removed Done entry with the task.
-  Future<void> assignAgents(
-    Map<Task, String> sent,
-    Set<Task> later,
-    int now,
-  ) async {
-    if (sent.isEmpty) return;
-    final db = await _database();
-    await db.transaction((txn) async {
-      for (final MapEntry(key: shown, value: label) in sent.entries) {
-        final id = shown.id;
-        if (id == null) continue;
-        final row = await _tickRow(txn, id);
-        if (row == null) continue;
-        final current = Task.fromMap(row);
-        final sameOccurrence = current.occurrence == shown.occurrence;
-        final waits = later.contains(shown);
-        if (sameOccurrence && current.done) {
-          await _reopen(
-            txn,
-            current,
-            row['uuid'] as String,
-            now,
-            waits ? Stage.notStarted : Stage.inProgress,
-          );
-        }
-        await txn.update(
-          _tasks,
-          {
-            'agent': label,
-            'agent_state': AgentState.waiting,
-            if (sameOccurrence &&
-                !current.done &&
-                !waits &&
-                current.startedAt == null)
-              'started_at': now,
-          },
-          where: 'id = ?',
-          whereArgs: [id],
-        );
-      }
-    });
-  }
 
   /// The ticks made since [sinceMs], latest first.
   Future<List<Completion>> getCompletions(int sinceMs) async {

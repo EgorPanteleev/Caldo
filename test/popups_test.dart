@@ -2,7 +2,6 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/page_slide.dart';
-import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/notice_bar.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -42,7 +41,7 @@ void main() {
       .widgetList<SurfaceBox>(find.byType(SurfaceBox))
       .singleWhere((box) => box.surface == surface);
 
-  Future<void> checkChatPopupOpening(
+  Future<void> checkCornerPopupOpening(
     WidgetTester tester,
     Finder content, {
     required int closingMilliseconds,
@@ -84,53 +83,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('opening chat popups paints without rebuilding the panels', (
-    tester,
-  ) async {
-    final context = await pump(tester);
-    const anchor = Rect.fromLTWH(700, 24, 64, 36);
-    const items = [PopupMenuItem(value: 1, child: Text('Copy'))];
-    final builds = <Widget>[];
-    for (final open in [
-      () => showCornerMenu(context: context, anchor: anchor, items: items),
-      () => showIslandPopup(
-        context: context,
-        anchor: anchor,
-        child: const Text('Copy'),
-      ),
-      () => showMessageMenu(bubble: context, items: items),
-    ]) {
-      open();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 16));
-      // Count only the popup itself. Navigator also listens to the route.
-      final panel = <Element>{};
-      final item = tester.element(find.text('Copy'));
-      final page = ModalRoute.of(item)!.subtreeContext!;
-      item.visitAncestorElements((element) {
-        if (element == page) return false;
-        panel.add(element);
-        return true;
-      });
-      final previous = debugOnRebuildDirtyWidget;
-      try {
-        debugOnRebuildDirtyWidget = (element, builtOnce) {
-          if (panel.contains(element)) {
-            builds.add(element.widget);
-          }
-        };
-        for (var i = 0; i < 10; i++) {
-          await tester.pump(const Duration(milliseconds: 8));
-        }
-      } finally {
-        debugOnRebuildDirtyWidget = previous;
-      }
-      Navigator.of(context).pop();
-      await tester.pumpAndSettle();
-    }
-    expect(builds, isEmpty);
-  });
-
   testWidgets('popups leave the keyboard open and fit above it', (
     tester,
   ) async {
@@ -160,13 +112,6 @@ void main() {
     }
 
     const anchor = Rect.fromLTWH(200, 36, 140, 44);
-    showIslandPopup<void>(
-      context: context,
-      anchor: anchor,
-      child: const SizedBox(height: 500),
-    );
-    await check(find.byType(SurfaceBox));
-
     showCornerMenu<int>(
       context: context,
       anchor: anchor,
@@ -183,28 +128,6 @@ void main() {
       items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
     );
     await check(find.text('Copy'));
-
-    showMessageMenu<int>(
-      bubble: tester.element(find.byType(TextField)),
-      position: const Offset(310, 40),
-      reactions: const PopupMenuItem(value: -1, child: Text('React')),
-      items: [
-        for (var i = 0; i < 10; i++)
-          PopupMenuItem(value: i, child: Text('Item $i')),
-      ],
-    );
-    await tester.pumpAndSettle();
-    final actions = find.ancestor(
-      of: find.text('Item 9'),
-      matching: find.byType(SingleChildScrollView),
-    );
-    expect(tester.getBottomLeft(actions).dy, 312);
-    expect(tester.getTopLeft(actions).dx, 62);
-    await tester.drag(actions, const Offset(0, -350));
-    await tester.pumpAndSettle();
-    expect(find.text('Item 9').hitTestable(), findsOneWidget);
-    expect(find.text('React').hitTestable(), findsOneWidget);
-    await check(actions);
 
     showAppDialog<void>(
       context: context,
@@ -339,154 +262,7 @@ void main() {
     expect(await chosen, 2);
   });
 
-  testWidgets('message menu opens beside the bubble and fits above the foot', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final context = await pump(tester);
-    final menu = find.byWidgetPredicate(
-      (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
-    );
-    late Future<int?> chosen;
-    Future<void> openAt(double top) async {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
-            body: Stack(
-              children: [
-                Positioned(
-                  top: top,
-                  right: 12,
-                  child: const SizedBox(
-                    key: ValueKey('bubble'),
-                    width: 100,
-                    height: 40,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      chosen = showMessageMenu<int>(
-        bubble: tester.element(find.byKey(const ValueKey('bubble'))),
-        items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
-      );
-      await checkChatPopupOpening(tester, menu, closingMilliseconds: 160);
-    }
-
-    await openAt(580);
-    expect(boxOf(tester, Surface.menus).radius, BorderRadius.circular(28));
-    expect(tester.getRect(menu).center.dy, 600);
-    expect(tester.getRect(menu).right, 240);
-    await tester.tapAt(const Offset(20, 100));
-    await tester.pumpAndSettle();
-    expect(await chosen, isNull);
-    Navigator.of(context).pop();
-    await tester.pumpAndSettle();
-
-    await openAt(80);
-    expect(tester.getRect(menu).center.dy, 100);
-    await tester.tap(find.text('Copy'));
-    await tester.pumpAndSettle();
-    expect(await chosen, 1);
-  });
-
-  testWidgets('messages without actions never open an empty panel', (
-    tester,
-  ) async {
-    final context = await pump(tester);
-    final menu = find.byWidgetPredicate(
-      (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
-    );
-    final empty = showMessageMenu<int>(bubble: context, items: const []);
-    await tester.pumpAndSettle();
-    expect(menu, findsNothing);
-    expect(await empty, isNull);
-
-    final choice = showMessageMenu<int>(
-      bubble: context,
-      reactions: const PopupMenuItem(value: 2, child: Text('React')),
-      items: const [],
-    );
-    await tester.pumpAndSettle();
-    expect(menu, findsOneWidget);
-    await tester.tap(find.text('React'));
-    await tester.pumpAndSettle();
-    expect(await choice, 2);
-  });
-
-  testWidgets('message panels stack beside the undimmed bubble', (
-    tester,
-  ) async {
-    final context = await pump(tester);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(
-          body: Center(
-            child: ChatBubbleFrame(
-              right: false,
-              child: SizedBox(width: 80, height: 40, key: ValueKey('bubble')),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final bubble = find.byKey(const ValueKey('bubble'));
-    final anchor = tester.getRect(bubble);
-    final choice = showMessageMenu<int>(
-      bubble: tester.element(bubble),
-      alignRight: false,
-      reactions: const PopupMenuItem(value: 2, child: Text('React')),
-      items: const [PopupMenuItem(value: 1, child: Text('Reply'))],
-    );
-    await tester.pump();
-    final actions = find
-        .ancestor(of: find.text('Reply'), matching: find.byType(SurfaceBox))
-        .first;
-    final start = tester.getRect(actions);
-    await tester.pumpAndSettle();
-    expect(tester.getRect(actions).width, greaterThan(start.width));
-    expect(tester.getRect(actions).center.dy, anchor.center.dy);
-    expect(tester.getRect(actions).left, anchor.right + 8);
-    final strip = find
-        .ancestor(of: find.text('React'), matching: find.byType(SurfaceBox))
-        .first;
-    expect(tester.getRect(strip).bottom, tester.getRect(actions).top - 8);
-    expect(tester.getRect(strip).right, tester.getRect(actions).right);
-    expect(
-      tester.getRect(strip).width,
-      greaterThan(tester.getRect(actions).width),
-    );
-    final clip = tester.widget<ClipPath>(
-      find
-          .byWidgetPredicate(
-            (w) =>
-                w is ClipPath &&
-                w.clipper != null &&
-                !w.clipper!
-                    .getClip(const Size(800, 600))
-                    .contains(anchor.center) &&
-                w.clipper!
-                    .getClip(const Size(800, 600))
-                    .contains(const Offset(20, 20)),
-          )
-          .first,
-    );
-    final dim = clip.clipper!.getClip(const Size(800, 600));
-    expect(dim.contains(anchor.bottomLeft + const Offset(3, -1)), isFalse);
-    expect(dim.contains(anchor.bottomLeft + const Offset(3, -10)), isTrue);
-    await tester.tapAt(anchor.center);
-    await tester.pumpAndSettle();
-    expect(await choice, isNull);
-  });
-
-  testWidgets('the chat header menu grows into a rounded menu', (tester) async {
+  testWidgets('the corner menu grows into a rounded menu', (tester) async {
     final context = await pump(tester);
     const anchor = Rect.fromLTWH(700, 24, 64, 36);
     final chosen = showCornerMenu<int>(
@@ -503,7 +279,7 @@ void main() {
         .shift(tester.getTopLeft(card));
     await tester.pump();
     expect(outline().outerRect, anchor);
-    await checkChatPopupOpening(tester, item, closingMilliseconds: 160);
+    await checkCornerPopupOpening(tester, item, closingMilliseconds: 160);
     expect(outline().tlRadiusX, 28);
     expect(tester.getTopRight(card), anchor.topRight);
     await tester.tap(item);
@@ -541,9 +317,7 @@ void main() {
     expect(await chosen, 1);
   });
 
-  testWidgets('the chat header menu snaps open with reduced motion', (
-    tester,
-  ) async {
+  testWidgets('the corner menu snaps open with reduced motion', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
@@ -558,49 +332,6 @@ void main() {
     expect(route.transitionDuration, Duration.zero);
     expect(route.reverseTransitionDuration, Duration.zero);
     expect(route.animation!.isCompleted, isTrue);
-  });
-
-  testWidgets('an island popup stays usable as the window shrinks', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 700);
-    tester.view.viewPadding = const FakeViewPadding(left: 14, right: 20);
-    addTearDown(tester.view.reset);
-    final context = await pump(tester);
-    final chosen = showIslandPopup<bool>(
-      context: context,
-      anchor: const Rect.fromLTWH(650, 64, 440, 36),
-      child: Builder(
-        builder: (context) => TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Done'),
-        ),
-      ),
-    );
-    final popup = find.byType(SurfaceBox);
-    await checkChatPopupOpening(tester, popup, closingMilliseconds: 150);
-    final reveal = tester.widget<ClipRRect>(
-      find.byWidgetPredicate(
-        (widget) => widget is ClipRRect && widget.clipper is IslandReveal,
-      ),
-    );
-    expect(reveal.clipper!.getClip(tester.getSize(popup)).tlRadiusX, 28);
-    expect(tester.getTopLeft(popup).dx, 650);
-    expect(tester.getSize(popup).width, 440);
-
-    tester.view.physicalSize = const Size(800, 700);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(popup).dx, 332);
-    expect(tester.getSize(popup).width, 440);
-
-    tester.view.physicalSize = const Size(360, 700);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(popup), const Offset(22, 64));
-    expect(tester.getSize(popup).width, 310);
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(await chosen, isTrue);
   });
 
   Future<void> enterNotice(WidgetTester tester) async {

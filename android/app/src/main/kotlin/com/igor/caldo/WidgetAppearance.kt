@@ -2,7 +2,6 @@ package com.igor.caldo
 
 import android.content.Context
 import android.content.res.Configuration
-import org.json.JSONObject
 
 /** The colours and labels last published by Flutter's settings. */
 class WidgetAppearance(context: Context) {
@@ -36,24 +35,5 @@ class WidgetAppearance(context: Context) {
 
     companion object {
         const val KEY = "flutter.widget_appearance"
-    }
-}
-
-data class WidgetAccount(val user: String, val server: String?) {
-    fun matches(copy: JSONObject): Boolean =
-        copy.optString("user") == user &&
-            (if (copy.isNull("server")) null else copy.optString("server")) == server
-
-    companion object {
-        const val SESSION = "flutter.sync_session"
-        const val SERVER = "flutter.sync_server"
-        const val CHATS = "flutter.widget_chats"
-
-        fun read(context: Context): WidgetAccount? {
-            val prefs = TodayWidget.prefs(context)
-            val user = TodayWidget.objectIn(prefs.getString(SESSION, null))
-                ?.optJSONObject("user")?.optString("id")?.takeIf { it.isNotEmpty() } ?: return null
-            return WidgetAccount(user, prefs.getString(SERVER, null))
-        }
     }
 }

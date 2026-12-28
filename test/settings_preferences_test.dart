@@ -121,75 +121,31 @@ void main() {
     },
   );
 
-  String previousLook(Look look) =>
-      jsonEncode({...jsonDecode(look.toStorage()) as Map, 'v': 11});
-
-  test('untouched built-ins pick up their reply circles on load', () async {
+  test('a retired start tab cannot leave all current screens hidden', () async {
     addTearDown(() => Look.current = Look.defaults);
-    for (final preset in LookPreset.builtIn) {
-      final brightness = preset.themeMode == ThemeMode.light
-          ? Brightness.light
-          : Brightness.dark;
-      final old = preset.look.withColour(Surface.replyCircle, brightness, null);
+    for (final (hidden, first) in [
+      (['agents'], AppScreen.schedule),
+      (['schedule', 'agents'], AppScreen.calendar),
+      (['schedule', 'calendar', 'board', 'done', 'vault'], AppScreen.schedule),
+    ]) {
       SharedPreferences.setMockInitialValues({
-        'look_preset_base_selection': ['built-in', preset.name],
-        'theme_mode': preset.themeMode.name,
-        'accent_id': preset.accent.id,
-        'app_look': previousLook(old),
+        'start_screen': 'agents',
+        'hidden_screens': hidden,
       });
       final settings = SettingsProvider();
       addTearDown(settings.dispose);
       await settings.load();
-      expect(settings.presetInForce, same(preset), reason: preset.name);
-      final prefs = await SharedPreferences.getInstance();
-      expect(SettingsPreferences.appearance(prefs).look, preset.look);
+      expect(settings.startScreen, first);
+      expect(settings.hiddenScreens, isNot(contains(first)));
+      expect(
+        AppScreen.values.map((tab) => tab.name),
+        isNot(contains('agents')),
+      );
     }
   });
 
-  test(
-    'the original reply palette upgrades once and later picks stay',
-    () async {
-      addTearDown(() => Look.current = Look.defaults);
-      const first = {
-        'Dark': 0xFF655CD6,
-        'Light': 0xFF7442AE,
-        'Midnight Glass': 0xFFACDAFF,
-        'Daylight Glass': 0xFF2A5FAE,
-        'Graphite': 0xFFCDD1DB,
-        'Forest': 0xFFA4E8BC,
-        'Cocoa': 0xFFFFCF96,
-        'Rose Paper': 0xFFB43A6D,
-        'Dark Frost': 0xFFD6D9FF,
-      };
-      for (final entry in first.entries) {
-        final preset = LookPreset.builtIn.singleWhere(
-          (p) => p.name == entry.key,
-        );
-        final brightness = preset.themeMode == ThemeMode.light
-            ? Brightness.light
-            : Brightness.dark;
-        final old = preset.look.withColour(
-          Surface.replyCircle,
-          brightness,
-          Color(entry.value),
-        );
-        SharedPreferences.setMockInitialValues({
-          'look_preset_base_selection': ['built-in', preset.name],
-          'theme_mode': preset.themeMode.name,
-          'accent_id': preset.accent.id,
-          'app_look': previousLook(old),
-        });
-        final settings = SettingsProvider();
-        addTearDown(settings.dispose);
-        await settings.load();
-        expect(settings.presetInForce, same(preset), reason: preset.name);
-        expect(settings.look, isNot(old));
-        await settings.update(look: old);
-        await settings.load();
-        expect(settings.look, old, reason: preset.name);
-      }
-    },
-  );
+  String previousLook(Look look) =>
+      jsonEncode({...jsonDecode(look.toStorage()) as Map, 'v': 11});
 
   test('only untouched built-in Dark drops Frost on upgrade', () async {
     addTearDown(() => Look.current = Look.defaults);
@@ -199,11 +155,11 @@ void main() {
       name: 'Dark',
       themeMode: frost.themeMode,
       accent: frost.accent,
-      look: frost.look.withColour(Surface.replyCircle, Brightness.dark, null),
+      look: frost.look,
     );
     final edited = old.look.copyWith(corners: 23);
     final custom = dark.look.withColour(
-      Surface.replyCircle,
+      Surface.islands,
       Brightness.dark,
       const Color(0xFF123456),
     );

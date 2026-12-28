@@ -255,8 +255,7 @@ class _RecordRowsState extends State<_RecordRows> {
               'errors. Android asks first each time, '
               'since only a capture of the screen sees the keyboard; just '
               'its strip is kept, while Caldo is in front. Stop with the '
-              'badge or open Recordings later to attach the video and log '
-              'to a new or recent chat or share them with another app. '
+              'badge or open Recordings later to share the video and log. '
               'Android can clear cached recordings to free space. The flag marks '
               'a moment in the log. The button and the badge can be '
               'dragged aside.',
@@ -309,7 +308,7 @@ class _RecordRowsState extends State<_RecordRows> {
                 value: '${last.name}  ·  ${recordingSize(last)}',
                 trailing: const SizedBox.shrink(),
                 onTap: () async {
-                  if (!await sendRecording(context, last) && context.mounted) {
+                  if (!await last.share() && context.mounted) {
                     _say(context, 'Nothing to send');
                   }
                 },

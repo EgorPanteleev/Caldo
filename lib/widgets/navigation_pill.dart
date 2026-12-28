@@ -123,7 +123,7 @@ class NavigationPill extends StatelessWidget {
       },
     );
     if (vertical) {
-      // Draw the same inset tile as the projects under the menu.
+      // Keep each menu tile square.
       const tile = Desk.sidebar - 2 * Desk.sidebarInset;
       return SizedBox(width: tile, height: tile * tabs.length, child: track);
     }

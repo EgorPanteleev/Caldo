@@ -6,7 +6,7 @@ import 'navigation_glyphs.dart';
 import 'settings_glyph.dart';
 
 /// Screens with a tab of their own between Tasks and Settings.
-const standaloneTabs = [AppScreen.calendar, AppScreen.vault, AppScreen.agents];
+const standaloneTabs = [AppScreen.calendar, AppScreen.vault];
 
 /// What the tab bar and the desktop's sidebar draw for each screen, in the
 /// order of [AppScreen] and Settings last. Settings draws its list of
@@ -28,12 +28,6 @@ final screenItems = [
     Icons.lock_rounded,
     (s) => s.vault,
     glyph: (selected, color) => VaultGlyph(selected: selected, color: color),
-  ),
-  ScreenItem(
-    Icons.terminal_rounded,
-    Icons.terminal_rounded,
-    (s) => s.agents,
-    glyph: (selected, color) => AgentsGlyph(selected: selected, color: color),
   ),
   ScreenItem(
     Icons.settings_outlined,

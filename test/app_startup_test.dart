@@ -12,7 +12,6 @@ void main() {
     'enable updates',
     'bind foreground',
     'enable account',
-    'enable dispatches',
     'enable device calendars',
     'prepare attachments',
     'sweep attachments',
@@ -24,7 +23,7 @@ void main() {
     'prepare attachments',
   ];
 
-  test('normal launch binds foreground before account and dispatch', () async {
+  test('normal launch binds foreground before account setup', () async {
     final calls = <String>[];
     final opening = Completer<void>();
     final entered = Completer<void>();
@@ -67,7 +66,6 @@ void main() {
       'enable updates',
       'check updates',
       'enable account',
-      'enable dispatches',
       'sweep attachments',
     ]);
   });
@@ -88,7 +86,7 @@ void main() {
     expect(calls, normal);
   });
 
-  test('failed account setup cannot start dispatches or the sweep', () async {
+  test('failed account setup cannot start the sweep', () async {
     final calls = <String>[];
     final startup = _app(calls, open: () async => throw StateError('account'));
 
@@ -137,7 +135,6 @@ AppStartup _app(
     calls.add('enable account');
     await open?.call();
   },
-  enableTaskDispatches: () => calls.add('enable dispatches'),
   enableDeviceCalendars: () => calls.add('enable device calendars'),
   prepareAttachments: () async => calls.add('prepare attachments'),
   sweepAttachments: () async {

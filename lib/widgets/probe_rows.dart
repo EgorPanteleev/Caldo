@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'surface_box.dart';
 import 'scroll_glass.dart';
 
-/// Single scrolling surface used only by integration_test/scroll_probe.dart.
+/// Single scrolling surface used only by test/scroll_rows_test.dart.
 /// Never share samples between screens. The production renderer keeps its
 /// live backdrop for overlapping cards, media, animations and custom effects.
 abstract final class ProbeRows {

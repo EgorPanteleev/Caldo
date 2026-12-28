@@ -7,15 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_draft.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/attachments.dart';
-import '../db/database.dart';
-import '../services/agents.dart';
-import 'agents_screen.dart' show openChat, sendToAgents;
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
@@ -31,7 +28,7 @@ import '../widgets/groups.dart';
 import '../widgets/form_actions.dart';
 import '../widgets/quick_add_bar.dart'
     show GroundFade, KeyboardLift, KeyboardRoom;
-import '../widgets/task_card.dart' show CheckMark, ClaudeMark, TaskCard;
+import '../widgets/task_card.dart' show CheckMark, TaskCard;
 import '../widgets/surface_places.dart';
 import '../theme/effects.dart';
 
@@ -109,11 +106,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
 
   /// Minutes ahead the task is announced; null follows Settings.
   int? _remindBefore;
-  String? _claude;
-
-  /// The chat the task was sent to from Schedule or the calendar, if it
-  /// was: looked for as the form opens, since nothing on the task says so.
-  String? _chat;
 
   /// The checklist as it is being edited, and the field that adds to it.
   final List<_Draft> _steps = [];
@@ -175,7 +167,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     _priority = task?.priority ?? Priority.none;
     _repeat = task?.repeat ?? Repeat.none;
     _remindBefore = task?.remindBefore;
-    _claude = task?.claude;
     for (final step in task?.subtasks ?? const <Subtask>[]) {
       _steps.add(_Draft(step.title, done: step.done, onEdit: _typed));
     }
@@ -203,10 +194,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
         widget.listId ??
         widget.parent?.listId ??
         context.read<TaskProvider>().groupForNew;
-
-    if (task?.id != null && Agents.instance.signedIn) {
-      unawaited(_findChat(task!.id!));
-    }
   }
 
   /// The tasks the task is part of, the outermost first; a new subtask's
@@ -225,13 +212,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     final task = _now;
     if (task == null) return;
     await openTaskForm(context, parent: task);
-  }
-
-  Future<void> _findChat(int id) async {
-    final uuid = await AppDatabase.instance.taskUuid(id);
-    if (uuid == null) return;
-    final chat = await Agents.instance.chatOfTask(uuid).catchError((_) => null);
-    if (chat != null && mounted) setState(() => _chat = chat);
   }
 
   @override
@@ -365,75 +345,10 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     setState(() => _duration = minutes);
   }
 
-  /// Which Claude model the task is handed to, if any. "" stands for none
-  /// in the sheet, which gives null back for "put away".
-  Future<void> _openChat() async {
-    final id = widget.task?.id;
-    if (id == null) return;
-    final uuid = await AppDatabase.instance.taskUuid(id);
-    final chat = uuid == null
-        ? _chat
-        : await Agents.instance.chatOfTask(uuid).catchError((_) => _chat);
-    if (!mounted) return;
-    if (chat == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(S.of(context).noChats)));
-      return;
-    }
-    await openChat(context, chat);
-  }
-
-  /// The task as it stands now: sent from here, its mark and state are
-  /// the provider's, not the form's.
   Task? get _now {
     final id = widget.task?.id;
     if (id == null) return widget.task;
     return context.read<TaskProvider>().taskById(id) ?? widget.task;
-  }
-
-  /// Whether the task has a chat to open: sent to an agent, or handed to
-  /// Claude by the watcher.
-  bool get _sentAlready =>
-      _chat != null || _now?.agent != null || _now?.claude != null;
-
-  /// "Opus · Working", or that it has not been sent.
-  String _agentLine(S s) {
-    final task = _now;
-    final mark = task == null ? null : ClaudeMark.of(task);
-    if (task == null || mark == null) {
-      return _chat == null ? s.agentNotSent : s.chatOpen;
-    }
-    final stands = task.done ? null : ClaudeMark.nameOf(s, task.agentState);
-    return stands == null ? mark : '$mark · $stands';
-  }
-
-  /// The form to send the task to an agent; sent, its chat is looked for
-  /// again, so the row opens it.
-  Future<void> _send() async {
-    final task = _now;
-    if (task == null) return;
-    final sent = await sendToAgents(context, [task]);
-    if (sent && mounted) {
-      setState(() {});
-      unawaited(_findChat(task.id!));
-    }
-  }
-
-  Future<void> _pickClaude() async {
-    final s = S.of(context);
-    final picked = await choose<String>(
-      context,
-      title: s.claudeLabel,
-      selected: _claude ?? '',
-      options: [
-        Option('', s.claudeNone),
-        for (final m in ClaudeModels.all) Option(m, ClaudeModels.name(m)),
-      ],
-    );
-    if (picked == null || picked == (_claude ?? '')) return;
-    _touched();
-    setState(() => _claude = picked.isEmpty ? null : picked);
   }
 
   Future<void> _pickRepeat() async {
@@ -478,7 +393,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
       ],
       attachments: _attachments,
       remindBefore: _remindBefore,
-      claude: _claude,
     );
     final existing = widget.task;
     if (existing == null) {
@@ -815,37 +729,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                                   setState(() => _remindBefore = v);
                                 },
                               ),
-                              const SizedBox(height: 12),
-                              _FieldTile(
-                                key: claudeFieldKey,
-                                icon: _claude == null
-                                    ? Icons.auto_awesome_outlined
-                                    : Icons.auto_awesome,
-                                label: s.claudeLabel,
-                                value: _claude == null
-                                    ? s.claudeNone
-                                    : ClaudeModels.name(_claude!),
-                                onTap: _pickClaude,
-                                onClear: _claude == null
-                                    ? null
-                                    : () {
-                                        _touched();
-                                        setState(() => _claude = null);
-                                      },
-                              ),
-                              // Sent to an agent, or to be: where it stands,
-                              // and its chat to watch it or say more.
-                              if (widget.task?.id != null &&
-                                  Agents.instance.signedIn) ...[
-                                const SizedBox(height: 12),
-                                _FieldTile(
-                                  key: agentFieldKey,
-                                  icon: Icons.terminal_rounded,
-                                  label: s.agentLabel,
-                                  value: _agentLine(s),
-                                  onTap: _sentAlready ? _openChat : _send,
-                                ),
-                              ],
                               const SizedBox(height: 22),
                               Text(
                                 s.sectionPriority,
@@ -1026,7 +909,7 @@ class _NudgedState extends State<_Nudged> with SingleTickerProviderStateMixin {
 const _reveal = EdgeInsets.fromLTRB(20, 20, 20, 20 + GroundFade.height);
 
 /// What a subtask is part of, the outermost first, each opening its own
-/// form: its context, which an agent it is sent to is told as well.
+/// form.
 class _PartOf extends StatelessWidget {
   final List<Task> parents;
   final ValueChanged<Task> onOpen;
@@ -1149,16 +1032,6 @@ class _Children extends StatelessWidget {
                                 : p.muted,
                             fontSize: 12.5,
                           ),
-                        ),
-                      ],
-                      if (ClaudeMark.of(child) != null) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.auto_awesome,
-                          size: 14,
-                          color: child.done || child.agentState == null
-                              ? p.faint
-                              : ClaudeMark.colourOf(p, child.agentState!),
                         ),
                       ],
                     ],
@@ -1528,12 +1401,6 @@ class _ReminderField extends StatelessWidget {
 
 /// The form's reminder row.
 const reminderFieldKey = Key('reminder-field');
-
-/// The form's row handing the task to Claude.
-const claudeFieldKey = Key('claude-field');
-
-/// The form's row sending the task to an agent, or opening its chat.
-const agentFieldKey = Key('agent-field');
 
 /// A row of priority chips — a segmented control that wraps instead of
 /// clipping its labels on narrow screens.

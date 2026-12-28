@@ -376,8 +376,7 @@ class _PresetPreviewPainter extends CustomPainter {
       accent != old.accent;
 }
 
-/// Puts [presets] on the clipboard as text ([LookPreset.toText]), to be
-/// pasted into a chat with an agent or into another Caldo.
+/// Copies presets for import into another Caldo installation.
 Future<void> _copyPresets(
   BuildContext context,
   List<LookPreset> presets,
@@ -387,8 +386,7 @@ Future<void> _copyPresets(
   if (context.mounted) _say(context, s.presetsCopied);
 }
 
-/// Keeps the presets on the clipboard, as [_copyPresets] puts them there
-/// or an agent writes them, among those kept.
+/// Imports presets from the clipboard.
 Future<void> _pastePresets(
   BuildContext context,
   SettingsProvider settings,

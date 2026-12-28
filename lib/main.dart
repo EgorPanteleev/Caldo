@@ -14,13 +14,10 @@ import 'providers/settings_provider.dart';
 import 'providers/task_provider.dart';
 import 'providers/vault_provider.dart';
 import 'screens/home_screen.dart';
-import 'screens/send_recording.dart';
 import 'services/account.dart';
-import 'services/agents.dart';
 import 'services/app_startup.dart';
 import 'services/attachments.dart';
 import 'services/background.dart';
-import 'services/chat_cache.dart';
 import 'services/desktop.dart';
 import 'services/device_calendars.dart';
 import 'services/recording.dart';
@@ -62,21 +59,16 @@ void main() async {
     },
     enableUpdates: () => Updates.instance.enable(),
     bindForeground: () {
-      ChatHistoryCache.enable();
       if (!onDesktop) TodayWidget.enable();
       Background.listen();
       Sync.instance.onChanged = () => Background.changed.value++;
     },
     enableAccount: () =>
         Account.instance.enable(refreshDates: Background.refreshDates),
-    enableTaskDispatches: () => Agents.instance.enableTaskDispatches(),
     enableDeviceCalendars: () {
       if (!onDesktop) DeviceCalendars.enable();
     },
-    prepareAttachments: () async {
-      await Attachments.instance.enable();
-      Agents.instance.enableChatOutbox();
-    },
+    prepareAttachments: Attachments.instance.enable,
     sweepAttachments: () => Attachments.instance.sweep(),
     refreshAgenda: () => Background.changed.value++,
     checkUpdates: () => unawaited(Updates.instance.look()),
@@ -91,15 +83,6 @@ void main() async {
   await Tweaks.instance.load();
   // Whether Debug's record button is over every screen.
   await Recording.instance.load();
-  // A recording stopped asks where it goes, over whatever is open.
-  Recording.instance.onKept = (saved) async {
-    final context = CaldoApp._navigator.currentState?.overlay?.context;
-    if (context == null) {
-      await saved.share();
-    } else {
-      await sendRecording(context, saved);
-    }
-  };
   runApp(CaldoApp(start: start));
   if (acceptance != null) {
     // The full shell renders during the trial, with SQLite covered by the

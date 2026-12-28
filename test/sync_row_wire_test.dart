@@ -1,5 +1,5 @@
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo_worker/mcp/book.dart';
+import 'package:caldo/models/sync_row_wire.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -10,29 +10,32 @@ void main() {
     'updated_at': 1798020000000,
   };
 
-  test('SQLite and MCP agree on write defaults and pull sequence', () {
-    final outgoing = {...row, 'deleted': false};
-    final pulled = {...row, 'seq': 19};
-    for (final decoded in [
-      SyncRow.fromJson(row),
-      ServerRow.fromJson(row),
-      SyncRow.fromJson(pulled),
-      ServerRow.fromJson(pulled),
-    ]) {
-      expect(decoded.toJson(), outgoing);
-      expect(decoded.data, row['data']);
-    }
-    expect(SyncRow.fromJson(row).seq, 0);
-    expect(ServerRow.fromJson(row).seq, 0);
-    expect(SyncRow.fromJson(pulled).seq, 19);
-    expect(ServerRow.fromJson(pulled).seq, 19);
-  });
+  test(
+    'SQLite and the wire format agree on write defaults and pull sequence',
+    () {
+      final outgoing = {...row, 'deleted': false};
+      final pulled = {...row, 'seq': 19};
+      for (final decoded in [
+        SyncRow.fromJson(row),
+        SyncRowWire.fromJson(row),
+        SyncRow.fromJson(pulled),
+        SyncRowWire.fromJson(pulled),
+      ]) {
+        expect(decoded.toJson(), outgoing);
+        expect(decoded.data, row['data']);
+      }
+      expect(SyncRow.fromJson(row).seq, 0);
+      expect(SyncRowWire.fromJson(row).seq, 0);
+      expect(SyncRow.fromJson(pulled).seq, 19);
+      expect(SyncRowWire.fromJson(pulled).seq, 19);
+    },
+  );
 
-  test('both writers omit the payload for a tombstone', () {
+  test('both encoders omit the payload for a tombstone', () {
     final tombstone = {...row, 'deleted': true, 'data': null};
     final outgoing = {...tombstone}..remove('data');
     expect(SyncRow.fromJson(tombstone).toJson(), outgoing);
-    expect(ServerRow.fromJson(tombstone).toJson(), outgoing);
+    expect(SyncRowWire.fromJson(tombstone).toJson(), outgoing);
   });
 
   test('the device retains malformed data for its rejection journal', () {
@@ -44,7 +47,7 @@ void main() {
     final local = SyncRow.fromJson(malformed);
     expect(local.data, isNull);
     expect(local.toJson(), malformed);
-    expect(() => ServerRow.fromJson(malformed), throwsA(isA<TypeError>()));
+    expect(() => SyncRowWire.fromJson(malformed), throwsA(isA<TypeError>()));
   });
 
   test('the device keeps completion bundles outside the row envelope', () {
@@ -59,6 +62,6 @@ void main() {
     final sent = local.toJson();
     expect(sent.keys, ['tbl', 'uuid', 'data', 'updated_at', 'deleted']);
     expect(SyncRow.fromJson(sent).ticks, isEmpty);
-    expect(ServerRow.fromJson(sent).toJson(), sent);
+    expect(SyncRowWire.fromJson(sent).toJson(), sent);
   });
 }

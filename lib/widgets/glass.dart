@@ -256,7 +256,7 @@ class _FadingBlurState extends State<FadingBlur> {
 }
 
 /// The backdrop the shell's own glass reads ([sharingCopy]). At rest the
-/// head, project track, tab bar and plus share it. Sliding pages give
+/// head, group track, tab bar and plus share it. Sliding pages give
 /// their heads their own copies so the bar reads the finished scene.
 /// Each copy is the screen drawn so far set aside and drawn back, and on
 /// a phone's GPU each was a quarter of what a frame cost.
@@ -322,7 +322,7 @@ class GlassTop extends StatefulWidget {
   final Widget? underlay;
 
   /// What floats over the body below the head's surface, such as Schedule's
-  /// groups and Agents' projects. The body leaves room for both at rest.
+  /// task groups. The body leaves room for both at rest.
   final Widget? below;
 
   /// How long the blur takes to fade out, ending at the head's foot. Defaults
@@ -412,7 +412,7 @@ class _GlassTopState extends State<GlassTop> {
   Widget build(BuildContext context) {
     final GlassTop(:head, :body, :below, :fade, :underlay, :_minHeadHeight) =
         widget;
-    // The list can disappear when a project empties or the vault locks.
+    // The list can disappear when a group empties or the vault locks.
     if (_list != null) _readAfterLayout();
     if (Desk.wideOf(context)) {
       return Column(
@@ -1087,9 +1087,7 @@ class _EffectPlaceState extends State<EffectPlace> {
   }
 }
 
-/// Says when [child] is painted, which is when it may have moved: the
-/// chat's field is carried up with the keys by a transform, not built
-/// again.
+/// Reports a paint even when a transform moved the child without a rebuild.
 class _Painted extends SingleChildRenderObjectWidget {
   final VoidCallback onPaint;
 

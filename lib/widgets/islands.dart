@@ -6,27 +6,16 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import 'chat_header_glass.dart';
 import 'control_motion.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 
-/// An island: a rounded area, faintly lighter than what it lies on, as a
-/// messenger's head and folders are drawn (Telegram's, asked 2026-12-09).
-/// Named for the area, not what is on it (asked 2026-12-09: not only
-/// folders): tabs as bare words scrolling inside it, the one on show on a
-/// lighter pill — the groups over Schedule, the calendar and the board and
-/// the projects over Agents, so they look one — or, made [Island.around],
-/// a piece of a chat's head.
-///
-/// The track or chat control draws the colour, opacity and effects of its
-/// [surface] from Settings › Appearance › Surfaces.
+/// The group tabs over Schedule, Calendar and Board.
 class Island extends StatelessWidget {
   /// How far the picked pill stands in from the track's edge.
   static const inset = 4.0;
 
-  /// The row of [IslandTab]s, scrolling sideways; or, [Island.around],
-  /// what it holds.
+  /// The row of [IslandTab]s, scrolling sideways.
   final Widget child;
 
   final Surface surface;
@@ -39,25 +28,12 @@ class Island extends StatelessWidget {
   /// same look showed a frosted bar and a track hardly there.
   final bool onGround;
 
-  /// Whether it is a track of tabs: a tab's height ([heightOf]), standing
-  /// in from the screen's sides. Else as big as [child], from end to end.
-  final bool _track;
-
   const Island({
     super.key,
     required this.child,
     this.surface = Surface.islands,
     this.onGround = false,
-  }) : _track = true;
-
-  /// An island as big as [child], round at its ends: a circle around a
-  /// square, else a pill.
-  const Island.around({
-    super.key,
-    required this.child,
-    this.surface = Surface.chatIslands,
-    this.onGround = false,
-  }) : _track = false;
+  });
 
   /// A tab's height: its words' at the text size in force, so a larger
   /// font is not cut off.
@@ -86,12 +62,6 @@ class Island extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Round past any height a piece of a head comes to, as the pills are.
-    if (!_track && onGround && surface == Surface.chatIslands) {
-      final shared = ChatHeaderGlass.island(context, child);
-      if (shared != null) return shared;
-    }
-    if (!_track) return _shaped(context, BorderRadius.circular(99), child);
     final height = heightOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),

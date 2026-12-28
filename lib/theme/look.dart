@@ -366,11 +366,7 @@ class Look {
           ? const Color(0xFF35A7F6)
           : const Color(0xFF0062AC);
     }
-    final from =
-        surface.owns ||
-            surface == Surface.islands ||
-            surface == Surface.chatIslands ||
-            surface == Surface.messageBar
+    final from = surface.owns || surface == Surface.islands
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,
             brightness.name,
@@ -574,32 +570,9 @@ class Look {
     }
     if (version < 6) _foldersOfFields(effects, colours, uses);
     if (version < 7) _islandsOfFolders(effects, colours, uses);
-    if (version < 8) {
-      _copySurface('field', 'messageBar', effects, colours, uses);
-      final fields = pipelines.where((p) => p.id == uses['field']).firstOrNull;
-      if (fields != null &&
-          fields.id == uses['messageBar'] &&
-          fields.opacity == null) {
-        // A pipeline base without an opacity used the Fields stock fill
-        // of 100%. Keep it as the message bar's fallback for that theme
-        // so the shared pipeline can keep each user's own opacity.
-        for (final brightness in Brightness.values) {
-          if (fields.baseOf(brightness) case final base?) {
-            colours.putIfAbsent(
-              _keyOf(Surface.messageBar, brightness),
-              base.toARGB32,
-            );
-          }
-        }
-      }
-      _copySurface('chatCards', 'usageLimit', effects, colours, uses);
-    }
     if (version < 9) {
       _copySurface('pills', 'buttons', effects, colours, uses);
       _copySurface('chips', 'islandSelection', effects, colours, uses);
-    }
-    if (version < 10) {
-      _copySurface('islands', 'chatIslands', effects, colours, uses);
     }
     final ids = {for (final p in pipelines) p.id};
     // When the two tab styles differ, keep the existing Islands style

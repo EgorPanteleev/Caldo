@@ -6,10 +6,8 @@ import 'package:flutter/physics.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../providers/task_provider.dart';
-import '../screens/agents_screen.dart' show sendToAgents;
-import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart';
 import 'selection.dart';
@@ -19,11 +17,10 @@ import '../theme/effects.dart';
 import 'surface_box.dart';
 
 /// A card on Schedule or under the calendar that can be swiped left to
-/// put its task off, or send it to an agent.
+/// put its task off.
 ///
 /// Pulled part of the way it stays open on its actions — the next day, a
-/// day picked from the calendar sheet and, signed in, an agent — and pulled
-/// most of the way across, or thrown, it does the first of them at once.
+/// day picked from the calendar sheet. A full swipe or fling picks the next day.
 /// Either way the card goes back to rest and then slides to its new day as
 /// the run is read back, and the add row offers the move back for four
 /// seconds, as it does a tick.
@@ -87,11 +84,8 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
 
   /// The width the actions take behind the card, and the gap between the
   /// card and their strip.
-  double get _actions => _Action.width * (_offersAgent ? 3 : 2) + 8;
+  double get _actions => _Action.width * 2 + 8;
   static const _gap = 8.0;
-
-  /// Agents run through the account, so only once signed in.
-  bool get _offersAgent => Agents.instance.signedIn;
 
   /// The part of the card's width past which letting go puts it off.
   static const _through = 0.55;
@@ -170,11 +164,6 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
     _move(PutOff.nextDay(widget.task, DateTime.now()), Icons.redo_rounded);
   }
 
-  Future<void> _toAgent() async {
-    _settle(0);
-    await sendToAgents(context, [widget.task]);
-  }
-
   Future<void> _pickDay() async {
     _settle(0);
     final picked = await showAppDatePicker(
@@ -250,12 +239,6 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
                         label: s.pickDay,
                         onTap: _pickDay,
                       ),
-                      if (_offersAgent)
-                        _Action(
-                          icon: Icons.terminal_rounded,
-                          label: s.swipeAgent,
-                          onTap: _toAgent,
-                        ),
                       const SizedBox(width: 4),
                     ],
                   ),

@@ -9,7 +9,6 @@ import '../db/database.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
-import '../services/agents.dart';
 import '../services/backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
@@ -32,7 +31,6 @@ import '../widgets/task_card.dart' show CardsCopy;
 import '../widgets/task_views.dart';
 import '../widgets/sign_in_sheet.dart' show showJoinSheet;
 import '../widgets/tick_off.dart' show UndoSlot, withdrawUndo;
-import 'agents_screen.dart';
 import 'board_screen.dart';
 import 'calendar_screen.dart';
 import 'desk_shell.dart';
@@ -77,7 +75,6 @@ class _HomeScreenState extends State<HomeScreen>
   late int _lastView = taskViews.contains(widget.start)
       ? widget.start.index
       : AppScreen.schedule.index;
-  final _agentsScreen = GlobalKey<AgentsScreenState>();
 
   // Each under a key of its own, so a screen keeps its state — the day
   // picked, how far it is scrolled — when a window dragged wider or narrower
@@ -89,23 +86,16 @@ class _HomeScreenState extends State<HomeScreen>
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
       VaultScreen(shown: _vaultShown, visible: _vaultVisible),
-      AgentsScreen(
-        key: _agentsScreen,
-        shown: _agentsShown,
-        sidebarGap: Desk.sidebarGap,
-      ),
       const SettingsScreen(),
     ])
       KeyedSubtree(key: GlobalKey(), child: page),
   ];
 
   /// What the two screens with a field lend the bar: their field, for the
-  /// plus, and their Undo and selection, for the bar's place. The agents
-  /// lend it only the plus, for a new chat.
+  /// plus, and their Undo and selection, for the bar's place.
   final _feet = {
     AppScreen.schedule.index: BarFoot(),
     AppScreen.calendar.index: BarFoot(),
-    AppScreen.agents.index: BarFoot(),
   };
 
   BarFoot? get _foot => _feet[_index];
@@ -183,9 +173,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   bool get _scrollingPage =>
-      _index == _agentsPage ||
-      _index == AppScreen.schedule.index ||
-      _index == AppScreen.calendar.index;
+      _index == AppScreen.schedule.index || _index == AppScreen.calendar.index;
 
   void _tabMotionStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
@@ -257,7 +245,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// The plus above the bar brings up the screen's field on the keyboard;
   /// held, it is the full form. It is only there on the two screens with a
-  /// field, and on the agents', where it starts a new chat.
+  /// field.
   void _add() {
     // The native keyboard carry measures the field in window coordinates.
     // Bring it into place before it takes its picture.
@@ -274,12 +262,10 @@ class _HomeScreenState extends State<HomeScreen>
   late final _doneShown = ValueNotifier<bool>(_index == _done);
   late final _vaultShown = ValueNotifier<bool>(_index == _vault);
   late final _vaultVisible = ValueNotifier<bool>(_index == _vault);
-  late final _agentsShown = ValueNotifier<bool>(_index == _agentsPage);
 
   static final _board = AppScreen.board.index;
   static final _done = AppScreen.done.index;
   static final _vault = AppScreen.vault.index;
-  static final _agentsPage = AppScreen.agents.index;
 
   @override
   void initState() {
@@ -294,7 +280,6 @@ class _HomeScreenState extends State<HomeScreen>
     TodayWidget.listen(
       _openFromWidget,
       invited: _openInvite,
-      chat: _openChatFromPush,
       tab: _openWidgetTab,
     );
     // One that started the app is already waiting by the first frame.
@@ -306,9 +291,6 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final settings = context.read<SettingsProvider>();
       Backup.autoIfDue(settings);
-      if (!settings.hiddenScreens.contains(AppScreen.agents)) {
-        Agents.instance.readAhead();
-      }
     });
     DeskActions.instance
       ..newTask = _newTask
@@ -331,11 +313,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _search() {
-    if (_index == _agentsPage && Agents.instance.signedIn) {
-      _agentsScreen.currentState?.searchChats();
-    } else {
-      openSearch(context);
-    }
+    openSearch(context);
   }
 
   void _selectView(AppScreen view) => _select(view.index);
@@ -406,9 +384,6 @@ class _HomeScreenState extends State<HomeScreen>
     _catchUp();
     final settings = context.read<SettingsProvider>();
     Backup.autoIfDue(settings);
-    if (!settings.hiddenScreens.contains(AppScreen.agents)) {
-      Agents.instance.readAhead(resumed: true);
-    }
     // Another device may have changed things while this one was away.
     Sync.instance.run();
     // And a release may have come out.
@@ -437,25 +412,6 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  /// A chat's notification opens the chat, over the Agents tab so Back
-  /// lands among the chats — the tab shown, if it isn't hidden.
-  void _openChatFromPush(String chat) {
-    // The tap that started the app arrives before its first frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Navigator.of(context).popUntil((route) => route.isFirst);
-      _show(_agentsPage);
-      if (_agentsScreen.currentState case final agents?
-          when Desk.isWide(context) &&
-              _index == _agentsPage &&
-              Agents.instance.signedIn) {
-        agents.openInPane(chat);
-      } else {
-        openChat(context, chat);
-      }
-    });
-  }
-
   void _openWidgetTab(String tab) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -475,7 +431,6 @@ class _HomeScreenState extends State<HomeScreen>
       }
       final page = switch (tab) {
         'calendar' => AppScreen.calendar.index,
-        'agents' => _agentsPage,
         _ => null,
       };
       if (page == null) return;
@@ -517,7 +472,6 @@ class _HomeScreenState extends State<HomeScreen>
     _doneShown.dispose();
     _vaultShown.dispose();
     _vaultVisible.dispose();
-    _agentsShown.dispose();
     _tabMotion.dispose();
     super.dispose();
   }
@@ -541,7 +495,6 @@ class _HomeScreenState extends State<HomeScreen>
     _boardShown.value = i == _board;
     _doneShown.value = i == _done;
     _vaultShown.value = i == _vault;
-    _agentsShown.value = i == _agentsPage;
     DeskActions.instance.onCalendar = i == AppScreen.calendar.index;
     final provider = context.read<TaskProvider>();
     if (i == AppScreen.schedule.index) provider.catchUp();
@@ -622,10 +575,8 @@ class _HomeScreenState extends State<HomeScreen>
                         Widget page(int i) {
                           final child = _pages[i];
                           if (i == AppScreen.calendar.index) return child;
-                          // Agents and Settings already have two panes.
                           // Keep room for both or let the form cover the right.
-                          final split =
-                              i == _agentsPage || i == AppScreen.values.length;
+                          final split = i == AppScreen.values.length;
                           final fits =
                               remaining >=
                               (split ? 2 * Desk.side : _leastBeside);
@@ -805,16 +756,10 @@ class _HomeScreenState extends State<HomeScreen>
           _slideStarts.isEmpty &&
           !offerFullScreen &&
           !ProbeRows.enabled &&
-          (_index == _agentsPage
-              ? const [
-                  Surface.head,
-                  Surface.islands,
-                  Surface.bar,
-                ].any((s) => ScrollGlass.needsPixels(context, s))
-              : ScrollGlass.canSampleDays(
-                  context,
-                  calendar: _index == AppScreen.calendar.index,
-                )),
+          ScrollGlass.canSampleDays(
+            context,
+            calendar: _index == AppScreen.calendar.index,
+          ),
       child: page,
     );
 
@@ -957,11 +902,6 @@ class _TabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Only Schedule and the calendar have a field for it to bring up. On
-    // the board, Done and Settings it opened the form on its own, and was
-    // asked off them. The agents lend it for a new chat, asked for in place
-    // of the plus at their head's end, and take it back where no chat can
-    // be started or while chats are picked out: then nothing is lent.
     final gone = foot?.open == null || (foot?.selection?.active ?? false);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -983,9 +923,7 @@ class _TabBar extends StatelessWidget {
                 opacity: gone ? 0 : 1,
                 duration: const Duration(milliseconds: 200),
                 child: _AddButton(
-                  label: index == AppScreen.agents.index
-                      ? S.of(context).newChat
-                      : S.of(context).newTask,
+                  label: S.of(context).newTask,
                   onTap: onAdd,
                   onLongPress: onAddInFull,
                 ),
