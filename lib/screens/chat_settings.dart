@@ -16,7 +16,7 @@ part of 'chat_screen.dart';
 class ChatProfileScreen extends StatefulWidget {
   final String chat;
 
-  /// Its talk, whose photos are shown; null for a terminal.
+  /// Supplies the latest status and shared files for an open conversation.
   final TalkFeed? feed;
 
   const ChatProfileScreen({super.key, required this.chat, this.feed});
@@ -392,6 +392,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = _agents.chat(widget.chat) ?? _was;
+    final statusChanges = Listenable.merge([
+      _agents.sendChanges,
+      widget.feed?.state,
+    ]);
     final kind = _kind;
     // A worker from before this can't take them up: shown, not changed.
     final changes = kind?.settings ?? false;
@@ -405,7 +409,12 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           maintainBottomViewPadding: true,
           child: Column(
             children: [
-              DeskColumn(child: _bar(context, chat)),
+              DeskColumn(
+                child: ListenableBuilder(
+                  listenable: statusChanges,
+                  builder: (context, _) => _bar(context, chat),
+                ),
+              ),
               Expanded(
                 child: DeskGutter(
                   builder: (context, gutter) => ListView(
@@ -421,9 +430,12 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                         // Do not fly an offscreen logo back through the bar.
                         HeroMode(
                           enabled: _atTop,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: _top(context, chat),
+                          child: ListenableBuilder(
+                            listenable: statusChanges,
+                            builder: (context, _) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: _top(context, chat),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 20),
@@ -467,6 +479,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     );
   }
 
+  ChatState? get _heard => ChatState.fromWire(widget.feed?.state.value);
+
   /// Back, and once its large head is scrolled away, the chat's small
   /// one, as in the chat.
   Widget _bar(BuildContext context, Chat? chat) {
@@ -498,7 +512,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                     ),
                     child: Row(
                       children: [
-                        ChatLogo(chat: chat, size: 30),
+                        ChatLogo(chat: chat, size: 30, heard: _heard),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -517,7 +531,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                                 ),
                               ),
                               Text.rich(
-                                chatInfoLine(context, chat),
+                                chatInfoLine(context, chat, heard: _heard),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(color: p.muted, fontSize: 12),
@@ -551,7 +565,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       Center(
         child: _ProfilePart.logo.link(
           chat,
-          ChatLogo(chat: chat, size: 88),
+          ChatLogo(chat: chat, size: 88, heard: _heard),
           profile: true,
         ),
       ),
@@ -597,7 +611,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       _ProfilePart.info.link(
         chat,
         Text.rich(
-          chatInfoLine(context, chat),
+          chatInfoLine(context, chat, heard: _heard),
           textAlign: TextAlign.center,
           style: TextStyle(color: p.muted, fontSize: 13.5),
         ),

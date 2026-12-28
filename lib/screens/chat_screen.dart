@@ -1179,9 +1179,7 @@ class _ChatScreenState extends State<ChatScreen>
     }
     if (!mounted || _request != request) return;
     final canRetry = _canRequest(request);
-    if (queued && !request.startsChat && !stoppedBeforeClaim) {
-      messenger.showSnackBar(SnackBar(content: Text(s.chatStopRequested)));
-    } else if (!queued) {
+    if (!queued) {
       final failed = request.startsChat
           ? s.chatStartRequestFailed
           : s.chatStopRequestFailed;
@@ -1837,9 +1835,7 @@ class _ChatScreenState extends State<ChatScreen>
                         waits ? _ChatRequest.start : _ChatRequest.restart,
                       ),
                 child: Text(
-                  stopping
-                      ? s.chatStopping
-                      : starting
+                  starting || stopping
                       ? s.chatStop
                       : (waits ? s.chatStartNow : s.chatAgain),
                 ),
@@ -1932,13 +1928,6 @@ class _ChatScreenState extends State<ChatScreen>
                   waits ? _ChatRequest.start : _ChatRequest.restart,
                 )
               : null,
-          status: stopping
-              ? s.chatStopping
-              : starting
-              ? s.chatStartRequested
-              : send != null || _turnActive(state)
-              ? s.chatRunning
-              : null,
           stopping: stopping,
           starting: starting && !stopping,
           // A pending opening can be stopped even when its worker is away.
@@ -1947,7 +1936,9 @@ class _ChatScreenState extends State<ChatScreen>
               : away == null && (send != null || _turnActive(state))
               ? () => _requestChat(_ChatRequest.interrupt)
               : null,
-          stopLabel: starting ? s.chatStop : null,
+          stopLabel: starting || _request == _ChatRequest.stop
+              ? s.chatStop
+              : null,
           onAttach: _canAttach && _editing == null ? _attach : null,
           onPasteImage: _canAttach && _editing == null ? _pasteImage : null,
           attachmentImage: onDesktop ? _attachmentImage : null,
@@ -2021,12 +2012,9 @@ class _ChatScreenState extends State<ChatScreen>
           listenable: statusChanges,
           builder: (context, _) => _Head(
             chat: chat,
-            heard: ChatState.values
-                .where((state) => state.name == talk?.state.value)
-                .firstOrNull,
-            status: stopping
-                ? s.chatStopping
-                : (starting ? s.chatStartRequested : null),
+            heard:
+                ChatState.fromWire(talk?.state.value) ??
+                (starting ? ChatState.asked : null),
             flush: flush,
             showBack: !flush || !widget.paneRoot,
             onSettings: _settings,
@@ -2126,11 +2114,7 @@ class _ChatScreenState extends State<ChatScreen>
                       : Icons.play_arrow_rounded,
                   size: 22,
                 ),
-                label: Text(
-                  stopping
-                      ? s.chatStopping
-                      : (starting ? s.chatStop : s.chatStartNow),
-                ),
+                label: Text(starting || stopping ? s.chatStop : s.chatStartNow),
               ),
             ),
           ),
@@ -2426,7 +2410,7 @@ class _ChatScreenState extends State<ChatScreen>
                 ),
         if (chat != null) item(Icons.edit_outlined, s.chatRename, _rename),
         if (_request?.startsChat == false)
-          item(Icons.stop_rounded, s.chatStopping, null)
+          item(Icons.stop_rounded, s.chatStop, null)
         else if (_startingChat || chat?.live == true)
           item(
             Icons.stop_rounded,
@@ -2866,7 +2850,6 @@ class _SelectionActions extends StatelessWidget {
 /// pane places them together on its header surface.
 class _Head extends StatelessWidget {
   final Chat? chat;
-  final String? status;
   final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
   final bool flush;
@@ -2879,7 +2862,6 @@ class _Head extends StatelessWidget {
 
   const _Head({
     required this.chat,
-    this.status,
     this.heard,
     required this.onSettings,
     required this.onActions,
@@ -3011,7 +2993,6 @@ class _Head extends StatelessWidget {
                         )
                       : _HeadName(
                           chat: chat!,
-                          status: status,
                           heard: heard,
                           flush: flush,
                           onSettings: onSettings,
@@ -3041,14 +3022,12 @@ class _Head extends StatelessWidget {
 /// with under them, the three changed most, in a sheet (asked 2026-12-01).
 class _HeadName extends StatelessWidget {
   final Chat chat;
-  final String? status;
   final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
   final bool flush;
 
   const _HeadName({
     required this.chat,
-    this.status,
     this.heard,
     required this.onSettings,
     required this.flush,
@@ -3114,12 +3093,7 @@ class _HeadName extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text.rich(
-                                  chatInfoLine(
-                                    context,
-                                    chat,
-                                    status: status,
-                                    heard: heard,
-                                  ),
+                                  chatInfoLine(context, chat, heard: heard),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

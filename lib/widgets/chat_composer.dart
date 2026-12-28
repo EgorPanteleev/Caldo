@@ -56,7 +56,6 @@ class ChatComposer extends StatelessWidget {
   /// A chat not begun yet: Send is a play button that starts it while
   /// nothing is written.
   final VoidCallback? onStart;
-  final String? status;
   final bool stopping;
   final bool starting;
 
@@ -89,7 +88,6 @@ class ChatComposer extends StatelessWidget {
     this.onPasteImage,
     this.attachmentImage,
     this.onStart,
-    this.status,
     this.starting = false,
     this.stopping = false,
     this.files = const [],
@@ -394,7 +392,7 @@ class ChatComposer extends StatelessWidget {
                         dimension: 21,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          semanticsLabel: status ?? s.chatSending,
+                          semanticsLabel: s.chatSending,
                         ),
                       ),
               ),
@@ -414,7 +412,7 @@ class ChatComposer extends StatelessWidget {
           inset: sendInset,
           flush: flush,
           ready: emphasized,
-          quiet: !emphasized && !stop,
+          quiet: !emphasized && (!stop || stopping),
           accentIcon: usePlane,
           child: InkWell(
             customBorder: sendShape,
@@ -428,7 +426,7 @@ class ChatComposer extends StatelessWidget {
             onSecondaryTap: later,
             child: Tooltip(
               message: stop
-                  ? (stopping ? s.chatStopping : stopLabel ?? s.chatInterrupt)
+                  ? stopLabel ?? s.chatInterrupt
                   : editing
                   ? s.save
                   : s.chatSendNow,

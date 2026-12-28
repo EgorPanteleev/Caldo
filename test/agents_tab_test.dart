@@ -1824,11 +1824,11 @@ void main() {
           ..chats = const [];
       });
       await pump(tester, 'en', const AgentsScreen());
-      expect(find.text('Ended · Shell'), findsOneWidget);
+      expect(find.text('Finished · Shell'), findsOneWidget);
 
       agents.workers = [worker('w', 'Desk'), worker('v', 'Laptop')];
       await pump(tester, 'en', const AgentsScreen());
-      expect(find.text('Ended · Shell · Desk'), findsOneWidget);
+      expect(find.text('Finished · Shell · Desk'), findsOneWidget);
     });
 
     testWidgets('prepares a live shell only while visible', (tester) async {
@@ -2023,11 +2023,11 @@ void main() {
       });
 
       await pump(tester, 'en', const AgentsScreen());
-      expect(find.text('Offline · Shell'), findsOneWidget);
+      expect(find.text('Waiting · Shell'), findsOneWidget);
       expect(find.byIcon(Icons.cloud_off_rounded), findsOneWidget);
 
       await pump(tester, 'en', const ChatScreen(chat: 'away-chat'));
-      expect(find.text('Offline · Shell'), findsOneWidget);
+      expect(find.text('Waiting · Shell'), findsOneWidget);
       expect(
         find.textContaining('Desk has been offline since'),
         findsOneWidget,
@@ -2596,14 +2596,14 @@ void main() {
           expect(status(s.chatSending), findsNothing);
           if (accepted) {
             expect(status(s.chatFinished), findsNothing);
-            expect(status(s.chatMessageQueued), findsNothing);
+            expect(status('Message queued'), findsNothing);
             expect(status('${s.chatRunning} · '), findsOneWidget);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
             // The live worker state arrives before the persistent chat row.
             feed.state.value = 'running';
             await tester.pump();
             expect(status('${s.chatRunning} · '), findsOneWidget);
-            expect(status(s.chatMessageQueued), findsNothing);
+            expect(status('Message queued'), findsNothing);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
 
             final agents = Agents.instance;
@@ -3438,9 +3438,12 @@ void main() {
       expect(sent, ['line One more', 'line Two more']);
       expect(agents.chat(id)?.state, ChatState.waiting);
 
-      // Explicit Start waits for messages already being saved.
+      // One label covers Start, the pending write and the claimed turn.
+      final status = find.textContaining('${s.chatRunning} · ');
+      expect(find.textContaining('${s.agentWaiting} · '), findsOneWidget);
       await tester.tap(start);
       await tester.pump();
+      expect(status, findsOneWidget);
       expect(stopStart, findsOneWidget);
       expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
       expect(sent, ['line One more', 'line Two more']);
@@ -3453,7 +3456,6 @@ void main() {
       expect(agents.chat(id)?.state, ChatState.asked);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
-      final status = find.textContaining('Starting… ·', findRichText: true);
       expect(status, findsOneWidget);
       expect(
         tester.widget<TextField>(field).decoration!.hintText,
@@ -3487,7 +3489,7 @@ void main() {
       await tester.pump();
       expect(agents.chat(id)?.state, ChatState.running);
       expect(stopStart, findsNothing);
-      expect(status, findsNothing);
+      expect(status, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -3580,21 +3582,20 @@ void main() {
           await tester.tap(find.byTooltip(s.chatStop));
           await tester.pump();
           expect(writes, ['new', 'stop']);
-          expect(find.byTooltip(s.chatStopping), findsOneWidget);
+          expect(find.byTooltip(s.chatStop), findsOneWidget);
+          expect(find.textContaining('${s.chatRunning} · '), findsOneWidget);
           expect(find.text(s.chatMessage), findsOneWidget);
 
           startSaved.complete();
           await tester.pumpAndSettle();
           expect(writes, ['new', 'stop', 'ended']);
+          expect(find.byType(SnackBar), findsNothing);
           if (claimed) {
-            expect(find.byTooltip(s.chatStopping), findsOneWidget);
+            expect(find.byTooltip(s.chatStop), findsOneWidget);
           } else {
             expect(agents.chat(id)?.state, ChatState.ended);
             expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-            expect(
-              find.textContaining('Starting…', findRichText: true),
-              findsNothing,
-            );
+            expect(find.textContaining('${s.chatFinished} · '), findsOneWidget);
           }
           await tester.pumpWidget(const SizedBox.shrink());
         },
@@ -3669,12 +3670,13 @@ void main() {
         await tester.tap(find.byTooltip(s.chatStartNow));
         await tester.pump();
         expect(commands.single['kind'], 'start');
+        expect(find.textContaining('${s.chatRunning} · '), findsOneWidget);
         await tester.tap(find.byTooltip(s.chatStop));
         await tester.pump();
         final unsupported = column == 'delivery_issue';
         final failed = errorCode != null && !unsupported;
         expect(
-          find.byTooltip(s.chatStopping),
+          find.byTooltip(s.chatStop),
           failed ? findsNothing : findsOneWidget,
         );
         expect(
@@ -3755,21 +3757,26 @@ void main() {
           final stop = find.byTooltip(s.chatInterrupt);
           await tester.tap(stop);
           await tester.pump();
-          final pending = find.byTooltip(s.chatStopping);
-          expect(stop, findsNothing);
-          expect(pending, findsOneWidget);
-          await tester.tap(pending, warnIfMissed: false);
+          final button = find.ancestor(
+            of: stop,
+            matching: find.byType(InkWell),
+          );
+          bool disabled() => tester.widget<InkWell>(button.first).onTap == null;
+          final working = find.textContaining('${s.chatRunning} · ');
+          expect(working, findsOneWidget);
+          expect(disabled(), isTrue);
+          await tester.tap(stop, warnIfMissed: false);
           expect(commands, ['interrupt']);
 
           saved.complete();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           if (accepted) {
-            expect(pending, findsOneWidget);
-            expect(find.byType(SnackBar), findsOneWidget);
+            expect(working, findsOneWidget);
+            expect(disabled(), isTrue);
+            expect(find.byType(SnackBar), findsNothing);
             expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
             expect(find.byIcon(Icons.schedule_rounded), findsNothing);
-            expect(stop, findsNothing);
             await tester.enterText(find.byType(TextField), 'Next message');
             await tester.pump();
             expect(find.byTooltip(s.chatSendNow), findsOneWidget);
@@ -3777,16 +3784,21 @@ void main() {
             if (outcome == 'finished') {
               feed.state.value = 'your_turn';
               await tester.pump();
-              expect(find.byTooltip(s.chatStopping), findsNothing);
+              expect(working, findsNothing);
+              expect(
+                find.textContaining('${s.agentWaiting} · '),
+                findsOneWidget,
+              );
+              expect(stop, findsNothing);
               expect(find.byTooltip(s.chatSendNow), findsOneWidget);
             } else {
               await tester.pump(const Duration(seconds: 10));
-              expect(find.byTooltip(s.chatStopping), findsNothing);
-              expect(stop, findsOneWidget);
+              expect(working, findsOneWidget);
+              expect(disabled(), isFalse);
             }
           } else {
             expect(find.text(s.chatStopRequestFailed), findsOneWidget);
-            expect(stop, findsOneWidget);
+            expect(disabled(), isFalse);
           }
           expect(commands, ['interrupt']);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -5334,7 +5346,7 @@ void main() {
             expect(chat.state, ChatState.waiting);
             expect(
               chatInfoLine(tester.element(draftField), chat).toPlainText(),
-              contains(s.chatAsked),
+              contains(s.chatRunning),
             );
           }
           // The upload advances to the next file with no chat screen open.
@@ -8883,8 +8895,7 @@ void main() {
             ..chats = const [];
         });
         await pump(tester, code, const AgentsScreen());
-        expect(find.textContaining('${s.chatHeld} · '), findsOneWidget);
-        expect(find.textContaining('${s.chatWaiting} · '), findsOneWidget);
+        expect(find.textContaining('${s.agentWaiting} · '), findsNWidgets(2));
       });
 
       testWidgets('moves a chat to another agent in ${S.names[code]}', (
@@ -9055,8 +9066,16 @@ void main() {
             ..chats = const []
             ..workers = const [];
         });
+        // Both profile headings follow the live turn ahead of the saved row.
+        feed.state.value = 'finished';
         await pump(tester, code, ChatProfileScreen(chat: 'c', feed: feed));
         await tester.pumpAndSettle();
+        final finished = find.text('${s.chatFinished} · Claude');
+        expect(finished, findsNWidgets(2));
+        feed.state.value = 'your_turn';
+        await tester.pump();
+        expect(finished, findsNothing);
+        expect(find.text('${s.agentWaiting} · Claude'), findsNWidgets(2));
         // Large: its name, when it began and where it runs; what is done
         // to it as tiles.
         expect(
@@ -9942,7 +9961,7 @@ void main() {
         expect(deleted, soon);
       });
 
-      testWidgets('tells ready chats from finished ones in ${S.names[code]}', (
+      testWidgets('shows three chat statuses in ${S.names[code]}', (
         tester,
       ) async {
         final s = S.forCode(code);
@@ -9982,17 +10001,26 @@ void main() {
             ..chats = const [];
         });
         await pump(tester, code, const AgentsScreen());
-        for (final word in [
-          s.chatIdle,
-          s.chatRunning,
-          s.chatFinished,
-          s.chatLimited,
-        ]) {
-          expect(find.textContaining('$word · '), findsOneWidget);
+        expect(find.textContaining('${s.chatRunning} · '), findsOneWidget);
+        expect(find.textContaining('${s.chatFinished} · '), findsOneWidget);
+        expect(find.textContaining('${s.agentWaiting} · '), findsNWidgets(4));
+        expect(find.text(s.chatLimited), findsOneWidget);
+        final context = tester.element(find.text('Alpha'));
+        for (final state in ChatState.values) {
+          final label = switch (state) {
+            ChatState.asked || ChatState.running => s.chatRunning,
+            ChatState.finished || ChatState.ended => s.chatFinished,
+            _ => s.agentWaiting,
+          };
+          expect(
+            chatInfoLine(
+              context,
+              chat('sample', 'Sample', state),
+            ).toPlainText(),
+            '$label · Claude',
+            reason: state.name,
+          );
         }
-        // A turn ended asking the user something waits for them, as a
-        // question asked does.
-        expect(find.textContaining('${s.chatAsking} · '), findsNWidgets(2));
         for (final (title, mark) in [
           ('Delta', find.byIcon(Icons.done_all_rounded)),
           ('Foxtrot', find.byType(LimitRing)),

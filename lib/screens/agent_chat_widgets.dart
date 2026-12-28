@@ -27,8 +27,6 @@ import '../widgets/popups.dart';
 import 'agent_labels.dart';
 import 'task_edit_screen.dart' show openTaskForm;
 
-/// The colour a chat's state is shown in, as quiet as the rest of the
-/// app's signals, the one asking for the user the loudest.
 /// What a logo stands on in [surface], built in [built], for its state
 /// mark's disc to be cut from: the surface's colour as set, made whole, as
 /// a glass's shows the ground through and the disc reads as that.
@@ -39,37 +37,40 @@ Color _groundOf(BuildContext context, Surface surface, Color built) =>
       colour: built,
     ).colour.withValues(alpha: 1);
 
+/// Keep the mark and label steady from the tap through the worker's reply.
+/// A question or a running turn heard live takes precedence over the queue.
+ChatState _displayState(Chat chat, ChatState? heard) {
+  final agents = Agents.instance;
+  if (heard == ChatState.asking || heard == ChatState.running) return heard!;
+  if (agents.sendStatus(chat) != null ||
+      (!chat.live && agents.pendingStart(chat.id) != null)) {
+    return ChatState.running;
+  }
+  return heard ?? chat.state;
+}
+
+String _stateName(S s, ChatState state) => switch (state) {
+  ChatState.asked || ChatState.running => s.chatRunning,
+  ChatState.finished || ChatState.ended => s.chatFinished,
+  ChatState.waiting ||
+  ChatState.idle ||
+  ChatState.asking ||
+  ChatState.yourTurn ||
+  ChatState.limited ||
+  ChatState.failed => s.agentWaiting,
+};
+
 Color _stateColour(AppPalette p, ChatState state) => switch (state) {
-  ChatState.asked => p.muted,
-  ChatState.waiting => p.faint,
-  ChatState.running => AppColors.holiday,
-  ChatState.asking => AppColors.overdue,
-  ChatState.idle => p.muted,
-  ChatState.finished => p.text,
-  ChatState.yourTurn => AppColors.overdue,
+  ChatState.asked || ChatState.running => AppColors.holiday,
+  ChatState.finished || ChatState.ended => p.text,
+  ChatState.waiting || ChatState.idle => p.faint,
+  ChatState.asking || ChatState.yourTurn => AppColors.overdue,
   ChatState.limited => AppColors.limit,
-  ChatState.ended => p.faint,
   ChatState.failed => AppColors.danger,
 };
 
-ChatSendStatus? _sendStatus(Chat chat, ChatState? heard) =>
-    heard == ChatState.running || heard == ChatState.asking
-    ? null
-    : Agents.instance.sendStatus(chat);
-
-ChatState _displayState(Chat chat, ChatState? heard) {
-  final state = heard ?? chat.state;
-  if (state == ChatState.waiting &&
-      Agents.instance.pendingStart(chat.id) != null) {
-    return ChatState.asked;
-  }
-  return state;
-}
-
-/// A chat's state at a glance, [size] across: a dot; a ring while it is
-/// ready and has done nothing yet, a dot with a tick cut out once a turn
-/// has finished, and an amber ring closing towards the reset while the
-/// account's usage limit holds it.
+/// Keep questions, failures, usage limits and offline workers recognizable
+/// beside the shared Waiting label.
 class ChatStateMark extends StatelessWidget {
   final Chat chat;
   final double size;
@@ -91,10 +92,7 @@ class ChatStateMark extends StatelessWidget {
   Widget _mark(BuildContext context, Widget? child) {
     final p = AppTheme.of(context);
     final agents = Agents.instance;
-    final sending = _sendStatus(chat, heard);
-    final state = sending == null
-        ? _displayState(chat, heard)
-        : ChatState.running;
+    final state = _displayState(chat, heard);
     final away = agents.away(chat) != null;
     final colour = away ? p.faint : _stateColour(p, state);
     // The marks below are drawn larger than the dot, to be read at all;
@@ -107,7 +105,7 @@ class ChatStateMark extends StatelessWidget {
         child: child,
       ),
     );
-    if (agents.checkingWorker(chat) && sending == null) {
+    if (agents.checkingWorker(chat)) {
       return SizedBox.square(
         dimension: size,
         child: CircularProgressIndicator(strokeWidth: 1.5, color: p.muted),
@@ -116,7 +114,23 @@ class ChatStateMark extends StatelessWidget {
     if (away) {
       return larger(
         1.8,
-        Icon(Icons.cloud_off_rounded, size: size * 1.8, color: colour),
+        Icon(
+          Icons.cloud_off_rounded,
+          size: size * 1.8,
+          color: colour,
+          semanticLabel: S.of(context).chatAway,
+        ),
+      );
+    }
+    if (state == ChatState.failed) {
+      return larger(
+        1.6,
+        Icon(
+          Icons.error_rounded,
+          size: size * 1.6,
+          color: colour,
+          semanticLabel: S.of(context).chatFailed,
+        ),
       );
     }
     if (state == ChatState.limited) {
@@ -132,7 +146,7 @@ class ChatStateMark extends StatelessWidget {
         ),
       );
     }
-    if (state == ChatState.finished) {
+    if (state == ChatState.finished || state == ChatState.ended) {
       // A double tick, as a message read: a ticked circle looked like the
       // mark of a picked chat (asked 2026-12-08).
       return larger(
@@ -157,24 +171,6 @@ class ChatStateMark extends StatelessWidget {
 /// ring, not a dot.
 bool _ring(ChatState state) =>
     state == ChatState.idle || state == ChatState.waiting;
-
-/// [chat]'s state in words; one waiting with no task waits for the user,
-/// and one whose computer is away is offline, whatever it last said.
-String _stateName(S s, Chat chat, ChatState state) =>
-    Agents.instance.away(chat) != null
-    ? s.chatAway
-    : switch (state) {
-        ChatState.asked => s.chatAsked,
-        ChatState.waiting => chat.taskUuid == null ? s.chatHeld : s.chatWaiting,
-        ChatState.running => s.chatRunning,
-        ChatState.asking => s.chatAsking,
-        ChatState.idle => s.chatIdle,
-        ChatState.finished => s.chatFinished,
-        ChatState.yourTurn => s.chatAsking,
-        ChatState.limited => s.chatLimited,
-        ChatState.ended => s.chatEnded,
-        ChatState.failed => s.chatFailed,
-      };
 
 /// "Claude · opus · desk": what runs it, and where; the computer only
 /// when there is more than one to tell apart.
@@ -486,7 +482,7 @@ class ChatListRow extends StatelessWidget {
     // Stopped at the limit: which, and when it resets, in the app's words
     // rather than the worker's.
     final note = chat.state == ChatState.limited
-        ? limitBrief(context, chat.usage)
+        ? limitBrief(context, chat.usage) ?? s.chatLimited
         : chat.note;
     final logo = ChatRowShape.logoOf(depth);
     final menu = onMenu;
@@ -812,14 +808,13 @@ class _UnreadBadge extends StatelessWidget {
   }
 }
 
-/// "Caldo · Waiting for you · Claude · opus": [chat]'s project in the
+/// "Caldo · Waiting · Claude · opus": [chat]'s project in the
 /// project's colour (with [project]), its state in the state's, then what
 /// runs it — in the list, and under its name in its head.
 TextSpan chatInfoLine(
   BuildContext context,
   Chat chat, {
   bool project = true,
-  String? status,
   ChatState? heard,
 }) {
   final s = S.of(context);
@@ -827,13 +822,11 @@ TextSpan chatInfoLine(
   final name = project ? chatProjectName(chat) : null;
   final away = Agents.instance.away(chat) != null;
   final checking = Agents.instance.checkingWorker(chat);
-  final state = _displayState(chat, heard);
-  final sending = _sendStatus(chat, heard);
-  final pending = status ?? (sending == null ? null : s.chatRunning);
-  final loud = !away && _loud.contains(state);
+  final state = away ? ChatState.waiting : _displayState(chat, heard);
+  final loud = _loud.contains(state);
   return TextSpan(
     children: [
-      if (name != null && pending == null)
+      if (name != null)
         TextSpan(
           text: '$name · ',
           style: TextStyle(
@@ -841,13 +834,11 @@ TextSpan chatInfoLine(
             fontWeight: FontWeight.w600,
           ),
         ),
-      if (!checking || pending != null)
+      if (!checking)
         TextSpan(
-          text: '${pending ?? _stateName(s, chat, state)} · ',
+          text: '${_stateName(s, state)} · ',
           style: TextStyle(
-            color: pending != null
-                ? p.muted
-                : (away ? p.faint : _stateColour(p, state)),
+            color: _stateColour(p, state),
             fontWeight: loud ? FontWeight.w600 : null,
           ),
         ),
