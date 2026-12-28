@@ -1923,8 +1923,8 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What a chat begun in [project] keeps of it: its name, colour, the
-  /// words written on it and its folders.
+  /// The current project's words for the local preview only. Openings
+  /// carry its ID so neither the server nor the outbox gets another copy.
   Map<String, Object?> snapshotOf(AgentProject project) {
     final parts = projectContextParts(
       name: project.name,
@@ -1971,9 +1971,10 @@ class Agents extends ChangeNotifier {
       projects
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  /// Project [id] saved as given, or a new one without [id].
+  /// An open form may outlive several agent edits. Skip untouched info
+  /// and guard an intentional replacement with the version on screen.
   Future<AgentProject> saveProject({
-    String? id,
+    AgentProject? original,
     required String name,
     String? colour,
     String context = '',
@@ -1984,18 +1985,40 @@ class Agents extends ChangeNotifier {
     final fields = {
       'name': name,
       'colour': colour,
-      'context': context,
-      // Left out unless given: a server from before has no such column.
+      if (original == null || original.context.trim() != context)
+        'context': context,
       'instructions': ?instructions,
       'sources': sources,
-      // Kept with the version if [context] changed; else the server keeps
-      // who changed it last.
       'changed_by': by,
     };
-    final query = id == null
-        ? _client!.from('agent_projects').insert(fields)
-        : _client!.from('agent_projects').update(fields).eq('id', id);
-    final saved = AgentProject.fromJson(await query.select().single());
+    return _writeProject(original, fields);
+  }
+
+  Future<AgentProject> _writeProject(
+    AgentProject? original,
+    Map<String, Object?> fields,
+  ) async {
+    final client = _client!;
+    final owner = client.auth.currentUser?.id;
+    final table = client.from('agent_projects');
+    final Map<String, dynamic>? row;
+    if (original == null) {
+      row = await table.insert(fields).select().single();
+    } else {
+      var update = table.update(fields).eq('id', original.id);
+      if (fields.containsKey('context')) {
+        update = update.eq('version', original.version);
+      }
+      row = (await update.select()).singleOrNull;
+    }
+    if (!identical(client, _client) || client.auth.currentUser?.id != owner) {
+      throw StateError('The account changed.');
+    }
+    if (row == null) {
+      await refreshProject(original!.id);
+      throw StateError(S.current.launchChanged);
+    }
+    final saved = AgentProject.fromJson(row);
     projects = _byName([
       for (final p in projects)
         if (p.id != saved.id) p,
@@ -2013,14 +2036,7 @@ class Agents extends ChangeNotifier {
     String info, {
     String by = 'app',
   }) async {
-    await saveProject(
-      id: project.id,
-      name: project.name,
-      colour: project.colour,
-      context: info.trim(),
-      sources: project.sources,
-      by: by,
-    );
+    await _writeProject(project, {'context': info.trim(), 'changed_by': by});
     await retuneProject(project.id);
   }
 
@@ -2028,19 +2044,7 @@ class Agents extends ChangeNotifier {
   /// told to its chats as its info is.
   Future<void> setProjectInstructions(AgentProject project, String text) async {
     // Only them: its info may have been changed by an agent since read.
-    final row = await _client!
-        .from('agent_projects')
-        .update({'instructions': text.trim()})
-        .eq('id', project.id)
-        .select()
-        .single();
-    final saved = AgentProject.fromJson(row);
-    projects = _byName([
-      for (final p in projects)
-        if (p.id != saved.id) p,
-      saved,
-    ]);
-    notifyListeners();
+    await _writeProject(project, {'instructions': text.trim()});
     await retuneProject(project.id);
   }
 
@@ -2556,10 +2560,7 @@ class Agents extends ChangeNotifier {
       // folders in it; left out for the rest, so a server without the
       // columns still starts them.
       if (ownFolder) 'workspace': <String, Object?>{},
-      if (project != null) ...{
-        'project_id': project.id,
-        'project': snapshotOf(project),
-      },
+      'project_id': ?project?.id,
       'permission': permission,
       'plugins': plugins,
       'skills': skills,
@@ -2655,19 +2656,27 @@ class Agents extends ChangeNotifier {
         files.isEmpty) {
       await box.save(ChatPost.waiting(made, pendingPolicy, options));
       if (!box.active) throw StateError('The account changed.');
-      final shown = _showOpening(made, files);
+      final shown = _showOpening(made, files, project: project);
       box.flush();
       return shown;
     }
     if (pendingPolicy != null) throw StateError('The account changed.');
-    final shown = _showOpening(made, files);
+    final shown = _showOpening(made, files, project: project);
     _make(id);
     return shown;
   }
 
-  Chat _showOpening(Map<String, Object?> made, List<Attachment> files) {
+  Chat _showOpening(
+    Map<String, Object?> made,
+    List<Attachment> files, {
+    AgentProject? project,
+  }) {
     final id = made['id'] as String;
     final row = _openings.stage(made, files);
+    if (project != null) {
+      row['project_name'] = project.name;
+      row['project_colour'] = project.colour;
+    }
     // Known here, none or some: its opening shows the moment its chat
     // opens, not a read later — by which its worker may have begun it,
     // and an opening begun is no longer shown as held. Named as
@@ -2782,7 +2791,15 @@ class Agents extends ChangeNotifier {
   }
 
   void _shown(String chat, Map<String, dynamic> row) {
-    if (!_chatRows.containsKey(chat)) return;
+    final prior = _chatRows[chat];
+    if (prior == null) return;
+    if (row['project_id'] != null &&
+        row['project_id'] == prior['project_id'] &&
+        !row.containsKey('project') &&
+        !row.containsKey('project_name')) {
+      row['project_name'] = prior['project_name'];
+      row['project_colour'] = prior['project_colour'];
+    }
     _chatRows[chat] = row;
     if (_talking.containsKey(chat)) _rememberChat(chat);
     final changed = _chatFromRow(row);

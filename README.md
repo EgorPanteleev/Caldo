@@ -213,6 +213,14 @@ Open the chat’s settings and tap **Project**. Pick a project or **None**. The 
 
 Apply `20270102021000_chat_project.sql` before updating the app. The `set_chat_project` function saves the family’s project and queues settings updates together. The existing worker handles those updates.
 
+### Shared project context
+
+Chats and task assignments send a project ID. The worker resolves the current folders when creating a workspace and reads the shared instructions and info at launch. Chat instructions and notes remain separate. Deleting a project freezes one read-only copy of its last shared context for the remaining chats. Moving or deleting the last chat releases that copy.
+
+For rollout, upgrade **every worker first** to a version that resolves folders by project ID. Then apply `20270102023000_edit_project_info.sql` and `20270102024000_shared_project_context.sql` in order before distributing the app. Older workers depend on embedded folder choices. The second migration removes embedded snapshots from linked chats and preserves already detached snapshots in owner-scoped archives. Back up the database before migrating if historical per-chat copies are needed.
+
+Agents can edit an exact passage with `update_project_info`. The server checks it against the current text under a row lock. For a conflict, read `project_info` again, then reapply the relevant edit. Whole replacements require the version read. Project history retains the last 20 entries.
+
 ### Project repositories and worker folders
 
 Update the worker on each computer before using portable sources. Open **Agents → ⋮ → Projects** or use **Edit projects** in the desktop sidebar. Choose a project and enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.

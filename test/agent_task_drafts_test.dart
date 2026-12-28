@@ -180,9 +180,9 @@ void main() {
             model: changed('model') ? 'other' : null,
             ownFolder: !changed('workspace'),
             project: AgentProject(
-              id: 'project',
+              id: changed('project') ? 'different' : 'project',
               name: 'Project',
-              instructions: changed('project') ? 'different' : 'initial',
+              instructions: accepted.isEmpty ? 'initial' : 'newer',
             ),
           );
       await expectLater(publish(waiting: false), throwsStateError);
@@ -217,6 +217,7 @@ void main() {
       expect(chat.permission, changed('permission') ? 'read' : 'full');
       expect(drafts.rows, isEmpty);
       expect(agents.chats.length, change == 'none' ? 1 : 2);
+      expect(accepted[original]!.containsKey('project'), isFalse);
       expect(accepted[original]!['permission'], 'full');
       expect(accepted[original]!['prompt'], 'Role opening\n\nWrite a plan');
       expect(requests, [

@@ -301,7 +301,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     setState(() => _saving = true);
     try {
       final saved = await _agents.saveProject(
-        id: widget.project?.id,
+        original: widget.project,
         name: _name.text.trim(),
         colour: _colour,
         context: _context.text.trim(),

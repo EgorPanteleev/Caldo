@@ -99,18 +99,17 @@ class ChatOpenings {
       identical(opening.client, currentClient()) &&
       opening.client?.auth.currentUser?.id == opening.user;
 
-  // The project snapshot can be tens of kilobytes. Only a duplicate
-  // needs the full stored opening for comparison.
+  // Older queued openings can still contain a project snapshot.
   Future<Map<String, dynamic>> _insert(
     SupabaseClient client,
     Map<String, Object?> fields,
   ) async {
     final saved = await client
         .from('chats')
-        .insert(fields)
+        .insert(Map.of(fields)..remove('project'))
         .select('state, created_at, updated_at')
         .single();
-    return {...fields, ...saved};
+    return {...fields, ...saved}..remove('project');
   }
 
   /// Wait for confirmation before replacing a local task. A lost response
@@ -142,13 +141,13 @@ class ChatOpenings {
     }
   }
 
-  /// Compare every submitted field, including nested project and rule data.
+  /// Compare every submitted field, including the project ID and rule data.
   /// Optional columns still matter when a retry removes a previous choice.
   static bool _sameDraft(Map<String, Object?> made, Map<String, dynamic> row) {
     const defaults = <String, Object?>{
       'workspace': null,
       'project_id': null,
-      'project': null,
+      'project_archive_id': null,
       'rules': [],
       'roles': [],
       'allow_sets': [],
@@ -162,7 +161,7 @@ class ChatOpenings {
       'carry_on': false,
     };
     const equality = DeepCollectionEquality();
-    final expected = {...defaults, ...made};
+    final expected = {...defaults, ...made}..remove('project');
     final accepted = {...defaults, ...row};
     return expected.entries.every(
       (e) => equality.equals(e.value, accepted[e.key]),

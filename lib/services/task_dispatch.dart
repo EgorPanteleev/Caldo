@@ -107,7 +107,7 @@ class TaskDispatchDelivery {
         final result = await opening.client.rpc(
           'dispatch_task_chat',
           params: {
-            'p_chat': request.chat,
+            'p_chat': Map.of(request.chat)..remove('project'),
             'p_label': request.label,
             'p_completed_at': request.completedAt,
             'p_tick_mark': request.tickMark,
