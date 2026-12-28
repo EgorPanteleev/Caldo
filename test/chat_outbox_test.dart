@@ -218,6 +218,73 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  testWidgets('a saved restart remains stoppable after leaving and reopening', (
+    tester,
+  ) async {
+    final s = S.forCode('en');
+    await showEnded(tester);
+    await tester.tap(find.byTooltip(s.chatStartNow));
+    await tester.pump();
+    final restart = jsonDecode(controls.single) as Map;
+    expect(restart['kind'], 'start');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await showEnded(tester);
+    expect(find.byTooltip(s.chatStartNow), findsNothing);
+    expect(find.textContaining('${s.chatRunning} · '), findsOneWidget);
+    await tester.tap(find.byTooltip(s.chatStop));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(controls.last)['data'], 'startup/${restart['key']}');
+    expect(agents.pendingStart('ended'), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reopening cannot extend the restart retry delay', (
+    tester,
+  ) async {
+    final s = S.forCode('en');
+    await showEnded(tester);
+    await tester.tap(find.byTooltip(s.chatStartNow));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 8));
+    await showEnded(tester);
+    expect(find.byTooltip(s.chatStop), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byTooltip(s.chatStartNow), findsOneWidget);
+    expect(controls, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test(
+    'a restart waits for worker activity across a rename and a second tap',
+    () async {
+      await agents.again('ended', key: 'first');
+      void update(String state) => agents.heard(
+        'chats',
+        PostgresChangePayload(
+          schema: 'public',
+          table: 'chats',
+          commitTimestamp: DateTime.now(),
+          eventType: PostgresChangeEvent.update,
+          newRecord: {
+            'id': 'ended',
+            'state': state,
+            'title': 'Renamed',
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          oldRecord: const {},
+          errors: null,
+        ),
+      );
+      update('ended');
+      await agents.again('ended', key: 'second');
+      expect(controls, hasLength(1));
+      expect(agents.pendingRestartKey('ended'), 'first');
+      update('running');
+      expect(agents.pendingStart('ended'), isNull);
+    },
+  );
+
   testWidgets(
     'Back before the inbox reply still wakes a stopped chat once and Stop targets that restart',
     (tester) async {

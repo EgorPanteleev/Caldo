@@ -59,6 +59,15 @@ class _FirstMessageTitle {
   String? get text => sent ?? pending.values.firstOrNull;
 }
 
+class _Start {
+  final String? restartKey;
+  ChatStatusMark? before;
+  late final Future<bool> write;
+  Timer? retry;
+
+  _Start(this.restartKey, this.before);
+}
+
 /// Owns ordered submission, optimistic echoes and send status. A UI feed
 /// can disappear while a send is pending, then replay an unacknowledged line.
 class ChatSendQueue {
@@ -78,7 +87,7 @@ class ChatSendQueue {
 
   final _sends = <String, Future<void>>{};
   final _direct = <_Owner, Future<void>>{};
-  final _starts = <_Owner, ({Future<bool> write, String? restartKey})>{};
+  final _starts = <_Owner, _Start>{};
   // At most three UTF-8 bytes per UTF-16 unit, within the worker's 2 KiB
   // grouping limit. Leave a single larger paste intact.
   static const _keyUnits = 2048 ~/ 3;
@@ -175,6 +184,14 @@ class ChatSendQueue {
     final client = currentClient();
     if (client == null) return;
     final owner = (client, client.auth.currentUser?.id, chat);
+    final start = _starts[owner];
+    if (start case _Start(before: final before?)) {
+      if (mark.reportsStateAfter(before)) {
+        _finishStart(owner, start);
+      } else if (mark.updatedAt.isAfter(before.updatedAt)) {
+        start.before = mark;
+      }
+    }
     final waiting = _awaitingTurn[owner];
     if (waiting == null) return;
     waiting.removeWhere((_, before) => mark.reportsStateAfter(before));
@@ -218,6 +235,7 @@ class ChatSendQueue {
   }
 
   void forget(String chat) {
+    _discardStarts((owner) => owner.$3 == chat);
     _unheard.remove(chat);
     _awaitingTurn.removeWhere((owner, _) => owner.$3 == chat);
     _firstTitles.removeWhere((owner, _) => owner.$3 == chat);
@@ -226,6 +244,7 @@ class ChatSendQueue {
   void retireOtherAccounts() {
     final client = currentClient();
     final user = client?.auth.currentUser?.id;
+    _discardStarts((owner) => owner.$1 != client || owner.$2 != user);
     _awaitingTurn.removeWhere(
       (owner, _) => owner.$1 != client || owner.$2 != user,
     );
@@ -249,27 +268,63 @@ class ChatSendQueue {
 
   String? pendingRestartKey(String chat) => _pendingStart(chat)?.restartKey;
 
-  ({Future<bool> write, String? restartKey})? _pendingStart(String chat) {
+  _Start? _pendingStart(String chat) {
     final client = currentClient();
     if (client == null) return null;
     return _starts[(client, client.auth.currentUser?.id, chat)];
+  }
+
+  void _discardStarts(bool Function(_Owner) discard) {
+    _starts.removeWhere((owner, start) {
+      if (!discard(owner)) return false;
+      start.retry?.cancel();
+      return true;
+    });
+  }
+
+  void _finishStart(_Owner owner, _Start start) {
+    if (_starts[owner] != start) return;
+    start.retry?.cancel();
+    _starts.remove(owner);
+    _changes.value++;
+  }
+
+  void stopRestart(String chat, String key) {
+    final client = currentClient();
+    if (client == null) return;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    final start = _starts[owner];
+    if (start != null && start.restartKey == key) _finishStart(owner, start);
   }
 
   Future<bool> start(
     String chat,
     Future<bool> Function() release, {
     String? restartKey,
+    ChatStatusMark? before,
   }) {
     final client = currentClient()!;
     final owner = (client, client.auth.currentUser?.id, chat);
     if (_starts[owner] case final existing?) return existing.write;
-    final write = release().whenComplete(() {
-      _starts.remove(owner);
-      _changes.value++;
-    });
-    _starts[owner] = (write: write, restartKey: restartKey);
+    final start = _Start(restartKey, before);
+    start.write = release()
+        .then((saved) {
+          // Start changes the chat row immediately. A restart only writes
+          // the inbox, so keep its Stop target until the worker responds.
+          if (saved && restartKey != null && _starts[owner] == start) {
+            start.retry = Timer(
+              const Duration(seconds: 10),
+              () => _finishStart(owner, start),
+            );
+          }
+          return saved;
+        })
+        .whenComplete(() {
+          if (start.retry == null) _finishStart(owner, start);
+        });
+    _starts[owner] = start;
     _changes.value++;
-    return write;
+    return start.write;
   }
 
   void _track(String chat, Future<void> sent) {

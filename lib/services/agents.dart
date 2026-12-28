@@ -995,6 +995,28 @@ class Agents extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> _chatRows = {};
   final Map<String, Map<String, dynamic>> _workerRows = {};
 
+  // The list and the first message's Realtime echo can still be on
+  // their way when Start returns. A waiting row predating that transition
+  // must not put Start back on the screen.
+  bool _predatesStart(ChatListRow row) {
+    final state = row['state'];
+    if (state != 'waiting' && state != 'ended' && state != 'failed') {
+      return false;
+    }
+    final id = row['id'];
+    final current = _chatRows[id];
+    if (current == null ||
+        state == current['state'] ||
+        _unmade.containsKey(id)) {
+      return false;
+    }
+    final at = DateTime.tryParse('${row['updated_at']}');
+    final known = DateTime.tryParse('${current['updated_at']}');
+    // Worker recovery can end a chat without changing its activity time.
+    if (at == null || known == null) return state == 'waiting';
+    return state == 'waiting' ? !at.isAfter(known) : at.isBefore(known);
+  }
+
   /// A chat or worker changed, as realtime tells it: put in place from what
   /// came with it. Every change used to read every worker and two hundred
   /// whole chats again, in every app watching — on each heartbeat and each
@@ -1022,7 +1044,10 @@ class Agents extends ChangeNotifier {
         }
         rows.remove(id);
       } else {
-        if (isChat) _history.changed(id, row);
+        if (isChat) {
+          if (_predatesStart(row)) return;
+          _history.changed(id, row);
+        }
         // An update of a row not read yet may omit fields that did not change.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
           return _watch.refreshSoon();
@@ -1529,13 +1554,15 @@ class Agents extends ChangeNotifier {
         readHistory(),
       ).wait;
       if (!current()) return;
+      ChatListRow latest(ChatListRow row) =>
+          _predatesStart(row) ? _chatRows[row['id']]! : row;
       final head = {
         for (final row in [...rows.recent, ...rows.open])
-          if (!forgotten.contains(row['id'])) row['id'] as String: row,
+          if (!forgotten.contains(row['id'])) row['id'] as String: latest(row),
       };
       final found = {
         for (final row in history ?? const <ChatListRow>[])
-          row['id'] as String: row,
+          row['id'] as String: latest(row),
       };
       for (final MapEntry(key: id, value: was) in checked.entries) {
         if (forgotten.contains(id)) continue;
@@ -3074,6 +3101,7 @@ class Agents extends ChangeNotifier {
     }
 
     if (targeted) {
+      _sendQueue.stopRestart(chat, restartKey);
       // A restart command may commit before its reply reaches the app.
       // Keep this cancellation out of ordinary inbox order so it cannot
       // be consumed ahead of the start it targets.
@@ -3204,6 +3232,7 @@ class Agents extends ChangeNotifier {
         chat,
         () => _in(chat, 'start', key: restart).then((_) => true),
         restartKey: restart,
+        before: this.chat(chat)?._statusMark,
       );
       return;
     }
@@ -3248,24 +3277,41 @@ class Agents extends ChangeNotifier {
     if (!active()) throw StateError('The account changed.');
     // Keep the opening and any newer Realtime edits already on this device.
     final known = _chatRows[chat];
-    final rows = await client
-        .from('chats')
-        .update({'state': 'new'})
-        .eq('id', chat)
-        .eq('state', 'waiting')
-        .select(known == null ? '*' : 'state, updated_at');
-    final saved = rows.firstOrNull;
-    if (saved == null) return false;
+    ChatListRow? saved;
+    try {
+      final rows = await client
+          .from('chats')
+          .update({'state': 'new'})
+          .eq('id', chat)
+          .eq('state', 'waiting')
+          .select(known == null ? '*' : 'state, updated_at');
+      saved = rows.firstOrNull;
+    } catch (error) {
+      if (!temporaryChatError(error)) rethrow;
+    }
+    // A lost reply or another device starting first can leave us with
+    // no acknowledgement. Check the row without replaying Start.
+    if (saved == null &&
+        active() &&
+        this.chat(chat)?.state == ChatState.waiting) {
+      saved = await client
+          .from('chats')
+          .select(known == null ? '*' : 'state, updated_at, session, note')
+          .eq('id', chat)
+          .maybeSingle();
+    }
     // Realtime may have already shown the worker claiming the chat.
-    if (!active() || this.chat(chat)?.state != ChatState.waiting) return true;
-    final row = {...?_chatRows[chat] ?? known, ...saved};
-    _chatRows[chat] = row;
-    final started = _chatFromRow(row);
-    chats = Chat.listOrder([
-      for (final c in chats)
-        if (c.id == chat) started else c,
-    ]);
-    notifyListeners();
+    final current = this.chat(chat);
+    if (!active() || current == null) return saved != null;
+    if (current.state == ChatState.waiting) {
+      if (saved == null || saved['state'] == 'waiting') return false;
+      final row = {...?_chatRows[chat] ?? known, ...saved};
+      _chatRows[chat] = row;
+      _replaceChat(chat, _chatFromRow(row));
+    }
+    _history.visit(chat);
+    _rememberChat(chat);
+    if (current.state == ChatState.waiting) notifyListeners();
     return true;
   }
 

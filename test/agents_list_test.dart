@@ -54,6 +54,9 @@ void main() {
   Completer<void>? chatsHeld;
   Completer<void>? historyHeld;
   Completer<void>? insertHeld;
+  Completer<void>? startHeld;
+  var waiting = false;
+  String? startReadback;
   Completer<bool>? deleteHeld;
   final deletes = <String>[];
   Completer<void>? accountsHeld;
@@ -95,7 +98,7 @@ void main() {
     for (var i = 0; i < latest; i++)
       _chat(
         i == 0 ? 'new' : 'new${i.toString().padLeft(3, '0')}',
-        state: 'finished',
+        state: waiting && i == 0 ? 'waiting' : 'finished',
         at: recentAt,
       ),
   ];
@@ -107,6 +110,9 @@ void main() {
     chatsHeld = null;
     historyHeld = null;
     insertHeld = null;
+    startHeld = null;
+    waiting = false;
+    startReadback = null;
     deleteHeld = null;
     deletes.clear();
     accountsHeld = null;
@@ -126,6 +132,31 @@ void main() {
         final path = request.url.path;
         final query = request.url.queryParameters;
         if (path == '/rest/v1/chats') {
+          if (request.method == 'PATCH') {
+            expect(query['state'], 'eq.waiting');
+            expect(jsonDecode(request.body)['state'], 'new');
+            await startHeld?.future;
+            if (startReadback == 'running') {
+              throw http.ClientException('Lost reply');
+            }
+            return http.Response(
+              jsonEncode([
+                if (startReadback == null)
+                  {'state': 'new', 'updated_at': reconnectAt},
+              ]),
+              200,
+              request: request,
+            );
+          }
+          if (query['id'] == 'eq.new' && startReadback != null) {
+            return http.Response(
+              jsonEncode([
+                {'state': startReadback, 'updated_at': reconnectAt},
+              ]),
+              200,
+              request: request,
+            );
+          }
           if (request.method == 'DELETE') {
             deletes.add(query['id']!);
             if (await deleteHeld?.future == false) {
@@ -505,6 +536,100 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(ready(), isTrue);
+  }
+
+  test(
+    'Start after leaving a chat survives a delayed list and Realtime',
+    () async {
+      latest = 1;
+      waiting = true;
+      final agents = Agents.instance;
+      await agents.load();
+      final feed = agents.talk('new');
+      startHeld = Completer<void>();
+      final start = agents.startNow('new');
+      feed.dispose();
+      asked.clear();
+      chatsHeld = Completer<void>();
+      final refresh = agents.load();
+      await waitForList(() => chatQueries().any((q) => q.containsKey('limit')));
+      startHeld!.complete();
+      expect(await start, isTrue);
+      expect(agents.chat('new')?.state, ChatState.asked);
+      chatsHeld!.complete();
+      await refresh;
+      expect(agents.chat('new')?.state, ChatState.asked);
+
+      agents.heard(
+        'chats',
+        _change(PostgresChangeEvent.update, row: recent().single),
+      );
+      expect(agents.chat('new')?.state, ChatState.asked);
+      agents.heard(
+        'chats',
+        _change(
+          PostgresChangeEvent.update,
+          row: {'id': 'new', 'state': 'running', 'session': 'claimed'},
+        ),
+      );
+      expect(agents.chat('new')?.state, ChatState.running);
+    },
+  );
+
+  test('Start updates the saved chat even when its feed has closed', () async {
+    latest = 1;
+    waiting = true;
+    final cache = await openChatCache();
+    final owner = chatCacheOwner(client)!;
+    final agents = Agents.instance;
+    await agents.load();
+    final feed = agents.talk('new');
+    final start = agents.startNow('new');
+    feed.dispose();
+    expect(await start, isTrue);
+    expect(
+      Chat.fromJson((await cache.readChats(owner)).single).state,
+      ChatState.asked,
+    );
+  });
+
+  test(
+    'a restarted chat ignores an old exit but accepts worker recovery',
+    () async {
+      latest = 1;
+      final agents = Agents.instance;
+      await agents.load();
+      void update(String state, String time) => agents.heard(
+        'chats',
+        _change(
+          PostgresChangeEvent.update,
+          row: _chat('new', state: state, at: time),
+        ),
+      );
+      update('running', reconnectAt);
+      update('ended', recentAt);
+      expect(agents.chat('new')?.state, ChatState.running);
+      update('ended', reconnectAt);
+      expect(agents.chat('new')?.state, ChatState.ended);
+    },
+  );
+
+  for (final state in [ChatState.running, ChatState.waiting]) {
+    test(
+      'an unconfirmed Start checks for ${state.name} without sending twice',
+      () async {
+        latest = 1;
+        waiting = true;
+        final agents = Agents.instance;
+        await agents.load();
+        asked.clear();
+        startReadback = state.name;
+        expect(await agents.startNow('new'), state == ChatState.running);
+        expect(agents.chat('new')?.state, state);
+        expect(agents.pendingStart('new'), isNull);
+        expect(chatQueries().map((q) => q['state']), ['eq.waiting', null]);
+      },
+    );
   }
 
   test(
