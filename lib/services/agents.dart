@@ -36,6 +36,7 @@ import 'chat_outbox.dart';
 import 'chat_policy.dart';
 import 'chat_send_queue.dart';
 import 'chat_uploads.dart';
+import 'chat_transfer.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
@@ -2720,7 +2721,7 @@ class Agents extends ChangeNotifier {
               chat,
               files,
               copies: copies,
-              onUploaded: uploaded,
+              progress: uploaded,
             ),
     );
     _uploads.sending(client, chat, files, sent);
@@ -3463,7 +3464,7 @@ class Agents extends ChangeNotifier {
 
   Listenable get sendChanges => _sendQueue.changes;
 
-  ValueListenable<int?>? uploadOf(String chat, String itemId) =>
+  ChatUpload? uploadOf(String chat, String itemId) =>
       _sendQueue.uploadOf(chat, itemId);
 
   ChatSendStatus? sendStatus(Chat chat) {

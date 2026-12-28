@@ -8,6 +8,7 @@ import 'package:caldo/services/agents.dart' show LaterLine;
 import 'package:caldo/services/chat_openings.dart';
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/services/chat_uploads.dart';
+import 'package:caldo/services/chat_transfer.dart';
 import 'package:caldo/services/chat_send_queue.dart';
 import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatInput, ChatItem;
@@ -29,7 +30,7 @@ class _Uploads extends ChatUploads {
     String chat,
     List<Attachment> files, {
     Future<void>? copies,
-    void Function(int completed)? onUploaded,
+    ChatUpload? progress,
   }) async {
     if (++uploads == 1) throw StateError('Upload failed after staging');
     return [
@@ -527,8 +528,9 @@ void main() {
           ChatInput(chat: 'chat', kind: 'line', key: key, files: files),
           before: mark,
           prepare: (uploaded) async {
+            uploaded.value = 0;
             await gate.future;
-            uploaded(1);
+            uploaded.value = 1;
             return files;
           },
         );

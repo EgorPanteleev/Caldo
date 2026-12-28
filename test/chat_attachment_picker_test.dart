@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_transfer.dart';
+import 'package:caldo/widgets/chat_video.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -376,6 +379,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(browsed, isTrue);
     expect(find.text(s.attachmentGallery), findsOne);
+  });
+
+  testWidgets('chat video waits for a complete download before playing', (
+    tester,
+  ) async {
+    final oldPlatform = VideoPlayerPlatform.instance;
+    final player = _GalleryPlayer();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final file = Completer<File>();
+    ChatTransfer? transfer;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: Scaffold(
+          body: ChatVideo(
+            name: 'clip.mp4',
+            label: null,
+            upload: null,
+            download: () => transfer,
+            read: () {
+              transfer = ChatTransfer()..value = (bytes: 2048, total: 4096);
+              return file.future;
+            },
+            idle: const Text('Play'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Play'));
+    await tester.pump();
+    expect(find.text('2.0 KB / 4.0 KB'), findsOneWidget);
+    expect(player.source, isNull);
+    transfer!.finish();
+    transfer = null;
+    file.complete(File('/cache/chat-photos/clip'));
+    await tester.pumpAndSettle();
+    expect(player.source?.uri, 'file:///cache/chat-photos/clip');
+    expect(player.played, isTrue);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(player.disposed, isTrue);
+    expect(find.text('Play'), findsOneWidget);
   });
 
   testWidgets('a private recording plays from disk without a gallery preview', (

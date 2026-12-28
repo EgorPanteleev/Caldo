@@ -14,6 +14,7 @@ Future<void> showPhotoViewer(
   BuildContext context, {
   required FutureOr<ImageProvider> Function() image,
   ImageProvider? preview,
+  Widget? Function()? loading,
   double? previewSide,
   required String name,
   String caption = '',
@@ -31,6 +32,7 @@ Future<void> showPhotoViewer(
       backgroundColor: Colors.black,
       child: _PhotoViewer(
         image: image,
+        loading: loading,
         preview: preview,
         previewSide: previewSide,
         name: name,
@@ -212,6 +214,7 @@ class _PhotoViewer extends StatefulWidget {
   final FutureOr<ImageProvider> Function() image;
   final ImageProvider? preview;
   final double? previewSide;
+  final Widget? Function()? loading;
   final String name;
   final String caption;
   final String? time;
@@ -221,6 +224,7 @@ class _PhotoViewer extends StatefulWidget {
     required this.image,
     required this.preview,
     required this.previewSide,
+    required this.loading,
     required this.name,
     required this.caption,
     required this.time,
@@ -246,6 +250,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
           children: [
             PhotoViewport(
               image: widget.image,
+              loading: widget.loading,
               preview: widget.preview,
               previewSide: widget.previewSide,
               name: widget.name,
@@ -314,6 +319,7 @@ class PhotoViewport extends StatefulWidget {
   final FutureOr<ImageProvider> Function() image;
   final ImageProvider? preview;
   final double? previewSide;
+  final Widget? Function()? loading;
   final String name;
   final VoidCallback? onTap;
 
@@ -322,6 +328,7 @@ class PhotoViewport extends StatefulWidget {
     required this.image,
     this.preview,
     this.previewSide,
+    this.loading,
     required this.name,
     this.onTap,
   });
@@ -444,29 +451,32 @@ class _PhotoViewportState extends State<PhotoViewport>
             excludeFromSemantics: true,
             errorBuilder: (_, _, _) => const SizedBox.shrink(),
           ),
-        DecoratedBox(
-          decoration: const BoxDecoration(
-            color: Color(0xD929292B),
-            shape: BoxShape.circle,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: failed
-                ? Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white70,
-                    size: 22,
-                    semanticLabel: S.of(context).attachmentReadFailed,
-                  )
-                : const SizedBox.square(
-                    dimension: 22,
-                    child: CircularProgressIndicator(
+        if ((failed ? null : widget.loading?.call()) case final Widget overlay)
+          Positioned.fill(child: overlay)
+        else
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              color: Color(0xD929292B),
+              shape: BoxShape.circle,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: failed
+                  ? Icon(
+                      Icons.broken_image_outlined,
                       color: Colors.white70,
-                      strokeWidth: 2,
+                      size: 22,
+                      semanticLabel: S.of(context).attachmentReadFailed,
+                    )
+                  : const SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white70,
+                        strokeWidth: 2,
+                      ),
                     ),
-                  ),
+            ),
           ),
-        ),
       ],
     );
   }

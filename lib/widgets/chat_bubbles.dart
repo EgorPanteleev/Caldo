@@ -1,7 +1,7 @@
+import 'dart:io';
 import 'dart:math' show max;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -9,10 +9,14 @@ import '../l10n/strings.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import '../presentation/transcript_layout.dart';
 import '../services/chat_photos.dart';
+import '../services/chat_transfer.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
+import '../utils/platform.dart';
 import 'chat_bubble_frame.dart';
+import 'chat_transfer_overlay.dart';
+import 'chat_video.dart';
 import 'desk.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
@@ -20,7 +24,9 @@ import 'surface_box.dart';
 
 /// The photo cache and reader supplied by the bubble's host.
 typedef ChatBubbleMedia = ({
-  Future<ChatPhoto> Function(String key, {bool refresh}) load,
+  Future<ChatPhoto> Function(String key, {bool refresh, int? bytes}) load,
+  ChatTransfer? Function(String key) download,
+  Future<File> Function(String key, int? bytes) video,
   ChatPhoto? Function(String key) known,
 });
 
@@ -149,7 +155,7 @@ class OutgoingChatBubble extends StatelessWidget {
   final BubbleGroup group;
   final String text;
   final Object? files;
-  final ValueListenable<int?>? uploaded;
+  final ChatUpload? uploaded;
   final ChatBubbleMedia media;
   final Object? sender;
   final ChatSendLift? lift;
@@ -484,7 +490,7 @@ class _RenderStampLayout extends RenderBox
 class ChatAttachments extends StatelessWidget {
   final ChatBubbleMedia media;
   final List files;
-  final ValueListenable<int?>? uploaded;
+  final ChatUpload? uploaded;
   final bool right;
 
   /// Start the attachment stack at the left of the conversation.
@@ -541,6 +547,8 @@ class ChatAttachments extends StatelessWidget {
 
   Widget _attachments(BuildContext context, int? completed) {
     final s = S.of(context);
+    ChatTransfer? transfer(int index) =>
+        completed == index ? uploaded?.transfer : null;
     String? label(int index) {
       if (completed == null) return null;
       if (completed == files.length) {
@@ -570,6 +578,8 @@ class ChatAttachments extends StatelessWidget {
                     key: ValueKey((i, file['key'])),
                     media: media,
                     object: file['key'],
+                    bytes: file['size'] is int ? file['size'] : null,
+                    transfer: transfer(i),
                     upload: label(i),
                     name: '${file['name']}',
                     shape: ChatFiles.shapeIn(file),
@@ -582,6 +592,26 @@ class ChatAttachments extends StatelessWidget {
                     stamp: stamp && identical(file, files.last),
                     onActions: onActions,
                     holdForMenu: holdForMenu,
+                  )
+                : file['key'] is String &&
+                      '${file['mime']}'.startsWith('video/')
+                ? ChatVideo(
+                    key: ValueKey((i, file['key'], media)),
+                    name: '${file['name']}',
+                    upload: transfer(i),
+                    label: label(i),
+                    read: () => media.video(
+                      file['key'],
+                      file['size'] is int ? file['size'] : null,
+                    ),
+                    download: () => media.download(file['key']),
+                    idle: _FileLabel(
+                      upload: label(i),
+                      name: '${file['name']}',
+                      icon: onDesktop
+                          ? Icons.insert_drive_file_outlined
+                          : Icons.play_circle_outline,
+                    ),
                   )
                 : _FileLabel(
                     upload: label(i),
@@ -654,6 +684,8 @@ class _FileLabel extends StatelessWidget {
 class _ChatPhoto extends StatefulWidget {
   final ChatBubbleMedia media;
   final String object;
+  final int? bytes;
+  final ChatTransfer? transfer;
   final String? upload;
   final String name;
   final ChatFileShape? shape;
@@ -671,6 +703,8 @@ class _ChatPhoto extends StatefulWidget {
     super.key,
     required this.media,
     required this.object,
+    required this.bytes,
+    required this.transfer,
     required this.upload,
     required this.name,
     required this.shape,
@@ -690,17 +724,24 @@ class _ChatPhoto extends StatefulWidget {
 }
 
 class _ChatPhotoState extends State<_ChatPhoto> {
-  late Future<ChatPhoto> _photo = widget.media.load(widget.object);
+  late Future<ChatPhoto> _photo = widget.media.load(
+    widget.object,
+    bytes: widget.bytes,
+  );
 
   void _retry() => setState(() {
-    _photo = widget.media.load(widget.object, refresh: true);
+    _photo = widget.media.load(
+      widget.object,
+      refresh: true,
+      bytes: widget.bytes,
+    );
   });
 
   @override
   void didUpdateWidget(_ChatPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.media != widget.media || oldWidget.object != widget.object) {
-      _photo = widget.media.load(widget.object);
+      _photo = widget.media.load(widget.object, bytes: widget.bytes);
     }
   }
 
@@ -710,6 +751,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
     final caption = widget.caption;
     final media = widget.media;
     final object = widget.object;
+    final bytes = widget.bytes;
     final hasCaption = caption.trim().isNotEmpty;
     final at = widget.at;
     final time = widget.stamp && at != null ? _time(context, at) : null;
@@ -730,6 +772,11 @@ class _ChatPhotoState extends State<_ChatPhoto> {
           initialData: widget.media.known(widget.object),
           builder: (context, snapshot) {
             final photo = snapshot.hasError ? null : snapshot.data;
+            final transfer =
+                widget.transfer ??
+                (snapshot.connectionState == ConnectionState.waiting
+                    ? widget.media.download(object)
+                    : null);
             final shape = widget.shape;
             final ratio = shape == null
                 ? photo?.size.aspectRatio
@@ -764,11 +811,15 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 padding: const EdgeInsets.all(8),
                 child: _FileLabel(
                   name: widget.name,
-                  icon: Icons.broken_image_outlined,
+                  icon: snapshot.error is ChatTransferCancelled
+                      ? Icons.download_rounded
+                      : Icons.broken_image_outlined,
                 ),
               ),
             );
-            final loading = size == null
+            final loading = transfer != null
+                ? const SizedBox.shrink()
+                : size == null
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(8),
@@ -786,7 +837,10 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ? InkWell(
                     onTap: () => showPhotoViewer(
                       context,
-                      image: () async => (await media.load(object)).image,
+                      image: () async =>
+                          (await media.load(object, bytes: bytes)).image,
+                      loading: () =>
+                          ChatTransferOverlay.viewer(media.download(object)),
                       preview: thumbnail,
                       name: widget.name,
                       caption: caption,
@@ -837,12 +891,20 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                     children: [
                       SelectionContainer.disabled(
                         child: SizedBox(
-                          height: size?.height ?? 48,
+                          height: size?.height ?? (transfer == null ? 48 : 128),
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
                               preview,
-                              if (widget.upload case final label?)
+                              if (transfer != null)
+                                Padding(
+                                  padding: inset,
+                                  child: ChatTransferOverlay(
+                                    transfer,
+                                    label: widget.upload,
+                                  ),
+                                )
+                              else if (widget.upload case final label?)
                                 _photoLabel(
                                   Alignment.topLeft,
                                   inset,

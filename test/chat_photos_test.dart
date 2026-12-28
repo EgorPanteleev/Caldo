@@ -5,12 +5,14 @@ import 'dart:math' show min;
 
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_transfer.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/chat_uploads.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/desk.dart';
+import 'package:caldo/widgets/chat_transfer_overlay.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
@@ -156,6 +158,53 @@ void main() {
       expect(requests, ['video', 'log', 'log', 'log', 'chat_in']);
     });
 
+    test(
+      'counts payload bytes across chunks without the multipart envelope',
+      () async {
+        final data = Uint8List(350000);
+        await attachments.fileOf(files.first)!.writeAsBytes(data);
+        final received = Completer<void>();
+        final release = Completer<void>();
+        await connect((request) async {
+          if (requests.last == 'chat_in') {
+            return http.Response('', 201, request: request);
+          }
+          expect(request.bodyBytes.length, greaterThan(data.length));
+          expect(request.headers['authorization'], 'Bearer token');
+          received.complete();
+          await release.future;
+          return http.Response('{"Key":"me/chunks/video"}', 200);
+        });
+        final feed = TalkFeed.held('chunks', []);
+        addTearDown(feed.dispose);
+        final send = agents.line(
+          'chunks',
+          '',
+          over: feed,
+          files: [files.first],
+        );
+        final upload = agents.uploadOf('chunks', feed.items.single.id)!;
+        final counts = <ChatBytes>[];
+        upload.addListener(() {
+          final transfer = upload.transfer;
+          transfer?.addListener(() {
+            if (transfer.value case final progress?) counts.add(progress);
+          });
+        });
+        await received.future;
+        expect(counts.first.bytes, 0);
+        expect(counts.last.bytes, data.length);
+        expect(counts.length, greaterThan(2));
+        expect(
+          counts.every((progress) => progress.total == data.length),
+          isTrue,
+        );
+        release.complete();
+        await send;
+        expect(upload.value, isNull);
+      },
+    );
+
     test('a sustained outage stops with both copies still available', () async {
       await connect((_) async => http.Response('Unavailable', 500));
       await expectLater(
@@ -189,6 +238,43 @@ void main() {
       expect(requests, ['video']);
     });
   });
+
+  test(
+    'cancelled video reads never cache a partial download and can retry',
+    () async {
+      const key = 'clips/movie';
+      final started = Completer<void>();
+      final response = Completer<http.Response>();
+      var downloads = 0;
+      final client = await signIn('https://video.invalid', 'me', (
+        request,
+      ) async {
+        expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+        if (++downloads == 1) {
+          started.complete();
+          return response.future;
+        }
+        return http.Response('movie', 200);
+      });
+      final feed = TalkFeed.held('clips', [], client: client);
+      addTearDown(feed.dispose);
+      final first = feed.video(key, 5);
+      await started.future;
+      final download = feed.downloadOf(key)!;
+      expect(download.value, (bytes: 0, total: 5));
+      download.addListener(() {
+        if (download.value?.bytes == 5) download.cancel();
+      });
+      response.complete(http.Response('stale', 200));
+      await expectLater(first, throwsA(isA<ChatTransferCancelled>()));
+      expect(feed.downloadOf(key), isNull);
+      final movie = await feed.video(key, 5);
+      expect(await movie.readAsString(), 'movie');
+      expect((await feed.video(key, 5)).path, movie.path);
+      expect(downloads, 2);
+      await expectLater(feed.video('other/movie', 5), throwsStateError);
+    },
+  );
 
   test('a picked photo is sized locally before its upload finishes', () async {
     final uploads = <Completer<http.Response>>[
@@ -512,9 +598,11 @@ void main() {
       );
       await waitFor(() => downloads == 1);
       expect(photo, findsNothing);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.text('0 B'), findsOneWidget);
       final loadingFrame = find
           .ancestor(
-            of: find.byIcon(Icons.image_outlined),
+            of: find.byType(ChatTransferOverlay),
             matching: find.byType(Stack),
           )
           .first;
@@ -538,6 +626,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await waitFor(() => downloads == 2);
       expect(decodedIn(viewer), findsOneWidget);
+      expect(
+        find.descendant(of: viewer, matching: find.byType(ChatTransferOverlay)),
+        findsOneWidget,
+      );
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
       replacement.complete(http.Response.bytes(landscape, 200));

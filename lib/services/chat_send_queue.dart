@@ -6,6 +6,7 @@ import 'package:supabase/supabase.dart';
 
 import 'package:caldo_worker/services/supabase_chats.dart';
 import 'chat_outbox.dart';
+import 'chat_transfer.dart';
 import 'talk_feed.dart';
 
 enum ChatSendStatus { sending, queued }
@@ -28,7 +29,7 @@ extension ChatStatusUpdates on ChatStatusMark {
 typedef _Owner = (SupabaseClient, String?, String);
 typedef _Files = List<Map<String, Object?>>;
 typedef PrepareChatFiles =
-    Future<List<Map<String, Object?>>> Function(ValueChanged<int> uploaded);
+    Future<List<Map<String, Object?>>> Function(ChatUpload uploaded);
 
 class _Outgoing {
   final _Owner owner;
@@ -38,11 +39,11 @@ class _Outgoing {
   _Files files;
   bool queued = false;
   // Only the active attachment needs to repaint as files finish.
-  final ValueNotifier<int?>? uploaded;
+  final ChatUpload? uploaded;
 
   _Outgoing(this.owner, this.text, this.files, [DateTime? time])
     : at = time ?? DateTime.now(),
-      uploaded = files.isEmpty ? null : ValueNotifier<int?>(null);
+      uploaded = files.isEmpty ? null : ChatUpload();
 
   void show(TalkFeed feed, String key) {
     feed.said(text, key, files: files, at: at, editVersion: editVersion);
@@ -94,7 +95,7 @@ class ChatSendQueue {
 
   /// Number of uploaded files for this local echo. Null while waiting
   /// behind another message or once the inbox accepts it.
-  ValueListenable<int?>? uploadOf(String chat, String itemId) {
+  ChatUpload? uploadOf(String chat, String itemId) {
     if (!itemId.startsWith('u')) return null;
     final line = _unheard[chat]?[itemId.substring(1)];
     if (line == null || line.queued) return null;
@@ -446,9 +447,15 @@ class ChatSendQueue {
         identical(client, currentClient()) &&
         client.auth.currentUser?.id == user;
 
-    final line = kept
-        ? _Outgoing(owner, data ?? '', files, submission?.post.at)
+    // A visible outbox row already listens to its original upload.
+    final previousLine = submission?.retry == true
+        ? (_unheard[chat]?[key])
         : null;
+    final line = !kept
+        ? null
+        : previousLine != null && previousLine.owner == owner
+        ? previousLine
+        : _Outgoing(owner, data ?? '', files, submission?.post.at);
     submission?.stage(_direct[owner]);
     if (line != null) (_unheard[chat] ??= {})[key] = line;
     final notify = showStatus || kept && files.isNotEmpty;
@@ -492,13 +499,10 @@ class ChatSendQueue {
         }
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
-        line?.uploaded?.value = 0;
+        if (prepare == null) line?.uploaded?.value = 0;
         sentFiles = prepare == null
             ? files
-            : await prepare((completed) {
-                if (line == null || !active()) return;
-                line.uploaded?.value = completed;
-              });
+            : await prepare(line?.uploaded ?? ChatUpload());
         if (!active()) throw StateError('The account changed.');
         final command = ChatInput(
           chat: chat,

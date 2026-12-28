@@ -823,6 +823,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               _SharedPhoto(
                 feed: feed!,
                 object: '${f.file['key']}',
+                bytes: f.file['size'] is int ? f.file['size'] : null,
                 name: '${f.file['name']}',
                 caption: f.item.text,
                 at: f.item.at,
@@ -1373,6 +1374,7 @@ class _LinkRow extends StatelessWidget {
 class _SharedPhoto extends StatefulWidget {
   final TalkFeed feed;
   final String object;
+  final int? bytes;
   final String name;
   final String caption;
   final DateTime? at;
@@ -1380,6 +1382,7 @@ class _SharedPhoto extends StatefulWidget {
   const _SharedPhoto({
     required this.feed,
     required this.object,
+    required this.bytes,
     required this.name,
     required this.caption,
     required this.at,
@@ -1390,13 +1393,13 @@ class _SharedPhoto extends StatefulWidget {
 }
 
 class _SharedPhotoState extends State<_SharedPhoto> {
-  late var _photo = widget.feed.photo(widget.object);
+  late var _photo = widget.feed.photo(widget.object, bytes: widget.bytes);
 
   @override
   void didUpdateWidget(_SharedPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.feed != oldWidget.feed || widget.object != oldWidget.object) {
-      _photo = widget.feed.photo(widget.object);
+      _photo = widget.feed.photo(widget.object, bytes: widget.bytes);
     }
   }
 
@@ -1412,15 +1415,33 @@ class _SharedPhotoState extends State<_SharedPhoto> {
         radius: BorderRadius.circular(8),
         colour: p.panel,
         child: FutureBuilder(
-          key: ValueKey((widget.feed, widget.object)),
+          key: ValueKey(_photo),
           future: _photo,
           initialData: widget.feed.knownPhoto(widget.object),
           builder: (context, snap) {
             final photo = snap.hasError ? null : snap.data;
             if (photo == null) {
-              return snap.hasError
-                  ? Icon(Icons.broken_image_outlined, color: p.faint)
-                  : const SizedBox.expand();
+              if (snap.hasError) {
+                return InkWell(
+                  onTap: () => setState(() {
+                    _photo = feed.photo(
+                      object,
+                      bytes: widget.bytes,
+                      refresh: true,
+                    );
+                  }),
+                  child: Icon(
+                    snap.error is ChatTransferCancelled
+                        ? Icons.download_rounded
+                        : Icons.broken_image_outlined,
+                    color: p.faint,
+                  ),
+                );
+              }
+              final transfer = feed.downloadOf(object);
+              return transfer == null
+                  ? const SizedBox.expand()
+                  : ChatTransferOverlay(transfer);
             }
             final preview = ResizeImage(
               photo.image,
@@ -1431,7 +1452,10 @@ class _SharedPhotoState extends State<_SharedPhoto> {
             return InkWell(
               onTap: () => showPhotoViewer(
                 context,
-                image: () async => (await feed.photo(object)).image,
+                image: () async =>
+                    (await feed.photo(object, bytes: widget.bytes)).image,
+                loading: () =>
+                    ChatTransferOverlay.viewer(feed.downloadOf(object)),
                 preview: preview,
                 name: widget.name,
                 caption: widget.caption,

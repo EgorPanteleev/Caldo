@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo/services/agents.dart' show ChatItem, TalkFeed;
 import 'package:caldo/services/chat_photos.dart';
+import 'package:caldo/services/chat_transfer.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/chat_bubble_frame.dart';
@@ -261,8 +262,11 @@ void main() {
   ) async {
     final taps = <Offset?>[];
     final ChatBubbleMedia media = (
+      download: (_) => null,
+      video: (_, _) => throw StateError('video'),
       known: (String _) => null,
-      load: (String key, {bool refresh = false}) => throw StateError(key),
+      load: (String key, {bool refresh = false, int? bytes}) =>
+          throw StateError(key),
     );
     await tester.pumpWidget(
       host(
@@ -286,8 +290,11 @@ void main() {
     tester,
   ) async {
     final ChatBubbleMedia media = (
+      download: (_) => null,
+      video: (_, _) => throw StateError('video'),
       known: (String _) => null,
-      load: (String key, {bool refresh = false}) => throw StateError(key),
+      load: (String key, {bool refresh = false, int? bytes}) =>
+          throw StateError(key),
     );
     final messages = Column(
       children: [
@@ -307,15 +314,20 @@ void main() {
   testWidgets('upload progress stays over the photo until accepted', (
     tester,
   ) async {
-    final progress = ValueNotifier<int?>(0);
+    final transfer = ChatTransfer()..value = (bytes: 131072, total: 1992294);
+    final progress = ChatUpload()
+      ..transfer = transfer
+      ..value = 0;
     addTearDown(progress.dispose);
     final loading = Completer<ChatPhoto>();
     await tester.pumpWidget(
       host(
         ChatAttachments(
           media: (
+            download: (_) => null,
+            video: (_, _) => throw StateError('video'),
             known: (_) => null,
-            load: (key, {bool refresh = false}) => loading.future,
+            load: (key, {bool refresh = false, int? bytes}) => loading.future,
           ),
           uploaded: progress,
           files: const [
@@ -332,6 +344,26 @@ void main() {
     String? label() =>
         tester.widget<CircularProgressIndicator>(icon).semanticsLabel;
     expect(label(), 'Uploading 1/1…');
+    expect(find.text('128.0 KB / 1.9 MB'), findsOneWidget);
+    final spin = find
+        .ancestor(of: icon, matching: find.byType(RotationTransition))
+        .first;
+    final turns = tester.widget<RotationTransition>(spin).turns;
+    final start = turns.value;
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(turns.value, greaterThan(start));
+    expect(
+      tester.widget<CircularProgressIndicator>(icon).value,
+      closeTo(131072 / 1992294, .00001),
+    );
+    transfer.value = (bytes: 1048576, total: 2097152);
+    await tester.pump();
+    expect(find.text('1.0 MB / 2.0 MB'), findsOneWidget);
+    expect(tester.widget<CircularProgressIndicator>(icon).value, .5);
+    expect(
+      tester.getCenter(icon),
+      tester.getCenter(find.byIcon(Icons.close_rounded)),
+    );
     expect(find.text('Uploading 1/1…'), findsNothing);
     expect(
       tester
@@ -339,9 +371,11 @@ void main() {
           .contains(tester.getCenter(icon)),
       isTrue,
     );
+    progress.transfer = null;
     progress.value = 1;
     await tester.pump();
     expect(label(), 'Sending…');
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
     expect(find.text('Sending…'), findsNothing);
     progress.value = null;
     await tester.pump();
@@ -351,16 +385,25 @@ void main() {
   testWidgets('reduced motion keeps file upload progress still', (
     tester,
   ) async {
-    final progress = ValueNotifier<int?>(0);
+    final transfer = ChatTransfer()..value = (bytes: 131072, total: 1992294);
+    final progress = ChatUpload()
+      ..transfer = transfer
+      ..value = 0;
     addTearDown(progress.dispose);
     await tester.pumpWidget(
       host(
         MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
+          data: const MediaQueryData(
+            size: Size(360, 800),
+            disableAnimations: true,
+          ),
           child: ChatAttachments(
             media: (
+              download: (_) => null,
+              video: (_, _) => throw StateError('video'),
               known: (_) => null,
-              load: (key, {bool refresh = false}) => throw StateError(key),
+              load: (key, {bool refresh = false, int? bytes}) =>
+                  throw StateError(key),
             ),
             uploaded: progress,
             files: const [
@@ -370,13 +413,21 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+    final icon = find.byType(CircularProgressIndicator);
+    final spin = find
+        .ancestor(of: icon, matching: find.byType(RotationTransition))
+        .first;
+    final turns = tester.widget<RotationTransition>(spin).turns;
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(turns.value, 0);
+    expect(find.text('128.0 KB / 1.9 MB'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    expect(transfer.check, throwsA(isA<ChatTransferCancelled>()));
     expect(find.text('Uploading 1/1…'), findsNothing);
     progress.value = null;
     await tester.pump();
     expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
-    expect(find.byIcon(Icons.insert_drive_file_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.play_circle_outline), findsOneWidget);
   });
 
   testWidgets('an attached photo reloads when its host cache changes', (
@@ -384,8 +435,10 @@ void main() {
   ) async {
     final reads = <String>[];
     ChatBubbleMedia media(String name) => (
+      download: (_) => null,
+      video: (_, _) => throw StateError('video'),
       known: (_) => null,
-      load: (key, {bool refresh = false}) {
+      load: (key, {bool refresh = false, int? bytes}) {
         reads.add('$name:$key');
         return Completer<ChatPhoto>().future;
       },

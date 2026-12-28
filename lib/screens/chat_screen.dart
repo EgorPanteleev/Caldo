@@ -21,6 +21,7 @@ import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
 import '../services/chat_uploads.dart';
+import '../services/chat_transfer.dart';
 import '../services/local_connection.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
@@ -36,6 +37,7 @@ import 'package:caldo_worker/utils/uuid.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
+import '../widgets/chat_transfer_overlay.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_header_glass.dart';
 import '../widgets/chat_reply_indicator.dart';
@@ -632,6 +634,8 @@ class _ChatScreenState extends State<ChatScreen> {
         files: files,
         onLocalMessage: onLocalMessage,
       );
+    } on ChatTransferCancelled {
+      return false;
     } catch (error) {
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(

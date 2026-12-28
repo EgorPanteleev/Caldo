@@ -8,6 +8,7 @@ import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo/screens/chat_screen.dart';
 import 'package:caldo/screens/new_chat_screen.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_transfer.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/chat_outbox.dart';
 import 'package:caldo/services/chat_policy.dart';
@@ -734,6 +735,48 @@ void main() {
       await agents.load();
       expect(attempts, hasLength(1));
       expect(await (await db.database).query('chat_outbox'), isEmpty);
+    },
+  );
+
+  test(
+    'cancelling the first media transfer withdraws the whole unsent line',
+    () async {
+      final attachments = Attachments.instance;
+      final root = await Directory.systemTemp.createTemp('chat_cancel');
+      attachments.dir = root.path;
+      addTearDown(() async {
+        attachments.dir = null;
+        await root.delete(recursive: true);
+      });
+      const file = Attachment(
+        file: 'pick/video.mp4',
+        name: 'video.mp4',
+        mime: 'video/mp4',
+        size: 5,
+      );
+      final copy = attachments.fileOf(file)!;
+      await copy.parent.create();
+      await copy.writeAsString('movie');
+      final feed = TalkFeed.held('waiting', []);
+      addTearDown(feed.dispose);
+      final send = agents.line(
+        'waiting',
+        'Caption',
+        files: [file],
+        releaseFiles: true,
+        over: feed,
+      );
+      final progress = agents.uploadOf('waiting', feed.items.single.id)!;
+      progress.addListener(() {
+        final transfer = progress.transfer;
+        transfer?.addListener(transfer.cancel);
+      });
+      await expectLater(send, throwsA(isA<ChatTransferCancelled>()));
+      expect(feed.items, isEmpty);
+      expect(await copy.readAsString(), 'movie');
+      expect(await (await db.database).query('chat_outbox'), isEmpty);
+      await agents.load();
+      expect(attempts, isEmpty);
     },
   );
 

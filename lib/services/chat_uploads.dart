@@ -6,9 +6,11 @@ import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import 'package:caldo_worker/models/task.dart';
+import '../utils/platform.dart';
 import 'attachments.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_photos.dart';
+import 'chat_transfer.dart';
 
 /// Only the upload can be repeated safely. A broken connection later,
 /// while submitting the message, can mean a lost receipt.
@@ -62,6 +64,9 @@ class ChatUploads {
           },
       ];
 
+  bool _preview(Attachment file) =>
+      file.isImage || !onDesktop && file.mime.startsWith('video/');
+
   Future<void> remember(
     SupabaseClient client,
     String chat,
@@ -71,7 +76,7 @@ class ChatUploads {
     if (user == null) return;
     await Future.wait([
       for (final attachment in files)
-        if (attachment.isImage)
+        if (_preview(attachment))
           if (fileOf(attachment) case final file?)
             photos.remember(client, user, key(chat, attachment), file),
     ]);
@@ -82,7 +87,7 @@ class ChatUploads {
     String chat,
     List<Attachment> files, {
     Future<void>? copies,
-    void Function(int completed)? onUploaded,
+    ChatUpload? progress,
   }) async {
     if (files.isEmpty) return const [];
     final user = client.auth.currentUser?.id;
@@ -94,9 +99,19 @@ class ChatUploads {
         if (file == null) {
           throw ChatUploadFailure(attachment.name, const FileSystemException());
         }
-        uploaded.add(await _put(client, user, chat, attachment, file));
-        onUploaded?.call(uploaded.length);
+        final transfer = ChatTransfer();
+        progress?.transfer = transfer;
+        progress?.value = uploaded.length;
+        try {
+          uploaded.add(
+            await _put(client, user, chat, attachment, file, transfer),
+          );
+        } finally {
+          transfer.finish();
+          progress?.transfer = null;
+        }
       }
+      progress?.value = uploaded.length;
       return uploaded;
     } finally {
       // The compose flow can delete its picked copies as soon as we return.
@@ -112,6 +127,7 @@ class ChatUploads {
     String chat,
     Attachment attachment,
     File file,
+    ChatTransfer transfer,
   ) async {
     const delays = [Duration(milliseconds: 400), Duration(seconds: 1)];
     for (var attempt = 0; ; attempt++) {
@@ -121,16 +137,36 @@ class ChatUploads {
         throw StateError('The account changed.');
       }
       try {
-        return await ChatFiles.upload(
+        final object = key(chat, attachment);
+        if (!attachment.isImage && !attachment.mime.startsWith('video/')) {
+          return await ChatFiles.upload(
+            client,
+            object,
+            file,
+            name: attachment.name,
+            mime: attachment.mime,
+            size: attachment.size,
+            upsert: true,
+          );
+        }
+        final shape = await transfer.upload(
           client,
-          key(chat, attachment),
+          user,
+          object,
           file,
-          name: attachment.name,
-          mime: attachment.mime,
-          size: attachment.size,
-          upsert: true,
+          attachment.mime,
         );
+        transfer.check();
+        return {
+          'key': object,
+          'name': attachment.name,
+          'mime': attachment.mime,
+          'size': attachment.size,
+          'width': ?shape?.width,
+          'height': ?shape?.height,
+        };
       } on Exception catch (error) {
+        transfer.check();
         final failure = ChatUploadFailure(attachment.name, error);
         if (attempt == delays.length || !failure.temporary) throw failure;
         await Future<void>.delayed(delays[attempt]);
@@ -146,7 +182,7 @@ class ChatUploads {
   ) {
     final user = client.auth.currentUser?.id;
     if (user == null) return;
-    for (final file in files.where((file) => file.isImage)) {
+    for (final file in files.where(_preview)) {
       photos.sending(client, user, key(chat, file), sent);
     }
   }
