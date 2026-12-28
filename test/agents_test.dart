@@ -21,7 +21,7 @@ import 'package:caldo/services/chat_cache.dart';
 import 'package:caldo/services/chat_unread.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Surface;
-import 'package:caldo/widgets/chat_working_dot.dart';
+import 'package:caldo/widgets/chat_working_orbit.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -2005,7 +2005,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('only the blue halo pulses while the chat is working', (
+  testWidgets('only the blue arc turns while the chat is working', (
     tester,
   ) async {
     final feed = TalkFeed.held('pulse', [
@@ -2035,52 +2035,70 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       ),
     );
 
-    final dot = find.byType(ChatWorkingDot);
-    final paint = find.descendant(of: dot, matching: find.byType(CustomPaint));
-    void halo(double radius) => expect(
+    final orbit = find.byType(ChatWorkingOrbit);
+    final paint = find.descendant(
+      of: orbit,
+      matching: find.byType(CustomPaint),
+    );
+    const blue = Color(0xFF8FC2FF);
+    void arc(double rotation) => expect(
       paint,
       paints
-        ..circle(radius: radius)
-        ..circle(radius: 3.3, color: const Color(0xFF8FC2FF)),
+        ..circle(
+          radius: 6,
+          color: blue.withValues(alpha: .21),
+          style: PaintingStyle.stroke,
+        )
+        ..arc(
+          rect: const Rect.fromLTWH(1, 1, 12, 12),
+          startAngle: -5 * pi / 6 + rotation,
+          sweepAngle: 3 * pi / 4,
+          useCenter: false,
+          color: blue,
+          style: PaintingStyle.stroke,
+          strokeCap: StrokeCap.round,
+          strokeWidth: 2,
+        ),
     );
 
     await show();
     await tester.pump();
-    halo(7);
+    arc(0);
+    expect(tester.getSize(orbit), const Size.square(14));
     final label = tester.getRect(find.text('Working'));
-    await tester.pump(const Duration(milliseconds: 550));
-    halo(5);
+    await tester.pump(const Duration(milliseconds: 640));
+    arc(pi);
     expect(tester.getRect(find.text('Working')), label);
-    await tester.pump(const Duration(milliseconds: 650));
-    halo(7);
+    await tester.pump(const Duration(milliseconds: 760));
+    arc(2 * pi);
     expect(tester.binding.transientCallbackCount, 0);
-    await tester.pump(const Duration(milliseconds: 800));
-    await tester.pump(const Duration(milliseconds: 550));
-    halo(5);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 640));
+    arc(pi);
 
     await show(reduce: true);
-    halo(7);
+    arc(0);
     await tester.pump(const Duration(seconds: 3));
     expect(tester.binding.transientCallbackCount, 0);
     await show();
-    await tester.pump(const Duration(milliseconds: 550));
-    halo(5);
+    await tester.pump(const Duration(milliseconds: 640));
+    arc(pi);
     await show(visible: false);
-    halo(7);
+    arc(0);
     await tester.pump(const Duration(seconds: 3));
     expect(tester.binding.transientCallbackCount, 0);
 
     await show();
     feed.pieces.value = {'reply': 'Here'};
     await tester.pump(const Duration(seconds: 3));
-    expect(dot, findsNothing);
+    expect(orbit, findsNothing);
     expect(tester.binding.transientCallbackCount, 0);
     feed.pieces.value = const {};
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 550));
-    halo(5);
+    await tester.pump(const Duration(milliseconds: 640));
+    arc(pi);
     await show(working: false);
-    expect(dot, findsNothing);
+    expect(orbit, findsNothing);
     await tester.pump(const Duration(seconds: 3));
     expect(tester.binding.transientCallbackCount, 0);
   });
@@ -2154,9 +2172,11 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.pump();
     expect(find.text('b1.dart').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
-    final dots = tester.widgetList<ChatWorkingDot>(find.byType(ChatWorkingDot));
-    expect(dots, hasLength(3));
-    expect(dots.map((dot) => dot.pulse).toSet(), hasLength(1));
+    final orbits = tester.widgetList<ChatWorkingOrbit>(
+      find.byType(ChatWorkingOrbit),
+    );
+    expect(orbits, hasLength(3));
+    expect(orbits.map((orbit) => orbit.pulse).toSet(), hasLength(1));
     expect(find.text('Working'), findsOneWidget);
     expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());

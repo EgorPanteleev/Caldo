@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:math' show pi;
 
 import 'package:flutter/material.dart';
 
-/// All working marks in a conversation breathe together. Leave a quiet
-/// interval between pulses so a long wait doesn't draw continuously.
+/// All working marks in a conversation turn together. Leave a quiet
+/// interval between turns so a long wait doesn't draw continuously.
 class ChatPulse extends AnimationController {
   ChatPulse({required super.vsync})
-    : super(duration: const Duration(milliseconds: 1100));
+    : super(duration: const Duration(milliseconds: 1280));
 
   Timer? _timer;
 
@@ -32,16 +33,16 @@ class ChatPulse extends AnimationController {
   }
 }
 
-class ChatWorkingDot extends StatelessWidget {
+class ChatWorkingOrbit extends StatelessWidget {
   final Animation<double> pulse;
 
-  const ChatWorkingDot({super.key, required this.pulse});
+  const ChatWorkingOrbit({super.key, required this.pulse});
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
       size: const Size.square(14),
-      painter: _Dot(
+      painter: _Orbit(
         pulse,
         Theme.of(context).brightness == Brightness.dark
             ? const Color(0xFF8FC2FF)
@@ -51,21 +52,34 @@ class ChatWorkingDot extends StatelessWidget {
   );
 }
 
-class _Dot extends CustomPainter {
+class _Orbit extends CustomPainter {
   final Animation<double> pulse;
   final Color blue;
 
-  _Dot(this.pulse, this.blue) : super(repaint: pulse);
+  _Orbit(this.pulse, this.blue) : super(repaint: pulse);
 
   @override
   void paint(Canvas canvas, Size size) {
     final centre = size.center(Offset.zero);
-    final t = Curves.easeInOut.transform(1 - (2 * pulse.value - 1).abs());
-    final paint = Paint()..color = blue.withValues(alpha: .16 + .14 * t);
-    canvas.drawCircle(centre, 7 - 2 * t, paint);
-    canvas.drawCircle(centre, 3.3, paint..color = blue);
+    const radius = 6.0;
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = blue.withValues(alpha: .21);
+    canvas.drawCircle(centre, radius, track);
+    canvas.drawArc(
+      Rect.fromCircle(center: centre, radius: radius),
+      -5 * pi / 6 + 2 * pi * pulse.value,
+      3 * pi / 4,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = track.strokeWidth
+        ..strokeCap = StrokeCap.round
+        ..color = blue,
+    );
   }
 
   @override
-  bool shouldRepaint(_Dot old) => old.blue != blue || old.pulse != pulse;
+  bool shouldRepaint(_Orbit old) => old.blue != blue || old.pulse != pulse;
 }

@@ -31,7 +31,7 @@ import 'chat_reply_indicator.dart';
 import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
-import 'chat_working_dot.dart';
+import 'chat_working_orbit.dart';
 import 'control_motion.dart';
 import 'desk.dart';
 import 'limit_ring.dart';
@@ -2941,7 +2941,7 @@ class _Working extends StatelessWidget {
     final p = AppTheme.of(context);
     return Row(
       children: [
-        ChatWorkingDot(pulse: pulse),
+        ChatWorkingOrbit(pulse: pulse),
         const SizedBox(width: 7),
         Text(
           S.of(context).chatRunning,
@@ -3096,7 +3096,7 @@ class _RunHead extends StatelessWidget {
               ),
               if (run.running || summary.failed) const SizedBox(width: 8),
               if (run.running)
-                ChatWorkingDot(pulse: pulse)
+                ChatWorkingOrbit(pulse: pulse)
               else if (summary.failed)
                 Icon(
                   Icons.error_outline_rounded,
