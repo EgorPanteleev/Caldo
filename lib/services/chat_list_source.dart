@@ -4,9 +4,52 @@ import 'chat_list_history.dart';
 import 'package:caldo_worker/services/supabase_chats.dart';
 
 class ChatListSource {
+  final SupabaseClient _client;
   final SupabaseChats _chats;
 
-  ChatListSource(SupabaseClient client) : _chats = SupabaseChats(client);
+  ChatListSource(this._client) : _chats = SupabaseChats(_client);
+
+  // Only a server response can be a baseline. The list also holds local
+  // edits and Realtime patches, neither of which carries a matching tag.
+  String? _owner;
+  var _snapshot = <String, ({String tag, ChatListRow row})>{};
+  bool _legacy = false;
+
+  Future<List<ChatListRow>?> _refresh(String owner) async {
+    if (_owner != owner) {
+      _owner = owner;
+      _snapshot = {};
+    }
+    final base = _snapshot;
+    final PostgrestMap result;
+    try {
+      result = await _client.rpc<PostgrestMap>(
+        'chat_list_head',
+        params: {'p_known': base.map((id, entry) => MapEntry(id, entry.tag))},
+      );
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202') rethrow;
+      _legacy = true;
+      return null;
+    }
+    if (_client.auth.currentUser?.id != owner) {
+      throw StateError('Account changed while reading chats');
+    }
+    final next = <String, ({String tag, ChatListRow row})>{};
+    for (final item in result['rows'] as List) {
+      if (item is String) {
+        next[item] = base[item]!;
+      } else {
+        final row = item['row'] as ChatListRow;
+        next[row['id'] as String] = (tag: item['tag'] as String, row: row);
+      }
+    }
+    // A later concurrent read may have already replaced this baseline.
+    if (identical(_snapshot, base)) _snapshot = next;
+    return [
+      for (final entry in next.values) {...entry.row},
+    ];
+  }
 
   /// The chats' columns the app reads. The project a chat began in is
   /// kept whole in its row, its info and instructions too — tens of
@@ -24,6 +67,16 @@ class ChatListSource {
   Future<({List<ChatListRow> recent, List<ChatListRow> open})>
   readHead() async {
     const limit = ChatListHistory.recentLimit;
+    final owner = _client.auth.currentUser?.id;
+    if (!_legacy && owner != null) {
+      final rows = await _refresh(owner);
+      if (rows != null) {
+        return (
+          recent: rows.take(limit).toList(),
+          open: rows.skip(limit).toList(),
+        );
+      }
+    }
     final recent = await _readPage(limit: limit);
     // Keep an extra page for older live chats in the first screenful of data.
     final open = recent.length < limit

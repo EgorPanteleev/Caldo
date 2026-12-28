@@ -1206,6 +1206,7 @@ class Agents extends ChangeNotifier {
   }
 
   SupabaseClient? _listClient;
+  ChatListSource? _listSource;
   String? _listAccount;
   var _history = ChatListHistory();
   Future<List<ChatListRow>>? _cacheListRead;
@@ -1443,6 +1444,7 @@ class Agents extends ChangeNotifier {
       _deleting = {};
       _indexedChats = null;
       _listClient = client;
+      _listSource = client == null ? null : ChatListSource(client);
       _listAccount = account;
       unread.bind(client);
       _history = ChatListHistory();
@@ -1510,7 +1512,7 @@ class Agents extends ChangeNotifier {
       }
     }
 
-    final listSource = ChatListSource(client);
+    final listSource = _listSource!;
 
     // A reconnect may have missed updates or deletions in older pages.
     // Recheck one slice per refresh, rotating by insertion order.
