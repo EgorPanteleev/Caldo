@@ -159,7 +159,8 @@ bool _turnActive(String? state) => state == 'running' || state == 'asking';
 
 typedef _SelectedMessage = ({ChatItem item, TranscriptRun? run});
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen>
+    with SingleTickerProviderStateMixin {
   final _agents = Agents.instance;
   // A conversation can stay in chat for its entire lifetime.
   late final _terminal =
@@ -179,6 +180,12 @@ class _ChatScreenState extends State<ChatScreen> {
   final _composerKey = GlobalKey();
   ({String id, Offset origin})? _sentFrom;
   double? _compactComposerHeight;
+  late final _expansion = AnimationController(vsync: this)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.dismissed) {
+        setState(() => _compactComposerHeight = null);
+      }
+    });
   late final ValueNotifier<String> _draft;
   final _transcript = GlobalKey<TalkViewState>();
   late final ValueNotifier<ChatQuote?> _replyDraft;
@@ -236,6 +243,10 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _expansion.duration = controlMotionOf(context);
+    if (_expansion.duration == Duration.zero && _expansion.isAnimating) {
+      _expansion.value = _expansion.isForwardOrCompleted ? 1 : 0;
+    }
     if (_checkedEntrance) return;
     _checkedEntrance = true;
     final route = ModalRoute.of(context);
@@ -306,6 +317,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _requestFeedback?.cancel();
     _draft.removeListener(_restoreDraft);
     _attachmentDraft.removeListener(_attachmentsChanged);
+    _expansion.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _undoInput.dispose();
@@ -367,7 +379,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _lastChatView = snapshot;
     _lastChildren = children;
-    if (chat?.live != true && !_held(chat)) _compactComposerHeight = null;
+    if (_compactComposerHeight != null && chat?.live != true && !_held(chat)) {
+      _expansion.value = 0;
+    }
     final previous = _lastChat;
     _lastChat = chat;
     final stateChanged = chat?.state != previous?.state;
@@ -957,10 +971,15 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(
       () => _compactComposerHeight = _composerKey.currentContext!.size!.height,
     );
+    _expansion.animateTo(1, curve: Curves.easeOutCubic);
     _inputFocus.requestFocus();
   }
 
-  void _collapseComposer() => setState(() => _compactComposerHeight = null);
+  void _collapseComposer() {
+    if (_expansion.isForwardOrCompleted) {
+      _expansion.animateBack(0, curve: Curves.easeOutCubic);
+    }
+  }
 
   void _closeComposerAfterSend() {
     if (_compactComposerHeight == null ||
@@ -969,7 +988,8 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     _inputFocus.unfocus();
-    _collapseComposer();
+    // Let the message lift straight from the expanded field into the transcript.
+    _expansion.value = 0;
   }
 
   /// Photos and files to go with the next message, copies on this device.
@@ -1890,6 +1910,9 @@ class _ChatScreenState extends State<ChatScreen> {
           onShellKey: shell ? _shellKey : null,
           flush: flush,
           floating: composerFloats,
+          expansion: expanded
+              ? (progress: _expansion, height: _compactComposerHeight!)
+              : null,
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
           onSend: _send,
@@ -2134,6 +2157,7 @@ class _ChatScreenState extends State<ChatScreen> {
       maintainBottomViewPadding: true,
       child: _ComposerLayout(
         expanded: expanded ? composer() : null,
+        expansion: _expansion,
         onCollapse: _collapseComposer,
         builder: (context, layout) => Column(
           children: [
@@ -3745,11 +3769,13 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
 
 class _ComposerLayout extends StatelessWidget {
   final Widget? expanded;
+  final Animation<double> expansion;
   final VoidCallback onCollapse;
   final LayoutWidgetBuilder builder;
 
   const _ComposerLayout({
     required this.expanded,
+    required this.expansion,
     required this.onCollapse,
     required this.builder,
   });
@@ -3760,28 +3786,32 @@ class _ComposerLayout extends StatelessWidget {
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && expanded != null) onCollapse();
     },
-    child: ControlSlide(
-      selection: expanded == null ? 0 : 1,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Keep the transcript mounted and laid out at its usual size.
-          Offstage(
-            offstage: expanded != null,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        // Keep the transcript at its usual size behind the growing editor.
+        AnimatedBuilder(
+          animation: expansion,
+          builder: (context, child) => Offstage(
+            offstage: expanded != null && expansion.value == 1,
+            child: child,
+          ),
+          child: IgnorePointer(
+            ignoring: expanded != null,
             child: FocusTraversalGroup(
               descendantsAreTraversable: expanded == null,
               child: LayoutBuilder(builder: builder),
             ),
           ),
-          if (expanded != null)
-            Column(
-              children: [
-                Expanded(child: SafeArea(bottom: false, child: expanded!)),
-                const KeyboardRoom(),
-              ],
-            ),
-        ],
-      ),
+        ),
+        if (expanded != null)
+          Column(
+            children: [
+              Expanded(child: expanded!),
+              const KeyboardRoom(),
+            ],
+          ),
+      ],
     ),
   );
 }

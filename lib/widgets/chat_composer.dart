@@ -29,6 +29,9 @@ class ChatComposer extends StatelessWidget {
 
   /// The transcript scrolls behind the compact editor.
   final bool floating;
+
+  /// Grow from the compact bar while the transcript stays in place behind it.
+  final ({Animation<double> progress, double height})? expansion;
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
@@ -74,6 +77,7 @@ class ChatComposer extends StatelessWidget {
     required this.richText,
     this.flush = false,
     this.floating = true,
+    this.expansion,
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
@@ -137,6 +141,97 @@ class ChatComposer extends StatelessWidget {
     }
     if (!sending && event is KeyDownEvent) onSend();
     return KeyEventResult.handled;
+  }
+
+  Widget _expandedEditor(
+    BuildContext context, {
+    required Widget toolbar,
+    required Widget input,
+    required Widget actions,
+    required Widget? attachments,
+  }) {
+    final progress =
+        expansion?.progress ?? const AlwaysStoppedAnimation<double>(1);
+    // Reveal the controls out of the growing space, leaving the draft visible
+    // even when the editor is still only as tall as the compact bar.
+    final editor = TextFieldTapRegion(
+      child: Column(
+        children: [
+          SizeTransition(
+            sizeFactor: progress,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [toolbar, ?contextBar],
+              ),
+            ),
+          ),
+          Expanded(child: input),
+          SizeTransition(
+            sizeFactor: progress,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?attachments,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                  child: actions,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final ground = SurfaceBox.groundColourOf(context);
+    final bar = flush
+        ? ground
+        : Color.alphaBlend(
+            SurfaceBox.fillWithoutNoise(
+              SurfaceBox.drawnOf(context, Surface.messageBar),
+            ),
+            ground,
+          );
+    final radius = ChatSendGlyph.usesPlaneOf(context) ? 28.0 : phoneHeight / 2;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final travel = (box.maxHeight - (expansion?.height ?? 0)).clamp(
+          0.0,
+          box.maxHeight,
+        );
+        return AnimatedBuilder(
+          animation: progress,
+          child: editor,
+          builder: (context, child) {
+            final remaining = 1 - progress.value;
+            final inset = flush ? 0.0 : remaining;
+            return IgnorePointer(
+              ignoring: progress.status == AnimationStatus.reverse,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  10 * inset,
+                  travel * remaining + _top * inset,
+                  10 * inset,
+                  8 * inset,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius * inset),
+                  clipBehavior: inset == 0 ? Clip.none : Clip.antiAlias,
+                  child: ColoredBox(
+                    // Once the transcript is offstage, expose the real Screens texture.
+                    color: remaining == 0
+                        ? Colors.transparent
+                        : Color.lerp(ground, bar, remaining)!,
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -391,48 +486,42 @@ class ChatComposer extends StatelessWidget {
             child: field,
           );
     if (expanded) {
-      return TextFieldTapRegion(
-        child: Column(
+      final toolbar = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            IconButton.filledTonal(
+              onPressed: onCollapse,
+              tooltip: s.chatCollapseComposer,
+              icon: const BackButtonIcon(),
+            ),
+            ValueListenableBuilder(
+              valueListenable: undo,
+              builder: (context, history, _) => Row(
                 children: [
-                  IconButton.filledTonal(
-                    onPressed: onCollapse,
-                    tooltip: s.chatCollapseComposer,
-                    icon: const BackButtonIcon(),
+                  IconButton(
+                    icon: const Icon(Icons.undo_rounded),
+                    tooltip: s.chatUndo,
+                    onPressed: history.canUndo ? undo.undo : null,
                   ),
-                  ValueListenableBuilder(
-                    valueListenable: undo,
-                    builder: (context, history, _) => Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.undo_rounded),
-                          tooltip: s.chatUndo,
-                          onPressed: history.canUndo ? undo.undo : null,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.redo_rounded),
-                          tooltip: s.chatRedo,
-                          onPressed: history.canRedo ? undo.redo : null,
-                        ),
-                      ],
-                    ),
+                  IconButton(
+                    icon: const Icon(Icons.redo_rounded),
+                    tooltip: s.chatRedo,
+                    onPressed: history.canRedo ? undo.redo : null,
                   ),
                 ],
               ),
             ),
-            ?contextBar,
-            Expanded(child: input),
-            ?attachments,
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-              child: Row(children: [?attach, const Spacer(), send]),
-            ),
           ],
         ),
+      );
+      return _expandedEditor(
+        context,
+        toolbar: toolbar,
+        input: input,
+        actions: Row(children: [?attach, const Spacer(), send]),
+        attachments: attachments,
       );
     }
 
