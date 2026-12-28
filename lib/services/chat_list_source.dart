@@ -51,11 +51,8 @@ class ChatListSource {
     ];
   }
 
-  /// The chats' columns the app reads. The project a chat began in is
-  /// kept whole in its row, its info and instructions too — tens of
-  /// kilobytes a chat, nineteen in twenty of what reading every column
-  /// brought, each time the tab was opened — of which the list shows only
-  /// the name and colour.
+  /// Older servers can keep tens of kilobytes of project text on each
+  /// chat. Only the name and colour are needed as fallback labels.
   static const _chatColumns =
       'id, worker_id, agent, title, model, effort, dir, permission, plugins, '
       'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
