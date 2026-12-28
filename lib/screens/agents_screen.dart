@@ -1323,7 +1323,7 @@ class _ProjectTabs extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final space = box.maxHeight - Island.heightOf(context) - inset.vertical;
-        final foot = BarRoom.of(context) + BarRoom.pill + 10;
+        final foot = BarRoom.of(context) + BarRoom.plus + BarRoom.plusGap;
         return BackdropGroup(
           backdropKey: space >= foot ? ShellCopy.of(context) : null,
           child: tabs,
