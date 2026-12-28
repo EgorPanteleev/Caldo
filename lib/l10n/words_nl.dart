@@ -559,7 +559,20 @@ const Map<String, Object> nl = {
       "Agents draaien op je computers en bereiken de app via je account. Log in onder Instellingen › Sync.",
   'agentsNoWorker': "Nog geen computer",
   'agentsNoWorkerHint':
-      "Start Caldo-Worker/tool/mcp/watch.sh op een computer en die draait hier agents voor je.",
+      "Verbind een Linux-computer om agents vanuit Caldo te starten.",
+  'workerSetup': "Worker instellen",
+  'workerInstall': "Installeren op Linux",
+  'workerRequirements':
+      "Je hebt toegang tot de privé-repository nodig. Installeer de agent-CLI en Python Tk voor de grafische interface.",
+  'workerPair': "Computer koppelen",
+  'workerTrust':
+      "Bevestig hier je Caldo-wachtwoord. Voer binnen 3 minuten je gebruikersnaam en eenmalige code in Caldo Worker of de terminal in. Koppel alleen je eigen vertrouwde computer. Die krijgt volledige toegang tot je account.",
+  'workerCode': "Koppelcode ophalen",
+  'workerStart': "Worker starten",
+  'workerCheck':
+      "Kies Settings → Save and start of voer de onderstaande opdrachten uit. Zoek de computer in een nieuwe chat. Houd hem online.",
+  'workerPairFailed':
+      "Koppelen mislukt. Controleer de verbinding en de serverversie.",
   'noChats': "Nog geen chats",
   'noChatsHint':
       "Begin er een met de plus: Claude, Codex, een eigen model of een shell, op elk van je computers.",

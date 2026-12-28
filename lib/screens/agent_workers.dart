@@ -179,6 +179,12 @@ class _WorkersScreenState extends State<WorkersScreen> {
                 title: _showWorkers ? s.agentWorkers : s.agentAccounts,
                 showBack: true,
                 actions: [
+                  if (_showWorkers || _agents.workers.isEmpty)
+                    IconButton(
+                      icon: Icon(Icons.add_to_queue, color: p.muted),
+                      tooltip: s.workerSetup,
+                      onPressed: () => openWorkerSetup(context),
+                    ),
                   if (!_showWorkers && canAdd)
                     IconButton(
                       icon: Icon(Icons.add, color: p.muted),
