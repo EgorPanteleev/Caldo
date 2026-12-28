@@ -179,11 +179,12 @@ class _ChatScreenState extends State<ChatScreen>
   final _undoInput = UndoHistoryController();
   final _composerKey = GlobalKey();
   ({String id, Offset origin})? _sentFrom;
-  double? _compactComposerHeight;
+  // Only the footer and its overlay swap places. Leave the transcript alone.
+  final _compactComposerHeight = ValueNotifier<double?>(null);
   late final _expansion = AnimationController(vsync: this)
     ..addStatusListener((status) {
       if (status == AnimationStatus.dismissed) {
-        setState(() => _compactComposerHeight = null);
+        _compactComposerHeight.value = null;
       }
     });
   late final ValueNotifier<String> _draft;
@@ -318,6 +319,7 @@ class _ChatScreenState extends State<ChatScreen>
     _draft.removeListener(_restoreDraft);
     _attachmentDraft.removeListener(_attachmentsChanged);
     _expansion.dispose();
+    _compactComposerHeight.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _undoInput.dispose();
@@ -379,7 +381,9 @@ class _ChatScreenState extends State<ChatScreen>
     }
     _lastChatView = snapshot;
     _lastChildren = children;
-    if (_compactComposerHeight != null && chat?.live != true && !_held(chat)) {
+    if (_compactComposerHeight.value != null &&
+        chat?.live != true &&
+        !_held(chat)) {
       _expansion.value = 0;
     }
     final previous = _lastChat;
@@ -968,21 +972,19 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _expandComposer() {
-    setState(
-      () => _compactComposerHeight = _composerKey.currentContext!.size!.height,
-    );
+    _compactComposerHeight.value = _composerKey.currentContext!.size!.height;
     _expansion.animateTo(1, curve: Curves.easeOutCubic);
     _inputFocus.requestFocus();
   }
 
   void _collapseComposer() {
     if (_expansion.isForwardOrCompleted) {
-      _expansion.animateBack(0, curve: Curves.easeOutCubic);
+      _expansion.animateBack(0, curve: Curves.easeInOut);
     }
   }
 
   void _closeComposerAfterSend() {
-    if (_compactComposerHeight == null ||
+    if (_compactComposerHeight.value == null ||
         _input.text.isNotEmpty ||
         _files.isNotEmpty) {
       return;
@@ -1853,9 +1855,8 @@ class _ChatScreenState extends State<ChatScreen>
                 stopping ||
                 _agents.canStartAgain(widget.chat)) ||
         live && !(talks && chat.inChat);
-    final expanded = canCompose && _compactComposerHeight != null;
     final canReply = canCompose && !_savingEdit;
-    Widget composer() => ListenableBuilder(
+    Widget composer([double? compactHeight]) => ListenableBuilder(
       listenable: statusChanges,
       builder: (context, _) {
         final state = asChat && talk != null
@@ -1906,11 +1907,11 @@ class _ChatScreenState extends State<ChatScreen>
           onShellKey: shell ? _shellKey : null,
           flush: flush,
           floating: composerFloats,
-          expansion: expanded
-              ? (progress: _expansion, height: _compactComposerHeight!)
-              : null,
+          expansion: compactHeight == null
+              ? null
+              : (progress: _expansion, height: compactHeight),
           onExpand: _expandComposer,
-          onCollapse: expanded ? _collapseComposer : null,
+          onCollapse: compactHeight == null ? null : _collapseComposer,
           onSend: _send,
           editing: _editing != null,
           // Its files could not be put back to edit it. Nothing is said
@@ -1950,8 +1951,11 @@ class _ChatScreenState extends State<ChatScreen>
     );
 
     Widget compactComposer({bool keys = false}) {
-      Widget field() =>
-          expanded ? SizedBox(height: _compactComposerHeight) : composer();
+      Widget field() => ValueListenableBuilder(
+        valueListenable: _compactComposerHeight,
+        builder: (_, height, _) =>
+            height == null ? composer() : SizedBox(height: height),
+      );
       final input = keys
           ? BackdropGroup(
               child: Column(
@@ -1975,7 +1979,7 @@ class _ChatScreenState extends State<ChatScreen>
               ),
             )
           : field();
-      if (!composerFloats || expanded) return input;
+      if (!composerFloats) return input;
       return Stack(
         clipBehavior: Clip.none,
         children: [
@@ -2140,7 +2144,8 @@ class _ChatScreenState extends State<ChatScreen>
       // does in the shell; `KeyboardGap` takes the lift from there.
       maintainBottomViewPadding: true,
       child: _ComposerLayout(
-        expanded: expanded ? composer() : null,
+        compactHeight: _compactComposerHeight,
+        editor: canCompose ? composer : null,
         expansion: _expansion,
         onCollapse: _collapseComposer,
         builder: (context, layout) => Column(
@@ -3742,51 +3747,61 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
 }
 
 class _ComposerLayout extends StatelessWidget {
-  final Widget? expanded;
+  final ValueListenable<double?> compactHeight;
+  final Widget Function(double)? editor;
   final Animation<double> expansion;
   final VoidCallback onCollapse;
   final LayoutWidgetBuilder builder;
 
   const _ComposerLayout({
-    required this.expanded,
+    required this.compactHeight,
+    required this.editor,
     required this.expansion,
     required this.onCollapse,
     required this.builder,
   });
 
   @override
-  Widget build(BuildContext context) => PopScope<void>(
-    canPop: expanded == null,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && expanded != null) onCollapse();
-    },
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        // Keep the transcript at its usual size behind the growing editor.
-        AnimatedBuilder(
-          animation: expansion,
-          builder: (context, child) => Offstage(
-            offstage: expanded != null && expansion.value == 1,
-            child: child,
-          ),
-          child: IgnorePointer(
-            ignoring: expanded != null,
-            child: FocusTraversalGroup(
-              descendantsAreTraversable: expanded == null,
-              child: LayoutBuilder(builder: builder),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: compactHeight,
+    child: LayoutBuilder(builder: builder),
+    builder: (context, height, chat) {
+      final expanded = height == null ? null : editor?.call(height);
+      return PopScope<void>(
+        canPop: expanded == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && expanded != null) onCollapse();
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Bring the retained chat back on the first reverse tick,
+            // while the editor still covers the screen.
+            AnimatedBuilder(
+              animation: expansion,
+              builder: (context, child) => Offstage(
+                offstage: expanded != null && expansion.isCompleted,
+                child: child,
+              ),
+              child: IgnorePointer(
+                ignoring: expanded != null,
+                child: FocusTraversalGroup(
+                  descendantsAreTraversable: expanded == null,
+                  child: chat!,
+                ),
+              ),
             ),
-          ),
+            if (expanded != null)
+              Column(
+                children: [
+                  Expanded(child: expanded),
+                  const KeyboardRoom(),
+                ],
+              ),
+          ],
         ),
-        if (expanded != null)
-          Column(
-            children: [
-              Expanded(child: expanded!),
-              const KeyboardRoom(),
-            ],
-          ),
-      ],
-    ),
+      );
+    },
   );
 }
 
