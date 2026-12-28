@@ -7,8 +7,8 @@ part of 'chat_screen.dart';
 ///
 /// Its settings, seen and changed after it began (asked as "wanna see
 /// and edit the chat settings, model and etc", 2026-11-22): where it runs —
-/// the computer, the agent, the folder, which stay — and what it runs
-/// with, which can change: its title, model, effort, permissions, plugins,
+/// the computer and existing folder, which stay — and what it runs
+/// with, which can change: its project, agent, model, effort, permissions, plugins,
 /// skills and rules. Each is saved as it is picked (asked 2026-12-01:
 /// easier to use, no Save): the row is changed and the worker starts the
 /// chat's program again with them on the same session, once the turn
@@ -330,6 +330,44 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     if (mounted) await _apply();
   }
 
+  bool _movingProject = false;
+
+  Future<void> _moveProject(Chat chat, AgentProject? project) async {
+    if (_movingProject ||
+        project?.id == chat.projectId &&
+            (project != null || chat.projectName == null)) {
+      return;
+    }
+    final s = S.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _movingProject = true);
+    try {
+      // The worker keeps existing workspaces. Before the first start it
+      // still needs the destination's folders, just as on Create.
+      final worker = _w;
+      if (chat.dir == null &&
+          worker != null &&
+          project != null &&
+          needsProjectSetup(worker, project)) {
+        final ready = await setupProjectFolders(
+          context,
+          worker,
+          project,
+          creating: true,
+        );
+        if (!mounted || !ready) return;
+      }
+      await _saving;
+      await _agents.setChatProject(chat.id, project);
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(s.chatProjectFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _movingProject = false);
+    }
+  }
+
   /// Another agent takes over afresh, told what was said: asked first,
   /// as it can't be taken back within the session.
   Future<void> _switchTo(String id) async {
@@ -459,6 +497,32 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                               ? s.chatSettingsHint(kind?.label ?? '')
                               : null,
                           children: _runsWith(s, chat, changes),
+                        ),
+                      if (chat != null)
+                        ChatRowGroup(
+                          footnote: s.chatProjectHint,
+                          children: [
+                            SettingsRow.compact(
+                              icon: AgentIcons.projects,
+                              title: s.chatProject,
+                              value: chatProjectName(chat) ?? s.chatNoProject,
+                              trailing: _movingProject
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : null,
+                              onTap: _movingProject
+                                  ? null
+                                  : () => chooseChatProject(
+                                      context,
+                                      chat.projectId,
+                                      (p) => _moveProject(chat, p),
+                                    ),
+                            ),
+                          ],
                         ),
                       if (chat != null)
                         ChatRowGroup(

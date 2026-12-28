@@ -41,6 +41,23 @@ void main() {
     expect(history.hasOlder(null), isTrue);
   });
 
+  test('a move reopens only the destination, even during an older read', () {
+    final history = ChatListHistory()..advanceHead(_recent(350));
+    for (final id in ['work', 'other']) {
+      final page = history.begin(id)!;
+      history.accept(page, []);
+      history.finish(page);
+    }
+    expect(history.hasOlder('work'), isFalse);
+    history.reopen('work');
+    final pending = history.begin('work')!;
+    history.reopen('work');
+    history.accept(pending, []);
+    history.finish(pending);
+    expect(history.hasOlder('work'), isTrue);
+    expect(history.hasOlder('other'), isFalse);
+  });
+
   test('a project can exhaust a gap before the all-projects walk', () {
     final history = ChatListHistory();
     final previous = _recent(350);

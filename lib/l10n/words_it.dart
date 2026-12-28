@@ -968,6 +968,10 @@ const Map<String, Object> it = {
   'deleteProjectHint':
       "Le chat iniziate al suo interno conservano ciò che è stato detto loro.",
   'chatProject': "Progetto",
+  'chatProjectHint':
+      "La chat principale e tutte le sue sottochat si spostano insieme. Le cartelle di lavoro esistenti restano al loro posto.",
+  'chatProjectFailed':
+      "Impossibile cambiare progetto. Controlla la connessione e le cartelle del progetto e riprova.",
   'chatNoProject': "Nessuno",
   'chatOwnFolderHint':
       "Ogni chat lavora in una propria cartella sul computer, con dentro le cartelle del suo progetto.",

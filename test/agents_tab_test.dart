@@ -8356,6 +8356,149 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets(
+      'a subchat profile moves the family and can clear its project',
+      (tester) async {
+        final s = S.forCode('en');
+        final agents = Agents.instance;
+        const project = AgentProject(
+          id: 'work',
+          name: 'Work',
+          sources: ['folder:Notes'],
+        );
+        final moves = <Map<String, dynamic>>[];
+        var refuse = false;
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+              disconnectOnEmptyChannelsAfter: Duration.zero,
+            ),
+            httpClient: MockClient((request) async {
+              if (request.url.path.endsWith('/chats')) {
+                return http.Response(
+                  jsonEncode([
+                    for (final id in ['root', 'child', 'separate'])
+                      {
+                        'id': id,
+                        'title': id,
+                        'agent': 'codex',
+                        'state': 'idle',
+                        'updated_at': '2026-12-01T10:00:00Z',
+                        'dir': '/original',
+                        if (id == 'child') 'parent_id': 'root',
+                        'project_id': 'before',
+                        'project_name': 'Before',
+                        'project_colour': 'blue',
+                      },
+                  ]),
+                  200,
+                  request: request,
+                );
+              }
+              if (request.url.path.endsWith('/agent_projects')) {
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': project.id,
+                      'name': project.name,
+                      'sources': project.sources,
+                    },
+                  ]),
+                  200,
+                  request: request,
+                );
+              }
+              if (!request.url.path.endsWith('/rpc/set_chat_project')) {
+                return http.Response('[]', 200, request: request);
+              }
+              final params = jsonDecode(request.body) as Map<String, dynamic>;
+              moves.add(params);
+              if (refuse) {
+                return http.Response(
+                  '{"message":"Refused"}',
+                  400,
+                  request: request,
+                );
+              }
+              return http.Response(
+                jsonEncode({
+                  'ids': ['root', 'child', 'older'],
+                  'name': params['p_project'] == null ? null : 'Work',
+                  'colour': null,
+                }),
+                200,
+                request: request,
+              );
+            }),
+          ),
+        ))!;
+        agents.clientForTest = client;
+        addTearDown(() async {
+          agents.clientForTest = null;
+          agents.chats = const [];
+          await agents.load();
+          await client.dispose();
+        });
+        await tester.runAsync(agents.load);
+        await pump(tester, 'en', const ChatProfileScreen(chat: 'child'));
+        Future<void> open() async {
+          await tester.ensureVisible(find.text(s.chatProject));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(s.chatProject));
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> pick(String name) async {
+          await open();
+          await tester.tap(find.text(name).last);
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.text(s.chatProjectHint), findsOneWidget);
+        await open();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(moves, isEmpty);
+        await pick('Work');
+        expect(moves.single, {
+          'p_chat': 'child',
+          'p_project': 'work',
+          'p_sources': ['folder:Notes'],
+        });
+        expect(agents.chat('child')!.projectId, 'work');
+        expect(agents.chat('root')!.projectName, 'Work');
+        expect(agents.chat('root')!.projectColour, isNull);
+        expect(agents.chat('root')!.dir, '/original');
+        expect(agents.chat('separate')!.projectId, 'before');
+        expect(agents.chat('older'), isNull);
+        await pick('Work');
+        expect(moves, hasLength(1));
+        refuse = true;
+        await pick(s.chatNoProject);
+        expect(find.text(s.chatProjectFailed), findsOneWidget);
+        expect(agents.chat('child')!.projectId, 'work');
+        ScaffoldMessenger.of(
+          tester.element(find.text(s.chatProject)),
+        ).removeCurrentSnackBar();
+        refuse = false;
+        await pick(s.chatNoProject);
+        expect(moves.last, {
+          'p_chat': 'child',
+          'p_project': null,
+          'p_sources': null,
+        });
+        expect(agents.chat('root')!.projectId, isNull);
+        expect(agents.chat('child')!.projectName, isNull);
+        expect(agents.chat('child')!.parentId, 'root');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      },
+    );
+
     for (final code in S.names.keys) {
       testWidgets('fits in ${S.names[code]}', (tester) async {
         final s = S.forCode(code);

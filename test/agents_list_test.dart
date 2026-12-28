@@ -280,6 +280,33 @@ void main() {
     await client.dispose();
   });
 
+  test(
+    'a remote project change replaces the list snapshot even on removal',
+    () async {
+      latest = 1;
+      final agents = Agents.instance;
+      await agents.load();
+      void update(Map<String, dynamic> fields) => agents.heard(
+        'chats',
+        _change(PostgresChangeEvent.update, row: {'id': 'new', ...fields}),
+      );
+      update({
+        'project_id': 'old',
+        'project_name': 'Before',
+        'project_colour': 'blue',
+      });
+      update({
+        'project_id': 'work',
+        'project': {'name': 'Work', 'colour': null},
+      });
+      expect(agents.chat('new')!.projectName, 'Work');
+      expect(agents.chat('new')!.projectColour, isNull);
+      update({'project_id': null, 'project': null});
+      expect(agents.chat('new')!.projectName, isNull);
+      expect(agents.chat('new')!.projectColour, isNull);
+    },
+  );
+
   test('deleting a starting chat hides it before the insert settles', () async {
     latest = 1;
     final agents = Agents.instance;

@@ -207,6 +207,12 @@ The account session still serves these operations:
 
 This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
 
+### Change a chat’s project
+
+Open the chat’s settings and tap **Project**. Pick a project or **None**. The parent chat and every subchat move together, even when you open settings from a subchat. This requires a connection. Running agents pick up the project context after their current turn. Existing workspaces, files and conversation history stay in place. A chat that has yet to start may ask you to set up the destination folders.
+
+Apply `20270102021000_chat_project.sql` before updating the app. The `set_chat_project` function saves the family’s project and queues settings updates together. The existing worker handles those updates.
+
 ### Project repositories and worker folders
 
 Update the worker on each computer before using portable sources. Open **Agents → ⋮ → Projects** or use **Edit projects** in the desktop sidebar. Choose a project and enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.

@@ -942,6 +942,10 @@ const Map<String, Object> tr = {
   'deleteProjectHint':
       "İçinde başlatılan sohbetler kendilerine söyleneni korur.",
   'chatProject': "Proje",
+  'chatProjectHint':
+      "Ana sohbet ve tüm alt sohbetleri birlikte taşınır. Mevcut çalışma klasörleri yerinde kalır.",
+  'chatProjectFailed':
+      "Proje değiştirilemedi. Bağlantınızı ve proje klasörlerini kontrol edip tekrar deneyin.",
   'chatNoProject': "Yok",
   'chatOwnFolderHint':
       "Her sohbet bilgisayarda kendi klasöründe, projesinin klasörleriyle çalışır.",

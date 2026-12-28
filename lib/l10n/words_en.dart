@@ -935,6 +935,10 @@ const Map<String, Object> en = {
   'deleteProjectQuestion': "Delete this project?",
   'deleteProjectHint': "Chats begun in it keep what they were told.",
   'chatProject': "Project",
+  'chatProjectHint':
+      "The parent chat and all its subchats move together. Existing work folders stay in place.",
+  'chatProjectFailed':
+      "Couldn’t change the project. Check your connection and project folders, then try again.",
   'chatNoProject': "None",
   'chatOwnFolderHint':
       "Each chat works in a folder of its own on the computer, with its project's folders in it.",
