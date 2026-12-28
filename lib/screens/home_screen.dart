@@ -969,7 +969,10 @@ class _TabBar extends StatelessWidget {
         // If the fading plus paints first, the bar can sample that layer.
         _bar(context),
         Padding(
-          padding: const EdgeInsets.only(right: BarRoom.tabsSide, bottom: 10),
+          padding: const EdgeInsets.only(
+            right: BarRoom.tabsSide,
+            bottom: BarRoom.plusGap,
+          ),
           child: IgnorePointer(
             ignoring: gone,
             child: AnimatedScale(
@@ -1069,7 +1072,7 @@ class _AddButton extends StatelessWidget {
           opaqueBackdrop: true,
           blurShare: Effects.plusApart,
           oval: true,
-          radius: BorderRadius.circular(28),
+          radius: BorderRadius.circular(BarRoom.plus / 2),
           colour: BarRoom.tint(p),
           child: Material(
             key: barAddKey,
@@ -1089,7 +1092,7 @@ class _AddButton extends StatelessWidget {
               },
               customBorder: const CircleBorder(),
               child: SizedBox.square(
-                dimension: 56,
+                dimension: BarRoom.plus,
                 child: Icon(Icons.add_rounded, color: p.text, size: 28),
               ),
             ),

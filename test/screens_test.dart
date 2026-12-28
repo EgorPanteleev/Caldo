@@ -4832,9 +4832,9 @@ void main() {
     expect(field.bottom, greaterThanOrEqualTo(bar.bottom));
     // The plus is above the bar, not in its row.
     final plus = tester.getRect(find.byKey(barAddKey));
-    expect(bar.height, 56);
-    expect(plus.height, bar.height);
-    expect(plus.bottom, lessThanOrEqualTo(bar.top));
+    expect(bar.height, 62);
+    expect(plus.size, const Size.square(56));
+    expect(bar.top - plus.bottom, 14);
 
     await tester.tap(find.byKey(barAddKey));
     await tester.pump();
