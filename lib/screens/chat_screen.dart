@@ -82,6 +82,7 @@ class ChatScreen extends StatefulWidget {
 
   /// The chat selected in the list, at the root of the conversation pane.
   final bool paneRoot;
+  final ChatItem? message;
 
   /// Copies made elsewhere in the app, in the field to go with the next
   /// message ([sendToAgent]).
@@ -92,6 +93,7 @@ class ChatScreen extends StatefulWidget {
     required this.chat,
     this.files = const [],
     this.paneRoot = false,
+    this.message,
   });
 
   @override
@@ -204,6 +206,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.message != null) _asChat = true;
     _draft = _agents.draftOf(widget.chat)..addListener(_restoreDraft);
     _replyDraft = _agents.replyDraftOf(widget.chat);
     _failedReplies = _agents.failedRepliesOf(widget.chat);
@@ -2150,6 +2153,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 builder: (context, heard, _) => TalkView(
                                   key: _transcript,
                                   feed: talk,
+                                  message: widget.message,
                                   sentFrom: _sentFrom,
                                   wrapScroll: _withBackSwipe,
                                   selected: _selected,

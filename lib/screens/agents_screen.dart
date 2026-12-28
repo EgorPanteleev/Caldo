@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import 'package:caldo_worker/models/task.dart' show Attachment;
 import '../services/account.dart';
 import '../services/agents.dart';
+import '../services/chat_message_search.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../widgets/scroll_glass.dart';
@@ -28,6 +29,7 @@ import 'agent_chat_widgets.dart';
 import 'agent_labels.dart';
 import 'agent_manage_header.dart';
 import 'agent_routes.dart';
+import 'chat_message_results.dart';
 import 'new_chat_screen.dart';
 import '../widgets/probe_rows.dart';
 
@@ -111,6 +113,52 @@ class AgentsScreenState extends State<AgentsScreen> {
   final _searchFocus = FocusNode();
   bool _searching = false;
   String _query = '';
+  ChatMessageSearch? _messages;
+  int _openRequest = 0;
+
+  ChatMessageResults? _messageRows(String? project) {
+    final previous = _messages;
+    if (previous != null &&
+        (previous.query != _query ||
+            previous.project != project ||
+            !_agents.ownsSearch(previous))) {
+      previous.dispose();
+      _messages = null;
+    }
+    if (_query.isEmpty) return null;
+    final search = _messages ??= _agents.searchMessages(_query, project, () {
+      if (mounted) setState(() {});
+    });
+    if (search == null || _picking()) return null;
+    return ChatMessageResults(search, (hit) => _openMessage(search, hit));
+  }
+
+  Future<void> _openMessage(ChatMessageSearch search, MessageHit hit) async {
+    final request = ++_openRequest;
+    bool current() =>
+        _agents.ownsSearch(search) && request == _openRequest && !_picking();
+    try {
+      final chat = await _agents.chatForMessage(search, hit.chat['id']);
+      if (!mounted || !current()) return;
+      if (chat == null ||
+          !chat.talks ||
+          (search.project != null && chat.projectId != search.project)) {
+        _failed(S.of(context).chatOriginalUnavailable);
+        return;
+      }
+      _searchFocus.unfocus();
+      final pane = _chatPane.currentState;
+      if (pane != null) {
+        _showInPane(pane, chat.id, message: hit.item);
+      } else {
+        await Navigator.of(
+          context,
+        ).push(AgentChatRoute(chat.id, message: hit.item));
+      }
+    } catch (error) {
+      if (mounted && current()) _failed(error);
+    }
+  }
 
   bool _handlesBack() => _picking() || _searching;
 
@@ -124,6 +172,8 @@ class AgentsScreenState extends State<AgentsScreen> {
   }
 
   void _closeSearch() {
+    _messages?.dispose();
+    _messages = null;
     _searching = false;
     _query = '';
     _searchRows = null;
@@ -235,6 +285,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     _agents.taskDrafts.removeListener(_draftsChanged);
     Account.instance.server.removeListener(_readDrafts);
     Selection.elsewhere.remove(_handlesBack);
+    _messages?.dispose();
     _searchFocus.dispose();
     _search.dispose();
     _foot?.detach(this);
@@ -428,9 +479,10 @@ class AgentsScreenState extends State<AgentsScreen> {
     NavigatorState navigator,
     String chat, {
     List<Attachment> files = const [],
+    ChatItem? message,
   }) => unawaited(
     navigator.pushAndRemoveUntil(
-      AgentChatRoute(chat, files: files, paneRoot: true),
+      AgentChatRoute(chat, files: files, paneRoot: true, message: message),
       (route) => route.isFirst,
     ),
   );
@@ -621,6 +673,8 @@ class AgentsScreenState extends State<AgentsScreen> {
     _lendPlus(lend: _canStart && !wide && !_handlesBack());
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
+    final messages = _messageRows(only?.id);
+    final messageCount = messages?.count ?? 0;
     final drafts = only == null && _query.isEmpty
         ? _agents.taskDrafts.rows
         : const <AgentTaskDraft>[];
@@ -643,7 +697,10 @@ class AgentsScreenState extends State<AgentsScreen> {
         _agents.workers.isEmpty &&
         _agents.chats.isEmpty) {
       body = _empty(AgentIcons.workers, s.agentsNoWorker, s.agentsNoWorkerHint);
-    } else if (drafts.isEmpty && rows.items.isEmpty && !hasOlder) {
+    } else if (drafts.isEmpty &&
+        rows.items.isEmpty &&
+        !hasOlder &&
+        messageCount == 0) {
       body = _query.isNotEmpty
           ? _empty(Icons.search, s.nothingFound, '')
           : only != null
@@ -663,7 +720,11 @@ class AgentsScreenState extends State<AgentsScreen> {
             top: HeadRoom.of(context),
             bottom: BarRoom.of(context) + 16,
           ),
-          itemCount: drafts.length + rows.items.length + (hasOlder ? 1 : 0),
+          itemCount:
+              drafts.length +
+              rows.items.length +
+              (hasOlder ? 1 : 0) +
+              messageCount,
           findChildIndexCallback: (key) {
             final id = (key as ValueKey<String>).value;
             if (id.startsWith('draft:')) {
@@ -699,6 +760,19 @@ class AgentsScreenState extends State<AgentsScreen> {
               );
             }
             final i = index - drafts.length;
+            final messageIndex = i - rows.items.length - (hasOlder ? 1 : 0);
+            if (messageIndex >= 0) {
+              return GlassRow(
+                replay: true,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: gutter + listInset.start,
+                    end: gutter + listInset.end,
+                  ),
+                  child: messages!.row(context, messageIndex),
+                ),
+              );
+            }
             if (i == rows.items.length) {
               final loading = _agents.loadingOlderChats;
               return Padding(

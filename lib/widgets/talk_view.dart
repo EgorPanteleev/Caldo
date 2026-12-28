@@ -112,6 +112,9 @@ class TalkView extends StatefulWidget {
   /// It also decides where to open when there is no saved local position.
   final ChatUnread? unread;
 
+  /// A message selected in Agents search takes precedence over a saved place.
+  final ChatItem? message;
+
   /// Lines of its own among what was said, by when; those after the last
   /// item at the foot.
   final List<TalkMark> marks;
@@ -143,6 +146,7 @@ class TalkView extends StatefulWidget {
     this.usage,
     this.padding = EdgeInsets.zero,
     this.unread,
+    this.message,
     this.marks = const [],
     this.onMessage,
     this.selected = const {},
@@ -304,6 +308,11 @@ class TalkViewState extends State<TalkView>
     _reported = -1;
     unread?.opened(feed.chat);
     unread?.addListener(_readElsewhere);
+    if (widget.message case final target?) {
+      _findingPlace = true;
+      unawaited(_openMessage(feed, target));
+      return;
+    }
     final finding = feed.findingPlace;
     if (finding != null) {
       _findingPlace = true;
@@ -318,11 +327,23 @@ class TalkViewState extends State<TalkView>
     _startOpening();
   }
 
+  Future<void> _openMessage(TalkFeed feed, ChatItem target) async {
+    final item = await feed.searchResult(target);
+    if (!mounted || widget.feed != feed) return;
+    if (item != null && TranscriptLayout.isMessage(item)) {
+      _openedAtPlace = true;
+      _showOriginal(item);
+    } else {
+      _originalUnavailable();
+    }
+    setState(_startOpening);
+  }
+
   void _startOpening() {
     _findingPlace = false;
     final feed = widget.feed;
     final unread = widget.unread;
-    final saved = feed.place;
+    final saved = _openedAtPlace ? null : feed.place;
     if (saved != null && feed.items.any((item) => item.id == saved.id)) {
       _openedAtPlace = true;
       _saved = saved;
@@ -771,15 +792,16 @@ class TalkViewState extends State<TalkView>
           (seq == null && pages++ >= 5) ||
           !await feed.loadOlderForReply()) {
         if (!mounted || request != _jump) return;
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          Notice(
-            S.of(context).chatOriginalUnavailable,
-            icon: Icons.info_outline,
-          ),
-        );
+        _originalUnavailable();
         return;
       }
     }
+  }
+
+  void _originalUnavailable() {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      Notice(S.of(context).chatOriginalUnavailable, icon: Icons.info_outline),
+    );
   }
 
   void _showOriginal(ChatItem item) {
@@ -843,7 +865,7 @@ class TalkViewState extends State<TalkView>
     final at = _scroll.position;
     if (!at.hasContentDimensions) return;
     if (at.pixels - at.minScrollExtent < at.viewportDimension * 1.5) {
-      widget.feed.wantOlder();
+      widget.feed.wantAboveViewport();
     }
   }
 

@@ -1175,7 +1175,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search chats'),
+        find.widgetWithText(TextField, 'Search chats and messages'),
         'First',
       );
       await tester.pumpAndSettle();
