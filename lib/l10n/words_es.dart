@@ -725,6 +725,7 @@ const Map<String, Object> es = {
       "Cada chat empieza el día de su tarea, o a su hora. Una tarea ya vencida empieza ahora.",
   'chatStartNow': "Empezar ahora",
   'chatSending': "Enviando…",
+  'chatConfirmingUpload': "Confirmando la subida…",
   'chatUploading': "Subiendo {current}/{total}…",
   'chatStartRequestFailed': "No se pudo poner el inicio en cola",
   'chatStopRequestFailed': "No se pudo poner la detención en cola",

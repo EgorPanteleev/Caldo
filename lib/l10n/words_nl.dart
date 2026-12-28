@@ -722,6 +722,7 @@ const Map<String, Object> nl = {
       "Elke chat begint op de dag van zijn taak, of op haar tijd. Een taak die al vervallen is, begint nu.",
   'chatStartNow': "Nu starten",
   'chatSending': "Wordt verzonden…",
+  'chatConfirmingUpload': "Wachten op bevestiging…",
   'chatUploading': "Uploaden {current}/{total}…",
   'chatStartRequestFailed': "Start kon niet in de wachtrij worden gezet",
   'chatStopRequestFailed': "Stop kon niet in de wachtrij worden gezet",

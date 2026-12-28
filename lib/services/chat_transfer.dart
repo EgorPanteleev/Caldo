@@ -80,9 +80,13 @@ class ChatTransfer extends ValueNotifier<ChatBytes?> {
     String key,
     File file,
     String mime,
+    int size,
   ) async {
     check();
     source = file;
+    // Show a cancellable transfer while opening the picked copy. Its actual
+    // length below remains authoritative for the HTTP request.
+    value = (bytes: 0, total: size > 0 ? size : null);
     final length = await file.length();
     check();
     value = (bytes: 0, total: length);

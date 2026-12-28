@@ -100,11 +100,26 @@ class ChatSubmission {
     }
   }
 
-  Future<bool> ready() async {
-    await _saving;
-    if (direct && !box.has(post.chat)) return true;
-    if (direct) await box.save(post);
-    return box.first(post.chat) == post;
+  /// Called after earlier sends settle. Only a fresh attachment without an
+  /// outbox backlog can start uploading alongside its local write.
+  Future<bool> prepare(Future<void> Function() prepareLine) async {
+    final saving = _saving;
+    if (saving != null &&
+        post.files.isNotEmpty &&
+        box.active &&
+        !box.has(post.chat)) {
+      // Wait for both on failure too. Cancellation needs the saved row to
+      // withdraw, and a failed save must leave the picks available to readers.
+      await Future.wait([saving, prepareLine()]);
+      return box.first(post.chat) == post;
+    }
+    await saving;
+    if (!direct || box.has(post.chat)) {
+      if (direct) await box.save(post);
+      if (box.first(post.chat) != post) return false;
+    }
+    await prepareLine();
+    return true;
   }
 
   Future<bool> submit(ChatInput command) async {

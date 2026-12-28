@@ -483,7 +483,7 @@ class ChatSendQueue {
         _keys.remove(chat);
       }
       final payload = keys?.toString() ?? data;
-      _Files sentFiles;
+      late _Files sentFiles;
       var local = false;
       var accepted = true;
       void defer() {
@@ -492,17 +492,22 @@ class ChatSendQueue {
         submission.box.later();
       }
 
-      try {
-        if (submission != null && !await submission.ready()) {
-          defer();
-          return;
-        }
+      Future<void> prepareLine() async {
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
         if (prepare == null) line?.uploaded?.value = 0;
         sentFiles = prepare == null
             ? files
             : await prepare(line?.uploaded ?? ChatUpload());
+      }
+
+      try {
+        if (submission == null) {
+          await prepareLine();
+        } else if (!await submission.prepare(prepareLine)) {
+          defer();
+          return;
+        }
         if (!active()) throw StateError('The account changed.');
         final command = ChatInput(
           chat: chat,

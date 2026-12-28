@@ -711,6 +711,7 @@ const Map<String, Object> kk = {
       "Әр чат өз тапсырмасының күнінде немесе уақытында басталады. Мерзімі жеткен тапсырма қазір басталады.",
   'chatStartNow': "Қазір бастау",
   'chatSending': "Жіберілуде…",
+  'chatConfirmingUpload': "Сервер жауабын күту…",
   'chatUploading': "Жүктелуде {current}/{total}…",
   'chatStartRequestFailed': "Іске қосуды кезекке қою мүмкін болмады",
   'chatStopRequestFailed': "Тоқтатуды кезекке қою мүмкін болмады",

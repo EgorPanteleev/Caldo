@@ -726,6 +726,7 @@ const Map<String, Object> de = {
       "Jeder Chat beginnt am Tag seiner Aufgabe oder zu ihrer Uhrzeit. Eine schon fällige Aufgabe beginnt jetzt.",
   'chatStartNow': "Jetzt starten",
   'chatSending': "Wird gesendet…",
+  'chatConfirmingUpload': "Warte auf Bestätigung…",
   'chatUploading': "Hochladen {current}/{total}…",
   'chatStartRequestFailed': "Start konnte nicht vorgemerkt werden",
   'chatStopRequestFailed': "Stopp konnte nicht vorgemerkt werden",

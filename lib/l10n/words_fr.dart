@@ -726,6 +726,7 @@ const Map<String, Object> fr = {
       "Chaque chat démarre le jour de sa tâche, ou à son heure. Une tâche déjà échue démarre maintenant.",
   'chatStartNow': "Démarrer maintenant",
   'chatSending': "Envoi en cours…",
+  'chatConfirmingUpload': "Confirmation de l’envoi…",
   'chatUploading': "Envoi {current}/{total}…",
   'chatStartRequestFailed':
       "Impossible de mettre le démarrage en file d’attente",

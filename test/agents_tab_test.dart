@@ -5283,10 +5283,11 @@ void main() {
               label,
             );
             if (file == 'a.mp4') {
-              expect(saidInTalk('5 B / 5 B'), findsOneWidget);
+              expect(saidInTalk('5 B / 5 B'), findsNothing);
+              expect(saidInTalk(s.chatConfirmingUpload), findsOneWidget);
               expect(
                 tester.widget<CircularProgressIndicator>(progress).value,
-                1,
+                lessThan(1),
               );
               expect(
                 tester.getCenter(progress),
@@ -5308,7 +5309,7 @@ void main() {
           await waitFor('video');
           expect(requests, ['video']);
           expect(hint(), s.chatMessage);
-          checkProgress('a.mp4', s.chatUploading(1, 2));
+          checkProgress('a.mp4', s.chatConfirmingUpload);
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           expect(find.byIcon(Icons.stop_rounded), findsNothing);
           final original = message();
@@ -5318,7 +5319,7 @@ void main() {
           expect(message().id, original.id);
           expect(message().at, original.at);
           expect(hint(), s.chatMessage);
-          checkProgress('a.mp4', s.chatUploading(1, 2));
+          checkProgress('a.mp4', s.chatConfirmingUpload);
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           for (final file in files) {
             expect(saidInTalk(file.name), findsOneWidget);
@@ -5341,7 +5342,7 @@ void main() {
             expect(find.byTooltip(s.chatStop), findsOneWidget);
             expect(hint(), s.chatMessage);
             expect(message().id, original.id);
-            checkProgress('a.mp4', s.chatUploading(1, 2));
+            checkProgress('a.mp4', s.chatConfirmingUpload);
             final chat = Agents.instance.chat(id)!;
             expect(chat.state, ChatState.waiting);
             expect(

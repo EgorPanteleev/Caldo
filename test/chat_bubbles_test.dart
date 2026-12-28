@@ -447,10 +447,23 @@ void main() {
           .contains(tester.getCenter(icon)),
       isTrue,
     );
+    transfer.value = (bytes: 1350000, total: 1363148);
+    await tester.pump();
+    expect(find.text('1.3 MB / 1.3 MB'), findsNothing);
+    expect(find.text('99%'), findsOneWidget);
+    expect(label(), 'Uploading 1/1…');
+    transfer.value = (bytes: 1363148, total: 1363148);
+    await tester.pump();
+    expect(find.text('1.3 MB / 1.3 MB'), findsNothing);
+    expect(find.text('Confirming upload…'), findsOneWidget);
+    expect(label(), 'Confirming upload…');
+    expect(tester.widget<CircularProgressIndicator>(icon).value, lessThan(1));
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
     progress.transfer = null;
     progress.value = 1;
     await tester.pump();
     expect(label(), 'Sending…');
+    expect(find.text('Confirming upload…'), findsNothing);
     expect(find.byIcon(Icons.close_rounded), findsNothing);
     expect(find.text('Sending…'), findsNothing);
     progress.value = null;

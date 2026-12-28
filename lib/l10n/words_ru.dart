@@ -748,6 +748,7 @@ const Map<String, Object> ru = {
       "Каждый чат начнётся в день задачи или в её время. Задача, срок которой уже наступил, начнётся сейчас.",
   'chatStartNow': "Начать сейчас",
   'chatSending': "Отправка…",
+  'chatConfirmingUpload': "Ожидание ответа сервера…",
   'chatUploading': "Загрузка {current}/{total}…",
   'chatStartRequestFailed': "Не удалось поставить запуск в очередь",
   'chatStopRequestFailed': "Не удалось поставить остановку в очередь",

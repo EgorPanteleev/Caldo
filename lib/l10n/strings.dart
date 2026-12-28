@@ -489,6 +489,7 @@ class S {
   String get chatUnconfirmed => _word('chatUnconfirmed');
   String get chatSendFailed => _word('chatSendFailed');
   String get chatSending => _word('chatSending');
+  String get chatConfirmingUpload => _word('chatConfirmingUpload');
   String chatUploading(int current, int total) =>
       _fill('chatUploading', {'current': current, 'total': total});
   String get chatOther => _word('chatOther');
