@@ -569,8 +569,17 @@ const Map<String, Object> fr = {
       "Confirmez votre mot de passe Caldo ici. Saisissez votre nom et le code à usage unique dans Caldo Worker ou le terminal sous 3 minutes. Associez uniquement votre propre ordinateur de confiance. Il aura un accès complet au compte.",
   'workerCode': "Obtenir le code",
   'workerStart': "Démarrer le service",
+  'workerBluetoothHint':
+      "Pour éviter de saisir le code, associez les appareils dans les réglages Bluetooth. Dans Caldo Worker, saisissez votre nom, puis choisissez Pair via Bluetooth et votre téléphone. Dans le terminal, laissez le code vide.",
+  'workerBluetooth': "Associer par Bluetooth",
+  'workerChooseComputer': "Choisissez votre ordinateur de confiance",
+  'workerSendCode': "Envoyer le code",
+  'workerBluetoothFailed':
+      "Vérifiez le Bluetooth, l’autorisation Appareils à proximité et la configuration du worker. Réessayez ou saisissez le code à la main.",
+  'workerPaired':
+      "Association réussie. Terminez la configuration sur l’ordinateur.",
   'workerCheck':
-      "Choisissez Settings → Save and start ou lancez les commandes ci-dessous. Cherchez l’ordinateur dans une nouvelle discussion. Gardez-le en ligne.",
+      "Choisissez Settings → Save and start ou suivez les instructions du terminal. Retrouvez votre ordinateur dans une nouvelle discussion.",
   'workerPairFailed':
       "Échec de l’association. Vérifiez la connexion et la version du serveur.",
   'noChats': "Pas encore de chats",

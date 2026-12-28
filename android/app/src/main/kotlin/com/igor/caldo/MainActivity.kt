@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
     private val carry by lazy { KeysCarry(this) }
     private val keyboard by lazy { KeyboardChannel(this, carry) }
     private val launches by lazy { WidgetLaunchChannel(this) }
+    private val pairing by lazy { WorkerBluetooth(this) }
     private val calendars by lazy { CalendarsChannel(this) }
     private val backups by lazy { BackupChannel(this) }
     private val updates by lazy { UpdatesChannel(this) }
@@ -150,6 +151,7 @@ class MainActivity : FlutterActivity() {
         updates.listen(messenger)
         launches.listen(messenger)
         calendars.listen(messenger)
+        pairing.listen(messenger)
         backups.listen(messenger)
         syncChannel = DailySync.listen(applicationContext, messenger)
         MethodChannel(messenger, "caldo/attachments").setMethodCallHandler { call, result ->
@@ -172,6 +174,7 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost(): Boolean = false
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        pairing.cancel()
         val sync = syncChannel
         syncChannel = null
         Push.dart = null
@@ -199,6 +202,7 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (attachments.permissionAnswered(requestCode, granted)) return
+        pairing.permissionAnswered(requestCode, granted)
         calendars.permissionAnswered(requestCode, granted)
     }
 

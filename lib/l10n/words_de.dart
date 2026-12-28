@@ -573,8 +573,16 @@ const Map<String, Object> de = {
       "Bestätige hier dein Caldo-Passwort. Gib innerhalb von 3 Minuten deinen Namen und den Einmalcode in Caldo Worker oder im Terminal ein. Kopple nur deinen eigenen vertrauenswürdigen Rechner. Er erhält vollen Kontozugriff.",
   'workerCode': "Kopplungscode abrufen",
   'workerStart': "Worker starten",
+  'workerBluetoothHint':
+      "Um den Code zu übertragen, kopple die Geräte in den Bluetooth-Einstellungen. Gib in Caldo Worker deinen Namen ein, wähle Pair via Bluetooth und dein Handy. Lass im Terminal den Code leer.",
+  'workerBluetooth': "Über Bluetooth koppeln",
+  'workerChooseComputer': "Wähle deinen vertrauenswürdigen Computer",
+  'workerSendCode': "Code senden",
+  'workerBluetoothFailed':
+      "Prüfe Bluetooth, die Berechtigung für Geräte in der Nähe und die Worker-Einrichtung. Versuche es erneut oder gib den Code ein.",
+  'workerPaired': "Gekoppelt. Schließe die Einrichtung am Computer ab.",
   'workerCheck':
-      "Wähle Settings → Save and start oder führe die Befehle unten aus. Suche den Rechner im neuen Chat. Lass ihn online.",
+      "Wähle Settings → Save and start oder folge den Anweisungen im Terminal. Suche deinen Computer im neuen Chat.",
   'workerPairFailed':
       "Kopplung fehlgeschlagen. Prüfe Verbindung und Serverversion.",
   'noChats': "Noch keine Chats",

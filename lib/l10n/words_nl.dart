@@ -569,8 +569,16 @@ const Map<String, Object> nl = {
       "Bevestig hier je Caldo-wachtwoord. Voer binnen 3 minuten je gebruikersnaam en eenmalige code in Caldo Worker of de terminal in. Koppel alleen je eigen vertrouwde computer. Die krijgt volledige toegang tot je account.",
   'workerCode': "Koppelcode ophalen",
   'workerStart': "Worker starten",
+  'workerBluetoothHint':
+      "Koppel de apparaten in de Bluetooth-instellingen om de code over te zetten. Vul in Caldo Worker je naam in, kies Pair via Bluetooth en selecteer je telefoon. Laat de code in de terminal leeg.",
+  'workerBluetooth': "Koppelen via Bluetooth",
+  'workerChooseComputer': "Kies je vertrouwde computer",
+  'workerSendCode': "Code verzenden",
+  'workerBluetoothFailed':
+      "Controleer Bluetooth, de toestemming voor apparaten in de buurt en de workerinstellingen. Probeer opnieuw of voer de code zelf in.",
+  'workerPaired': "Gekoppeld. Rond de installatie op je computer af.",
   'workerCheck':
-      "Kies Settings → Save and start of voer de onderstaande opdrachten uit. Zoek de computer in een nieuwe chat. Houd hem online.",
+      "Kies Settings → Save and start of volg de stappen in de terminal. Zoek je computer in een nieuwe chat.",
   'workerPairFailed':
       "Koppelen mislukt. Controleer de verbinding en de serverversie.",
   'noChats': "Nog geen chats",

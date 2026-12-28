@@ -299,6 +299,12 @@ class S {
   String get workerTrust => _word('workerTrust');
   String get workerCode => _word('workerCode');
   String get workerStart => _word('workerStart');
+  String get workerBluetoothHint => _word('workerBluetoothHint');
+  String get workerBluetooth => _word('workerBluetooth');
+  String get workerChooseComputer => _word('workerChooseComputer');
+  String get workerSendCode => _word('workerSendCode');
+  String get workerBluetoothFailed => _word('workerBluetoothFailed');
+  String get workerPaired => _word('workerPaired');
   String get workerCheck => _word('workerCheck');
   String get workerPairFailed => _word('workerPairFailed');
   String get agentsNoWorkerHint => _word('agentsNoWorkerHint');
