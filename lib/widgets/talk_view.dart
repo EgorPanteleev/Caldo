@@ -827,31 +827,18 @@ class TalkViewState extends State<TalkView>
     });
   }
 
-  /// Down to the newest, a long way jumped most of, the rest glided.
   Future<void> _toFoot() async {
     if (!_scroll.hasClients) return;
-    final at = _scroll.position;
-    var end = at.maxScrollExtent;
-    if (end - at.pixels > at.viewportDimension * 2) {
-      _scroll.jumpTo(end - at.viewportDimension);
+    final at = _scroll.position as _TalkScrollPosition;
+    if (!_animate) {
+      at.jumpTo(at.maxScrollExtent);
+      return;
     }
-    var glide = const Duration(milliseconds: 280);
-    // Items laid out on the way down are seldom as tall as guessed, so the
-    // foot may have moved on from where the glide set out for: followed
-    // until reached, unless the reader took over on the way.
-    for (var tries = 0; tries < 4; tries++) {
-      await _scroll.animateTo(end, duration: glide, curve: Curves.easeOutCubic);
-      if (!mounted || !_scroll.hasClients) return;
-      final now = _scroll.position;
-      if ((now.pixels - end).abs() > 0.5 ||
-          now.maxScrollExtent - now.pixels <= 0.5) {
-        break;
-      }
-      end = now.maxScrollExtent;
-      glide = const Duration(milliseconds: 160);
-    }
-    // Brought back from past the foot in layout, unheard by the listener.
-    _scrolled();
+    final glide = _ToFoot(at);
+    at.beginActivity(glide);
+    await glide.done;
+    // Layout can clamp a shorter than estimated list without notifying us.
+    if (mounted) _scrolled();
   }
 
   /// Within a screen and a half of the earliest item read, the page before
@@ -1851,6 +1838,43 @@ class _TalkScrollController extends ScrollController {
     historyExtent: historyExtent,
     toolScrollCorrection: toolScrollCorrection,
   );
+}
+
+/// Glide from the reader's position even when many screens away. The lazy
+/// list revises its length as rows come into view. Travel the same fraction
+/// of the remaining distance each frame as on the original curve.
+class _ToFoot extends DrivenScrollActivity {
+  final double _end;
+  double _previous;
+
+  _ToFoot(_TalkScrollPosition super.at)
+    : _end = at.maxScrollExtent,
+      _previous = at.pixels,
+      super(
+        from: at.pixels,
+        to: at.maxScrollExtent,
+        duration: _duration(at),
+        curve: at.extentAfter > 2 * at.viewportDimension
+            ? Curves.easeInOut
+            : Curves.easeOutCubic,
+        vsync: at.context.vsync,
+      );
+
+  static Duration _duration(ScrollMetrics at) {
+    final screens = at.extentAfter / max(1.0, at.viewportDimension);
+    return Duration(
+      milliseconds: (280 + 36 * (screens - 2)).clamp(280, 720).round(),
+    );
+  }
+
+  @override
+  bool applyMoveTo(double value) {
+    final at = delegate as ScrollMetrics;
+    if (value >= _end) return super.applyMoveTo(at.maxScrollExtent);
+    final fraction = (value - _previous) / (_end - _previous);
+    _previous = value;
+    return super.applyMoveTo(at.pixels + at.extentAfter * fraction);
+  }
 }
 
 class _TalkScrollPosition extends ScrollPositionWithSingleContext {

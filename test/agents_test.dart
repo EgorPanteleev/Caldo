@@ -2997,10 +2997,77 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       // however tall the items laid out on the way turned out.
       position.jumpTo(position.minScrollExtent);
       await tester.pumpAndSettle();
+      final start = position.pixels;
+      final screen = position.viewportDimension;
+      expect(position.extentAfter, greaterThan(2 * screen));
       await tester.tap(down);
+      await tester.pump();
+      expect(position.pixels, start);
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(position.pixels, greaterThan(start));
+      expect(position.pixels, lessThan(start + screen));
       await tester.pumpAndSettle();
       expect(position.pixels, position.maxScrollExtent);
       expect(down, findsNothing);
+    });
+
+    testWidgets('the button down follows a growing reply in one glide', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 39});
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 0);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final end = position.maxScrollExtent;
+      position.jumpTo(end - position.viewportDimension);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Go to the latest'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 64));
+      expect(position.pixels, lessThan(end));
+      feed.pieces.value = {'reply': 'More words\n\n' * 8};
+      await tester.pump();
+      expect(position.maxScrollExtent, greaterThan(end));
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(position.pixels, position.maxScrollExtent);
+    });
+
+    testWidgets('a drag takes over the glide to the latest message', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 9});
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 30);
+      final down = find.byTooltip('Go to the latest');
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      await tester.tap(down);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+      final beforeDrag = position.pixels;
+      await tester.drag(find.byType(TalkView), const Offset(0, 100));
+      await tester.pumpAndSettle();
+      expect(position.pixels, lessThan(beforeDrag));
+      expect(down, findsOneWidget);
+    });
+
+    testWidgets('the button down respects reduced motion', (tester) async {
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 9});
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 30);
+      await tester.tap(find.byTooltip('Go to the latest'));
+      await tester.pump();
+      expect(find.textContaining('Message 39').hitTestable(), findsOneWidget);
     });
 
     testWidgets('a chat with nothing unread opens at its foot', (tester) async {
