@@ -4402,6 +4402,7 @@ void main() {
           'p_chat': id,
           'p_ids': ['thinking', 'Read', 'Edit'],
         });
+        await tester.pumpAndSettle();
         expect(header, findsNothing);
         expect(edit, findsNothing);
         expect(last, findsOneWidget);
@@ -4593,7 +4594,8 @@ void main() {
         for (var attempt = 1; attempt <= 2; attempt++) {
           expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
           await tapAction(tester, find.byTooltip(s.delete));
-          await tapAction(tester, find.widgetWithText(FilledButton, s.delete));
+          await tester.tap(find.widgetWithText(FilledButton, s.delete));
+          await tester.pump();
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 30)),
           );
@@ -4606,8 +4608,15 @@ void main() {
           if (attempt == 1) {
             expect(find.text(s.deleteMessagesFailed), findsOneWidget);
             expect(saidInTalk('First message'), findsOneWidget);
+            await tester.pump(const Duration(milliseconds: 320));
           }
         }
+        await tester.pump(const Duration(milliseconds: 80));
+        for (final text in ['First message', 'Last reply']) {
+          expect(saidInTalk(text), findsOneWidget);
+          expect(saidInTalk(text).hitTestable(), findsNothing);
+        }
+        await tester.pumpAndSettle();
         expect(saidInTalk('First message'), findsNothing);
         expect(saidInTalk('Last reply'), findsNothing);
         expect(saidInTalk('Keep this'), findsOneWidget);
