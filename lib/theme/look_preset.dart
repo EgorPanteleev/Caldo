@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
+import 'package:flutter/material.dart' show ThemeMode;
 
 import 'app_theme.dart';
 import 'effect_settings.dart';
@@ -39,22 +39,14 @@ class LookPreset {
       // use their opaque stock fills without a blur.
       look: const Look(
         showTabBarOutline: false,
-        colours: {
-          'dark.islands': 0x8C2C2C31,
-          'dark.chatIslands': 0x8C2C2C31,
-          'dark.replyCircle': 0xFF61616C,
-        },
+        colours: {'dark.islands': 0x8C2C2C31},
       ),
     ),
     LookPreset(
       name: 'Light',
       themeMode: ThemeMode.light,
       accent: AppAccent.byId('violet'),
-      look: _frosted.withColour(
-        Surface.replyCircle,
-        Brightness.light,
-        const Color(0xFF6655B5),
-      ),
+      look: _frosted,
     ),
     ..._builtInCollection,
     darkFrost,
@@ -69,7 +61,6 @@ class LookPreset {
     Surface.head,
     Surface.bar,
     Surface.islands,
-    Surface.chatIslands,
     Surface.actionBars,
     Surface.menus,
     Surface.popups,
@@ -80,11 +71,7 @@ class LookPreset {
     name: 'Dark Frost',
     themeMode: ThemeMode.dark,
     accent: AppAccent.byId('violet'),
-    look: _frosted.withColour(
-      Surface.replyCircle,
-      Brightness.dark,
-      const Color(0xFF6A6691),
-    ),
+    look: _frosted,
   );
 
   /// Dark Frost's and Light's: a plain blur on a pipeline without a colour of its
@@ -108,14 +95,12 @@ class LookPreset {
       'dark.head': 0xB8111112,
       'dark.bar': 0xAD26262A,
       'dark.islands': 0x8C2C2C31,
-      'dark.chatIslands': 0x8C2C2C31,
       'dark.actionBars': 0xCC2C2C31,
       'dark.menus': 0xD626262A,
       'dark.popups': 0xDB18181A,
       'light.head': 0xBFF7F7F8,
       'light.bar': 0xB8FFFFFF,
       'light.islands': 0x99E6E6EB,
-      'light.chatIslands': 0x99E6E6EB,
       'light.actionBars': 0xD1E6E6EB,
       'light.menus': 0xDBF1F1F3,
       'light.popups': 0xE0F7F7F8,
@@ -154,8 +139,7 @@ class LookPreset {
     );
   }
 
-  /// [presets] as text to hand on — pasted into a chat with an agent, or
-  /// into another Caldo ([fromText]). The look is spelled out rather than
+  /// Exports [presets] for [fromText]. The look is spelled out rather than
   /// kept as a string within, so it reads. A picture an Image effect lays
   /// is a path on this device and does not go with it.
   static String toText(List<LookPreset> presets) =>
@@ -168,7 +152,7 @@ class LookPreset {
       });
 
   /// The presets in [text]: as [toText] wrote it, or one or a list of them
-  /// bare. Words around (a chat's, a code fence) are passed over, and so
+  /// bare. Surrounding words and code fences are passed over, and so
   /// is anything without a name and a look.
   static List<LookPreset> fromText(String text) {
     final start = text.indexOf(RegExp(r'[{\[]'));

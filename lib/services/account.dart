@@ -14,8 +14,7 @@ import 'account_attachment_deletion.dart';
 import 'account_token.dart';
 import 'attachments.dart';
 import 'backup.dart';
-import 'package:caldo_worker/services/caldo_server.dart';
-import 'push.dart';
+import 'caldo_server.dart';
 import 'supabase_sync_server.dart';
 import 'sync.dart';
 
@@ -82,8 +81,6 @@ class Account {
   bool _retiring = false;
   bool _signingOut = false;
 
-  /// The client, while signed in: for what lives on the server only (the
-  /// Agents tab's chats), not the synced rows.
   SupabaseClient? get client =>
       _client?.auth.currentSession == null ? null : _client;
   RealtimeChannel? _channel;
@@ -266,7 +263,6 @@ class Account {
         ? await prefs.remove(_sessionKey)
         : await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
     if (!saved) throw StateError('Could not save Caldo session');
-    // Removing the push registration can itself require a token refresh.
     if ((_retiring || _signingOut) && session != null) return;
     email.value = session?.user.email;
     if (session == null) {
@@ -282,7 +278,6 @@ class Account {
     final live = client!;
     live.realtime.setAuth(session.accessToken).ignore();
     _listen();
-    unawaited(Push.signedIn(live));
     unawaited(_askAdmin(live));
     unawaited(_book(true));
   }
@@ -311,7 +306,6 @@ class Account {
     await client.token.restore(
       stored,
       onLocalSession: (session) {
-        // Wake Agents with the matching client already in place, even offline.
         if (!_quiet && !_retiring && identical(client, _client)) {
           email.value = session.user.email;
         }
@@ -404,7 +398,6 @@ class Account {
     _signingOut = true;
     try {
       await _pause();
-      await Push.signingOut(client);
       final old = _client;
       await old?.token.retire();
       try {

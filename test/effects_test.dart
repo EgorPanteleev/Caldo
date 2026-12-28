@@ -10,7 +10,6 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
-import 'package:caldo/widgets/chat_reply_indicator.dart';
 import 'package:flutter/material.dart'
     show Brightness, Color, ColorFilter, Colors, Rect, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
@@ -222,37 +221,25 @@ void main() {
     final midnight = LookPreset.builtIn.singleWhere(
       (preset) => preset.name == 'Midnight Glass',
     );
+    // The pre-split export includes both chat and task surfaces.
+    final exported = LookPreset.toText([supplied]);
+    for (final retired in [
+      'chatCards',
+      'messageBar',
+      'chatIslands',
+      'sendButton',
+    ]) {
+      expect(exported, isNot(contains(retired)));
+    }
+    expect(supplied.look.pipelineOf(Surface.panel)?.id, 4);
     expect(
       supplied.matches(
         midnight.themeMode,
         midnight.accent,
-        midnight.look
-            .withColour(Surface.replyCircle, Brightness.dark, null)
-            .copyWith(showTabBarOutline: true),
+        midnight.look.copyWith(showTabBarOutline: true),
       ),
       isTrue,
     );
-  });
-
-  test('each built-in has a distinct reply circle with a white arrow', () {
-    final circles = <Color>{};
-    for (final preset in LookPreset.builtIn) {
-      final brightness = preset.themeMode == ThemeMode.light
-          ? Brightness.light
-          : Brightness.dark;
-      final look = preset.look;
-      final circle = look.colourOf(Surface.replyCircle, brightness)!;
-      expect(circles.add(circle), isTrue, reason: preset.name);
-      expect(circle, isNot(preset.accent.color), reason: preset.name);
-      expect(look.colourOf(Surface.replyIcon, brightness), isNull);
-      final ink = ChatReplyIndicator.defaultInk(circle);
-      expect(ink, Colors.white, reason: preset.name);
-      expect(
-        1.05 / (circle.computeLuminance() + .05),
-        greaterThanOrEqualTo(4.5),
-        reason: preset.name,
-      );
-    }
   });
 
   test(
@@ -301,7 +288,9 @@ void main() {
       );
       expect(
         EffectComposition.liquidGlass(
-          daylight.look.effectsOf(Surface.chatIslands),
+          daylight.look.pipelines
+              .singleWhere((p) => p.name == 'Liquid glass')
+              .effects,
         ),
         isTrue,
       );
@@ -426,38 +415,6 @@ void main() {
       Effect(EffectKind.luminosity),
     );
   });
-
-  test(
-    'message selection follows text ink until overridden for that theme',
-    () {
-      const selection = Surface.messageSelection;
-      const custom = Color(0x443867AA);
-      final look = Look.defaults.withColour(
-        Surface.text,
-        Brightness.dark,
-        const Color(0xFFFFDDCC),
-      );
-      final dark = look.applyTo(AppPalette.dark, Brightness.dark);
-      final light = look.applyTo(AppPalette.light, Brightness.light);
-      expect(
-        look.colourIn(selection, dark, Brightness.dark),
-        dark.text.withValues(alpha: 0.08),
-      );
-      expect(
-        look.colourIn(selection, light, Brightness.light),
-        light.text.withValues(alpha: 0.08),
-      );
-      final saved = Look.fromStorage(
-        look.withColour(selection, Brightness.light, custom).toStorage(),
-      );
-      expect(saved.colourIn(selection, light, Brightness.light), custom);
-      expect(
-        saved.colourIn(selection, dark, Brightness.dark),
-        dark.text.withValues(alpha: 0.08),
-      );
-      expect(saved.colourOf(Surface.chatSelection, Brightness.light), isNull);
-    },
-  );
 
   test('each surface has a colour for each theme, kept apart', () {
     const red = Color(0xFFCC2222);
@@ -834,7 +791,7 @@ void main() {
     expect(old.glassOf(Surface.field), isFalse);
   });
 
-  test('fields set solid keep the chat field solid, as they did', () {
+  test('legacy fields set solid keep their opacity', () {
     for (final kept in [
       '{"v":4,"glass":{"field":false}}',
       '{"v":4,"effects":{"field":[{"kind":"grain"}]}}',
@@ -844,7 +801,7 @@ void main() {
       expect(look.effectsOf(Surface.field), isEmpty, reason: kept);
       expect(Look.fromStorage(look.toStorage()), look);
     }
-    // The switch had the chat field drawn whole.
+    // The switch made fields opaque.
     expect(
       Look.fromStorage(
         '{"v":4,"glass":{"field":false}}',
@@ -1231,91 +1188,6 @@ void main() {
     expect(piped.pipelineOf(Surface.islands)!.id, 1);
   });
 
-  test('older looks carry field and card settings to their chat surfaces', () {
-    final old = Look.fromStorage(
-      '{"v":7,"effects":{"field":[],"chatCards":[{"kind":"noise"}]},'
-      '"colours":{"dark.field":4280693829,"light.chatCards":4293850623},'
-      '"pipelines":[{"id":1,"name":"Frost","effects":[{"kind":"blur"}]}],'
-      '"uses":{"chatCards":1}}',
-    );
-    expect(old.effectsSet(Surface.messageBar), isTrue);
-    expect(old.effectsOf(Surface.messageBar), isEmpty);
-    expect(
-      old.colourOf(Surface.messageBar, Brightness.dark),
-      old.colourOf(Surface.field, Brightness.dark),
-    );
-    expect(
-      old.colourOf(Surface.usageLimit, Brightness.light),
-      old.colourOf(Surface.chatCards, Brightness.light),
-    );
-    expect(old.pipelineOf(Surface.usageLimit)?.id, 1);
-    expect(old.using(Surface.usageLimit, null).effectsOf(Surface.usageLimit), [
-      Effect(EffectKind.noise),
-    ]);
-    final edited = old.withColour(Surface.messageBar, Brightness.dark, null);
-    final saved = Look.fromStorage(edited.toStorage());
-    expect(saved, edited);
-    expect(saved.colourOf(Surface.field, Brightness.dark), isNotNull);
-    expect(saved.colourOf(Surface.messageBar, Brightness.dark), isNull);
-  });
-
-  test('the message bar keeps the Fields pipeline opacity from v7', () {
-    const darkBase = Color(0xFF263445);
-    const lightBase = Color(0xFFE6E6EB);
-    const localLight = Color(0xA0FFFFFF);
-    const localChips = Color(0x60FFFFFF);
-    final old = Look.fromStorage(
-      jsonEncode({
-        'v': 7,
-        'colours': {
-          'light.field': localLight.toARGB32(),
-          'dark.chips': localChips.toARGB32(),
-        },
-        'pipelines': [
-          {
-            'id': 12,
-            'name': 'Fields',
-            'colours': {
-              'dark': darkBase.toARGB32(),
-              'light': lightBase.toARGB32(),
-            },
-            'effects': [],
-          },
-        ],
-        'uses': {'field': 12, 'chips': 12},
-      }),
-    );
-    final pipeline = old.pipelines.single;
-    expect(pipeline.id, 12);
-    expect(pipeline.opacity, isNull);
-    expect(old.usersOf(pipeline), [
-      Surface.field,
-      Surface.chips,
-      Surface.islandSelection,
-      Surface.messageBar,
-    ]);
-    expect(old.pipelineOf(Surface.messageBar)?.id, 12);
-    expect(old.effectsOf(Surface.messageBar), isEmpty);
-    final migrated = old.colourOf(Surface.messageBar, Brightness.dark)!;
-    expect(migrated.a, 1);
-    expect(migrated, darkBase);
-    expect(old.colourOf(Surface.field, Brightness.dark), darkBase);
-    expect(
-      old.colourOf(Surface.messageBar, Brightness.light),
-      lightBase.withValues(alpha: localLight.a),
-    );
-    expect(
-      old.colourOf(Surface.chips, Brightness.dark),
-      darkBase.withValues(alpha: localChips.a),
-    );
-    expect(Look.fromStorage(old.toStorage()), old);
-    const newBase = Color(0xFF3366CC);
-    final edited = old.withPipeline(
-      pipeline.withBase(Brightness.dark, newBase),
-    );
-    expect(edited.colourOf(Surface.messageBar, Brightness.dark), newBase);
-  });
-
   test('v8 buttons and island selection retain their earlier appearance', () {
     final old = Look.fromStorage('''
       {"v":8,
@@ -1349,40 +1221,9 @@ void main() {
     expect(reloaded.pipelineOf(Surface.chips)?.id, 1);
   });
 
-  test(
-    'v9 chat islands carry over both themes, effects and pipeline links',
-    () {
-      final old = Look.fromStorage('''
-      {"v":9,
-       "colours":{"dark.islands":2351705137,"light.islands":2582046443},
-       "effects":{"islands":[{"kind":"noise"}]},
-       "pipelines":[{"id":1,"name":"Frost","effects":[{"kind":"blur"}]}],
-       "uses":{"islands":1}}
-      ''');
-      final own = old.withoutPipeline(old.pipelines.single);
-      for (final look in [old, own]) {
-        for (final brightness in Brightness.values) {
-          expect(
-            look.colourOf(Surface.chatIslands, brightness),
-            look.colourOf(Surface.islands, brightness),
-          );
-        }
-        expect(
-          look.effectsOf(Surface.chatIslands),
-          look.effectsOf(Surface.islands),
-        );
-        expect(
-          look.pipelineOf(Surface.chatIslands),
-          look.pipelineOf(Surface.islands),
-        );
-      }
-    },
-  );
-
   for (final customised in [false, true]) {
     test('v10 merges tab surfaces with Islands customised: $customised', () {
       const islands = Surface.islands;
-      const chat = Surface.chatIslands;
       const dark = Brightness.dark;
       const light = Brightness.light;
       const common = Color(0xB31E2A44);
@@ -1420,9 +1261,6 @@ void main() {
       expect(look.colourOf(islands, dark), customised ? common : projectDark);
       expect(look.colourOf(islands, light), customised ? null : projectLight);
       expect(look.pipelineOf(islands)?.id, customised ? null : 1);
-      expect(look.colourOf(chat, dark), chatColour);
-      expect(look.pipelineOf(chat), isNull);
-      expect(look.effectsOf(chat), isEmpty);
       if (!customised) {
         expect(look.effectsOf(islands).single.kind, EffectKind.blur);
         final unlinked = look.withoutPipeline(look.pipelines.single);

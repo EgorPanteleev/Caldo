@@ -3,11 +3,6 @@ import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:ui' show FrameTiming, PlatformDispatcher;
 
-import 'package:caldo/l10n/strings.dart';
-import 'package:caldo/screens/agents_screen.dart';
-import 'package:caldo/screens/recordings_screen.dart';
-import 'package:caldo/services/agents.dart';
-import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/recording.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -16,7 +11,6 @@ import 'package:caldo/widgets/perf_hud.dart';
 import 'package:caldo/widgets/recording_overlay.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -213,171 +207,38 @@ void main() {
       return null;
     });
     await Recording.instance.look();
-    final before = Attachments.instance.dir;
-    Attachments.instance.dir = '${dir.path}/attachments';
     addTearDown(() {
       messenger.setMockMethodCallHandler(channel, null);
       Recording.instance.kept.value = const [];
-      Attachments.instance.dir = before;
       return dir.delete(recursive: true);
     });
     return dir;
   }
 
-  test('a recording is copied in to be sent, the video first', () async {
-    await kept();
-    final saved = Recording.instance.kept.value;
-    expect(saved.map((r) => r.name), ['caldo-new', 'caldo-test']);
-    expect(saved.first.log, isNull);
-    expect(saved.first.bytes, 3);
-    final made = await saved.last.attachments(limit: 100);
-    expect(made.attached.map((a) => a.name), [
-      'caldo-test.mp4',
-      'caldo-test.log.jsonl',
-    ]);
-    expect(made.attached.first.mime, 'video/mp4');
-    expect(
-      Attachments.instance.fileOf(made.attached.first)!.existsSync(),
-      true,
-    );
-
-    // A video over what a chat takes is left out; its log still goes.
-    final small = await saved.last.attachments(limit: 20);
-    expect(small.attached.map((a) => a.name), ['caldo-test.log.jsonl']);
-    expect(small.tooBig, ['caldo-test.mp4']);
-  });
-
-  Future<void> openPicker(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.runAsync(kept);
-    final now = DateTime.now();
-    Chat chat(String id, String title, String agent, Duration ago) => Chat(
-      id: id,
-      title: title,
-      agent: agent,
-      workerId: 'w',
-      inChat: true,
-      state: ChatState.finished,
-      updatedAt: now.subtract(ago),
-    );
-    final agents = Agents.instance
-      ..signedInForTest = true
-      ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
-      ..workers = [
-        AgentWorker(
-          id: 'w',
-          name: 'Desk',
-          seenAt: now,
-          dirs: const [],
-          agents: const [
-            AgentKind(id: 'claude', label: 'Claude', files: true),
-            AgentKind(id: 'old', label: 'Old'),
-          ],
-        ),
-      ]
-      ..chats = [
-        chat('a', 'Older', 'claude', const Duration(hours: 2)),
-        chat('b', 'Newer', 'claude', Duration.zero),
-        chat('c', 'Takes none', 'old', Duration.zero),
-      ];
-    addTearDown(() {
-      agents
-        ..signedInForTest = null
-        ..talksForTest = null
-        ..workers = const []
-        ..chats = const [];
-      agents.draftOf('b').value = '';
-    });
-
-    tester.view.physicalSize = const Size(1080, 2340);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        supportedLocales: S.supported,
-        localizationsDelegates: const [
-          S.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: const RecordingsScreen(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Video only'), findsOneWidget);
-    expect(find.textContaining('Video + log'), findsOneWidget);
-    await tester.tap(find.byTooltip('Send recording').last);
-    await tester.pumpAndSettle();
-
-    // A new chat, then the newest chats that take files, then elsewhere.
-    expect(find.text('Send the recording'), findsOneWidget);
-    double top(String text) => tester.getTopLeft(find.text(text)).dy;
-    expect(top('New chat'), lessThan(top('Newer')));
-    expect(top('Newer'), lessThan(top('Older')));
-    expect(top('Older'), lessThan(top('Another app')));
-    expect(find.text('Takes none'), findsNothing);
-  }
-
-  testWidgets('a recording evicted while choosing a chat leaves no draft', (
-    tester,
-  ) async {
-    await openPicker(tester);
-    final video = Recording.instance.kept.value.last.video;
-    await tester.runAsync(() => File(video).delete());
-    await tester.tap(find.text('Newer'));
-    await tester.pumpAndSettle();
-    final error = find.text('Could not send this recording');
-    for (var i = 0; i < 100; i++) {
-      await tester.runAsync(() => Future<void>.delayed(Durations.short1));
-      await tester.pump();
-      if (error.evaluate().isNotEmpty &&
-          find.textContaining('Video + log').evaluate().isEmpty) {
-        break;
-      }
-    }
-    expect(error, findsOneWidget);
-    expect(find.textContaining('Video + log'), findsNothing);
-    expect(find.byType(ChatScreen), findsNothing);
-    expect(Agents.instance.draftOf('b').value, isEmpty);
-  });
-
-  for (final create in [false, true]) {
-    testWidgets(
-      create
-          ? 'an earlier recording opens New chat with its own attachments'
-          : 'an earlier recording goes to a recent chat that takes files',
-      (tester) async {
-        await openPicker(tester);
-        await tester.tap(find.text(create ? 'New chat' : 'Newer'));
-        final destination = find.byType(create ? NewChatScreen : ChatScreen);
-        await tester.pumpAndSettle();
-        // A copy checks the input, reads bounded chunks and closes each file.
-        // Yield to real I/O between pumps until the completed copies can open.
-        for (var i = 0; i < 100 && destination.evaluate().isEmpty; i++) {
-          await tester.runAsync(() => Future<void>.delayed(Durations.short1));
-          await tester.pump();
-        }
-        await tester.pumpAndSettle();
-
-        if (create) {
-          final form = tester.widget<NewChatScreen>(destination);
-          expect(form.draft, Recording.sentWith);
-          expect(form.files.map((a) => a.name), [
-            'caldo-test.mp4',
-            'caldo-test.log.jsonl',
-          ]);
-          return;
-        }
-        final screen = tester.widget<ChatScreen>(destination);
-        expect(screen.chat, 'b');
-        expect(screen.files.map((a) => a.name), [
-          'caldo-test.mp4',
-          'caldo-test.log.jsonl',
-        ]);
-        expect(Agents.instance.draftOf('b').value, Recording.sentWith);
-        expect(find.text(Recording.sentWith), findsOneWidget);
-      },
-    );
-  }
+  test(
+    'sharing a past capture pairs only its log and rejects an evicted video',
+    () async {
+      final folder = await kept();
+      final saved = Recording.instance.kept.value;
+      expect(saved.map((r) => r.name), ['caldo-new', 'caldo-test']);
+      expect(saved.first.log, isNull);
+      final pair = saved.last;
+      expect(pair.files, [
+        '${folder.path}/caldo-test.mp4',
+        '${folder.path}/caldo-test.log.jsonl',
+      ]);
+      final sent = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'share');
+        sent.add(call.arguments);
+        return true;
+      });
+      expect(await pair.share(), isTrue);
+      await File(pair.video).delete();
+      expect(await pair.share(), isFalse);
+      expect(sent, [
+        {'files': pair.files},
+      ]);
+    },
+  );
 }

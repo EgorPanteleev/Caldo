@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_agenda.dart';
-import 'package:caldo_worker/models/task_agenda_projection.dart';
+import '../models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
@@ -28,7 +28,6 @@ class TodayWidget {
   TodayWidget._();
 
   static const key = 'today_widget';
-  static const chatsKey = 'widget_chats';
 
   static bool _enabled = false;
 
@@ -50,66 +49,26 @@ class TodayWidget {
     }
   }
 
-  static Future<void> publishChats({
-    required String user,
-    required bool Function() current,
-    required Iterable<({String id, String title})> chats,
-  }) async {
-    if (!_enabled) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.reload();
-      if (!current()) return;
-      final session = prefs.getString('sync_session');
-      if (session == null || jsonDecode(session)['user']?['id'] != user) {
-        return;
-      }
-      await prefs.setString(
-        chatsKey,
-        jsonEncode({
-          'user': user,
-          'server': prefs.getString('sync_server'),
-          'chats': [
-            for (final chat in chats.take(8))
-              {
-                'id': chat.id,
-                'title': String.fromCharCodes(chat.title.runes.take(120)),
-              },
-          ],
-        }),
-      );
-    } catch (error) {
-      debugPrint('Could not update widget chats: $error');
-    }
-  }
-
   static const _launches = MethodChannel('caldo/widget');
 
   /// Has [open] called for each tap on the widget that asks for a form —
   /// with a task's id for one of its rows, with null for its add button —
-  /// [invited] for each invite link followed (caldo://invite/…), and
-  /// [chat] for each chat's notification tapped (`Push.kt`), including the
-  /// one the app was started by, if it was. The launches come down one
-  /// channel, the widget's being the first there was.
+  /// [invited] for invite links and [tab] for a widget heading.
   static Future<void> listen(
     void Function(int? task, String? day) open, {
     required void Function(String invite) invited,
-    required void Function(String chat) chat,
     required void Function(String tab) tab,
   }) async {
     if (!_enabled) return;
     void take(Object? request) {
       if (request is! Map) return;
       final invite = request['invite'];
-      final asked = request['chat'];
       final screen = request['tab'];
       if (invite is String) {
         invited(invite);
-      } else if (asked is String) {
-        chat(asked);
       } else if (screen is String) {
         tab(screen);
-      } else {
+      } else if (request.containsKey('task')) {
         open(request['task'] as int?, request['day'] as String?);
       }
     }

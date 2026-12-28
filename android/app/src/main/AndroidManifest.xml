@@ -23,29 +23,14 @@
          do if it says so here — and the user still has to allow Caldo to
          install apps, once, in settings. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Optional worker setup uses an already paired computer. -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <!-- The in-app update prompt shows progress for the system download. -->
     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
     <!-- Events from the phone's own calendars are shown beside the tasks,
          read-only, once Settings has been asked to and the user has said
          yes. Nothing is ever written to them. -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
-    <!-- The chat gallery asks for image access when the user opens it. -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
-    <!-- The Gallery previews the camera. The camera plugin also supports
-         recording, but Caldo uses only its silent preview. -->
-    <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:node="replace"/>
-    <uses-feature android:name="android.hardware.camera" android:required="false"/>
-    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- The vault opens with a fingerprint (Vault.kt). Granted with the
          install; nothing is asked. -->
@@ -198,19 +183,7 @@
                 android:resource="@xml/calendar_widget_info"/>
         </receiver>
 
-        <receiver
-            android:name=".ChatsWidget"
-            android:label="@string/widget_chats"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/chats_widget_info"/>
-        </receiver>
-
-        <!-- The Agents tab's pushes, drawn by the app itself (Push). -->
+        <!-- Optional release announcements. -->
         <service
             android:name=".PushService"
             android:exported="false">

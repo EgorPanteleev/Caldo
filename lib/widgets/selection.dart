@@ -3,11 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
-import '../screens/agents_screen.dart' show sendToAgents;
-import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart' show showAppDatePicker, showAppSheet;
 import 'groups.dart';
@@ -61,12 +59,7 @@ class Selection extends ChangeNotifier {
 
   /// Whether anything is picked out on any screen, which back answers to
   /// before the shell does.
-  static bool get anyActive =>
-      _live.any((s) => s.active) || elsewhere.any((picking) => picking());
-
-  /// Whether something other than tasks is picked out — the chats on the
-  /// Agents tab — which back answers to first all the same.
-  static final elsewhere = <bool Function()>{};
+  static bool get anyActive => _live.any((s) => s.active);
 
   /// Lets go of whatever is picked out anywhere — for the tab bar, which
   /// is the way off a screen.
@@ -316,7 +309,7 @@ const selectionBarKey = Key('selection-bar');
 /// The field's own pill, at the field's own size: a cross that puts
 /// everything down, how many are picked out, and what can be done with
 /// them — another day, another group, ticked off (or back, when every one
-/// is done already), sent to agents a chat each, deleted. Neutral, as the controls are; Delete wears
+/// is done already), deleted. Neutral, as the controls are; Delete wears
 /// the red it wears on the form.
 class _SelectionBar extends StatelessWidget {
   final Selection selection;
@@ -360,14 +353,6 @@ class _SelectionBar extends StatelessWidget {
     final tasks = _tasks(context);
     selection.clear();
     await context.read<TaskProvider>().setAllDone(tasks, done: done);
-  }
-
-  /// A chat for each, on the agent and computer chosen on the form; put
-  /// down once they are started, kept if the form is left.
-  Future<void> _sendToAgents(BuildContext context) async {
-    final tasks = _tasks(context);
-    if (tasks.isEmpty) return selection.clear();
-    if (await sendToAgents(context, tasks)) selection.clear();
   }
 
   Future<void> _delete(BuildContext context) async {
@@ -455,13 +440,6 @@ class _SelectionBar extends StatelessWidget {
                   allDone ? s.markNotDone : s.markDone,
                   () => _setDone(context, !allDone),
                 ),
-                // Agents run through the account, so only once signed in.
-                if (Agents.instance.signedIn)
-                  action(
-                    Icons.terminal_rounded,
-                    s.sendToAgents,
-                    () => _sendToAgents(context),
-                  ),
                 action(
                   Icons.delete_outline,
                   s.delete,

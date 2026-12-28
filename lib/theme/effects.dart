@@ -143,8 +143,8 @@ abstract final class Effects {
   /// reading one copy of the screen ([BackdropGroup]) has the same filter,
   /// Impeller filters the whole copy once for them all — the whole screen,
   /// for a head, a bar and a plus that cover a fifth of it, or the cards
-  /// in sight; that cost a frame on Agents a third more than filtering
-  /// each glass's own. Consecutive glasses with the same blur settings
+  /// in sight. It costs more than filtering
+  /// each glass's own area. Consecutive glasses with the same blur settings
   /// get different filters, so a group containing both can filter each
   /// glass's area separately. The eight values repeat to reuse filters.
   static double apart(int serial) => 1 - (serial % 8 + 1) / 10000;

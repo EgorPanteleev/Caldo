@@ -26,9 +26,9 @@ void main() {
               ),
               SettingsRow.compact(
                 key: compact,
-                icon: Icons.terminal_rounded,
-                title: 'Chat row',
-                onTap: () => pressed.add('chat'),
+                icon: Icons.calendar_month,
+                title: 'Calendar row',
+                onTap: () => pressed.add('calendar'),
               ),
             ],
           ),
@@ -48,6 +48,6 @@ void main() {
     expect(find.text('Changes apply immediately'), findsOneWidget);
     await tester.tap(regularRow);
     await tester.tap(compactRow);
-    expect(pressed, ['settings', 'chat']);
+    expect(pressed, ['settings', 'calendar']);
   });
 }

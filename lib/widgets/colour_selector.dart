@@ -396,7 +396,7 @@ class _CustomSheetState extends State<_CustomSheet> {
                         size: 19,
                       ),
                       tooltip: _copied
-                          ? s.chatCopied
+                          ? s.copied
                           : MaterialLocalizations.of(context).copyButtonLabel,
                       onPressed: _valid ? _copy : null,
                     ),

@@ -15,16 +15,11 @@ void main() {
             AppScreen.board => words.board,
             AppScreen.done => words.done,
             AppScreen.vault => words.vault,
-            AppScreen.agents => words.agents,
           },
         words.settings,
       ]);
       expect(tasksItem.label(words), words.tasks);
     }
-    expect(standaloneTabs, [
-      AppScreen.calendar,
-      AppScreen.vault,
-      AppScreen.agents,
-    ]);
+    expect(standaloneTabs, [AppScreen.calendar, AppScreen.vault]);
   });
 }

@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 /**
  * The Schedule widget. Keep its original receiver so pinned copies survive
- * the upgrade. Calendar and Chats use the same drawing and tap handling.
+ * the upgrade. Calendar uses the same drawing and tap handling.
  *
  * It draws from a copy of the agenda the app leaves in its preferences
  * (`today_widget.dart`), and is redrawn whenever that copy changes
@@ -77,12 +77,6 @@ open class TodayWidget : AppWidgetProvider() {
                 manager.updateAppWidget(id, views(context, manager, id, kind))
             }
             ACTION_ITEM -> {
-                if (intent.getStringExtra(EXTRA_OP) == OP_CHAT) {
-                    val chat = intent.getStringExtra(Push.EXTRA_OPEN_CHAT) ?: return
-                    if (chats(context, WidgetAccount.read(context)).none { it.optString("id") == chat }) return
-                    context.startActivity(openApp(context, null).putExtra(Push.EXTRA_OPEN_CHAT, chat))
-                    return
-                }
                 val id = intent.getLongExtra(EXTRA_TASK, -1)
                 if (id < 0) return
                 when (intent.getStringExtra(EXTRA_OP)) {
@@ -203,7 +197,6 @@ open class TodayWidget : AppWidgetProvider() {
         const val ACTION_ITEM = "com.igor.caldo.widget.ITEM"
         private const val ACTION_DAY = "com.igor.caldo.widget.DAY"
         private const val EXTRA_DAY = "day"
-        private const val OP_CHAT = "chat"
         // Named for what it first woke the widget for; kept, since a wake
         // already booked carries it.
         const val ACTION_WAKE = "com.igor.caldo.widget.MIDNIGHT"
@@ -295,14 +288,6 @@ open class TodayWidget : AppWidgetProvider() {
         fun objectIn(value: String?): JSONObject? =
             value?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-        private fun chats(context: Context, account: WidgetAccount?): List<JSONObject> {
-            if (account == null) return emptyList()
-            val copy = objectIn(prefs(context).getString(WidgetAccount.CHATS, null)) ?: return emptyList()
-            if (!account.matches(copy)) return emptyList()
-            val rows = copy.optJSONArray("chats") ?: return emptyList()
-            return (0 until minOf(rows.length(), 8)).mapNotNull(rows::optJSONObject)
-        }
-
         private fun dayTap(context: Context, id: Int, day: LocalDate) = PendingIntent.getBroadcast(
             context,
             id,
@@ -333,9 +318,8 @@ open class TodayWidget : AppWidgetProvider() {
                 views.showWeek(context, id, week, picked, locale, words, appearance)
                 picked
             } else null
-            val runs = if (kind == WidgetKind.CHATS) null else
-                TodayWidgetRuns(context, id, appearance, day).apply { load() }
-            if (runs != null) wake(context, runs.nextLate)
+            val runs = TodayWidgetRuns(context, id, appearance, day).apply { load() }
+            wake(context, runs.nextLate)
             views.setInt(
                 R.id.widget_ground, "setBackgroundColor",
                 if (kind == WidgetKind.CALENDAR) appearance.calendar else appearance.ground,
@@ -353,33 +337,24 @@ open class TodayWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title_bar, header)
             views.setTextColor(R.id.widget_title_bar, appearance.text)
             views.setOnClickPendingIntent(R.id.widget_title_bar, open)
-            if (runs != null) {
-                views.tint(R.id.widget_add_icon, appearance.text)
-                views.tint(R.id.widget_add_fill, if (day == null) appearance.bar else appearance.calendarBar)
-                views.tint(R.id.widget_add_rim, appearance.rim)
-                views.setContentDescription(R.id.widget_add, words.getString(R.string.widget_new_task))
-                views.setOnClickPendingIntent(
-                    R.id.widget_add,
-                    PendingIntent.getActivity(
-                        context, 2, openApp(context, null)
-                            .setData(Uri.parse("caldo://widget/add/$id"))
-                            .putExtra(EXTRA_NEW_TASK, true)
-                            .putExtra(EXTRA_NEW_DAY, day?.toString()),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                )
-            }
+            views.tint(R.id.widget_add_icon, appearance.text)
+            views.tint(R.id.widget_add_fill, if (day == null) appearance.bar else appearance.calendarBar)
+            views.tint(R.id.widget_add_rim, appearance.rim)
+            views.setContentDescription(R.id.widget_add, words.getString(R.string.widget_new_task))
+            views.setOnClickPendingIntent(
+                R.id.widget_add,
+                PendingIntent.getActivity(
+                    context, 2, openApp(context, null)
+                        .setData(Uri.parse("caldo://widget/add/$id"))
+                        .putExtra(EXTRA_NEW_TASK, true)
+                        .putExtra(EXTRA_NEW_DAY, day?.toString()),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
 
-            val account = if (kind == WidgetKind.CHATS) WidgetAccount.read(context) else null
-            val chats = chats(context, account)
-            val hasRows = runs?.isEmpty == false || chats.isNotEmpty()
+            val hasRows = !runs.isEmpty
             fun populate(parent: RemoteViews, container: Int) {
-                if (runs != null) {
-                    runs.addTo(parent, container, cardWidth(context, manager, id))
-                } else {
-                    parent.removeAllViews(container)
-                    if (chats.isNotEmpty()) parent.addView(container, chatRows(context, words, chats, appearance))
-                }
+                runs.addTo(parent, container, cardWidth(context, manager, id))
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -403,9 +378,6 @@ open class TodayWidget : AppWidgetProvider() {
             val empty = when (kind) {
                 WidgetKind.SCHEDULE -> words.getString(R.string.widget_nothing)
                 WidgetKind.CALENDAR -> appearance.label("emptyDay", words.getString(R.string.widget_nothing_on_day))
-                WidgetKind.CHATS -> if (account == null)
-                    appearance.label("agentsSignIn", words.getString(R.string.widget_agents_sign_in))
-                else appearance.label("noChats", words.getString(R.string.widget_no_chats))
             }
             views.setTextViewText(R.id.widget_empty, empty)
             views.setTextColor(R.id.widget_empty, appearance.muted)
@@ -443,42 +415,6 @@ open class TodayWidget : AppWidgetProvider() {
                 cell.setOnClickPendingIntent(R.id.widget_day, dayTap(context, id, day))
                 addView(R.id.widget_week, cell)
             }
-        }
-
-        private fun chatRows(
-            context: Context,
-            words: Context,
-            chats: List<JSONObject>,
-            appearance: WidgetAppearance,
-        ): RemoteViews {
-            val rows = RemoteViews(context.packageName, R.layout.widget_agents)
-            for (chat in chats) {
-                val id = chat.optString("id")
-                val row = RemoteViews(context.packageName, R.layout.widget_agent)
-                row.setTextViewText(
-                    R.id.widget_agent_title,
-                    chat.optString("title").trim().ifEmpty { words.getString(R.string.widget_untitled_chat) },
-                )
-                row.setTextColor(R.id.widget_agent_title, appearance.text)
-                row.tint(R.id.widget_agent_icon, appearance.muted)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    row.setOnClickFillInIntent(
-                        R.id.widget_agent, Intent().putExtra(EXTRA_OP, OP_CHAT).putExtra(Push.EXTRA_OPEN_CHAT, id),
-                    )
-                } else {
-                    row.setOnClickPendingIntent(
-                        R.id.widget_agent,
-                        PendingIntent.getBroadcast(
-                            context, 0, Intent(context, TodayWidget::class.java).setAction(ACTION_ITEM)
-                                .setData(Uri.parse("caldo://widget/chat/$id")).putExtra(EXTRA_OP, OP_CHAT)
-                                .putExtra(Push.EXTRA_OPEN_CHAT, id),
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                        ),
-                    )
-                }
-                rows.addView(R.id.widget_agents_rows, row)
-            }
-            return rows
         }
 
         /**

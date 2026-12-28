@@ -58,10 +58,6 @@ class AppColors {
   static Color get weekend => signal(Signal.weekend);
   static Color get holiday => signal(Signal.holiday);
 
-  /// A chat held by the account's usage limit: amber, as nothing else is,
-  /// so it reads as neither at work (green) nor wrong (red).
-  static Color get limit => signal(Signal.limit);
-
   /// A task in progress (`InProgressBadge`).
   static Color get inProgress => signal(Signal.inProgress);
 

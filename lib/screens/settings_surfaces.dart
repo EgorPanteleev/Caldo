@@ -92,10 +92,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
         label: s.fx('group_${group.name}').toUpperCase(),
         children: [
           for (final surface in Surface.of(group))
-            if (surface == Surface.islands)
-              _islandsRow(context, s)
-            else if (!_nestedSurfaces.containsValue(surface) &&
-                surface != Surface.chatIslands)
+            if (!_nestedSurfaces.containsValue(surface))
               _surfaceRow(context, look, surface),
         ],
       ),
@@ -140,69 +137,28 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   ];
 }
 
-SettingsRow _islandsRow(BuildContext context, S s) => SettingsRow(
-  icon: _surfaceIcons[Surface.islands],
-  title: s.fx('islands'),
-  onTap: () => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => _Page(
-        title: (s) => s.fx('islands'),
-        rows: (context, settings, _) => [
-          _Group(
-            children: [
-              for (final surface in [Surface.islands, Surface.chatIslands])
-                _surfaceRow(context, settings.shownLook, surface),
-            ],
-          ),
-        ],
-      ),
-    ),
-  ),
-);
-
 const _nestedSurfaces = {
   Surface.islands: Surface.islandSelection,
   Surface.pills: Surface.dayViewSelection,
-  Surface.replyIcon: Surface.replyCircle,
-};
-
-/// Some defaults follow another colour. Keep an explicit pick even if it
-/// happens to match that colour today.
-String? _defaultLabel(S s, Surface surface) => switch (surface) {
-  Surface.subchatLines => s.fx('subchatProjectColour'),
-  Surface.replyIcon => s.chatDefault,
-  Surface.replyCircle => s.accent,
-  _ => null,
 };
 
 Color _pickerColour(BuildContext context, Look look, Surface surface) {
   final brightness = Theme.of(context).brightness;
-  return look.colourOf(surface, brightness) ??
-      switch (surface) {
-        Surface.replyIcon => ChatReplyIndicator.defaultInk(
-          look.colourOf(Surface.replyCircle, brightness),
-        ),
-        Surface.replyCircle => AppTheme.accentOf(context).color,
-        _ => look.stockIn(surface, AppTheme.of(context), brightness),
-      };
+  return look.colourIn(surface, AppTheme.of(context), brightness);
 }
 
 SettingsRow _surfaceRow(BuildContext context, Look look, Surface surface) {
   final s = S.of(context);
-  final brightness = Theme.of(context).brightness;
-  final label = look.colourSet(surface, brightness)
-      ? null
-      : _defaultLabel(s, surface);
   final colour = _pickerColour(context, look, surface);
   return SettingsRow(
     icon: _surfaceIcons[surface],
     title: surface.label(s),
     value: [
       ?look.pipelineOf(surface)?.name,
-      if (surface.coloured) label ?? ListStyle.idOf(colour),
+      if (surface.coloured) ListStyle.idOf(colour),
       if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
     ].join(' · '),
-    trailing: surface.coloured && label == null ? _SurfaceSwatch(colour) : null,
+    trailing: surface.coloured ? _SurfaceSwatch(colour) : null,
     onTap: () => Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => _SurfacePage(surface: surface)),
     ),
@@ -410,26 +366,14 @@ const _surfaceIcons = {
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
   Surface.islands: Icons.panorama_wide_angle_outlined,
-  Surface.chatIslands: Icons.panorama_wide_angle_outlined,
-  Surface.chatSelection: Icons.view_list_outlined,
-  Surface.messageSelection: Icons.check_circle_outline_rounded,
   Surface.islandSelection: Icons.radio_button_checked_rounded,
   Surface.buttons: Icons.smart_button_outlined,
   Surface.pills: Icons.label_outline_rounded,
   Surface.dayViewSelection: Icons.view_agenda_outlined,
   Surface.actionBars: Icons.undo_rounded,
-  Surface.messageBar: Icons.chat_bubble_outline_rounded,
-  Surface.sendButton: Icons.arrow_circle_up_rounded,
-  Surface.replyIcon: Icons.reply_rounded,
-  Surface.replyCircle: Icons.circle_outlined,
-  Surface.usageLimit: Icons.timelapse_rounded,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.panel: Icons.view_day_outlined,
   Surface.calendar: Icons.calendar_month_outlined,
-  Surface.bubble: Icons.chat_bubble_outline_rounded,
-  Surface.chatCards: Icons.build_circle_outlined,
-  Surface.subchatLines: Icons.subdirectory_arrow_right_rounded,
-  Surface.galleryPlaceholders: Icons.image_outlined,
   Surface.text: Icons.text_fields_rounded,
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
@@ -470,7 +414,6 @@ class _SurfacePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final colourFirst =
-        surface.group == SurfaceGroup.chat ||
         surface == Surface.buttons ||
         surface == Surface.pills ||
         surface == Surface.dayViewSelection ||
@@ -483,9 +426,7 @@ class _SurfacePage extends StatelessWidget {
         body: SafeArea(
           child: _AppearanceControls(
             title: surface.label(S.of(context)),
-            preview: surface == Surface.subchatLines
-                ? null
-                : SurfacesPreview(surface: surface),
+            preview: SurfacesPreview(surface: surface),
             children: [
               if (surface == Surface.selectedTabIcons)
                 _tabIconStyle(context, settings),
@@ -659,11 +600,6 @@ class _SurfacePage extends StatelessWidget {
         ? null
         : base.presetPipelineFor(pipeline);
     final canRestore = pipeline == null || savedPipeline != null;
-    final defaultLabel = _defaultLabel(s, surface);
-    String label(Look from, Color drawn) =>
-        defaultLabel != null && !from.colourSet(surface, brightness)
-        ? defaultLabel
-        : ListStyle.idOf(drawn);
     final back = base.colourIn(
       surface,
       AppTheme.paletteFor(brightness, base),
@@ -674,8 +610,7 @@ class _SurfacePage extends StatelessWidget {
       surface,
       brightness,
       // The outlined button is clear at stock.
-      defaultLabel == null &&
-              surface != Surface.buttons &&
+      surface != Surface.buttons &&
               pipeline == null &&
               c.toARGB32() == stock.toARGB32()
           ? null
@@ -717,7 +652,7 @@ class _SurfacePage extends StatelessWidget {
               ),
             ),
             title: s.fx('colour'),
-            value: label(look, colour),
+            value: ListStyle.idOf(colour),
             onTap: () async {
               final id = await showCustomColourSheet(
                 context,
@@ -733,11 +668,7 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           // Let through at it, blurred or not: the dim is black at half.
-          if (surface.effects ||
-              surface == Surface.outlines ||
-              surface == Surface.chatSelection ||
-              surface == Surface.messageSelection ||
-              surface == Surface.galleryPlaceholders)
+          if (surface.effects || surface == Surface.outlines)
             _LookSlider(
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
@@ -757,7 +688,7 @@ class _SurfacePage extends StatelessWidget {
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
               value: savedPipeline == null
-                  ? label(base, back)
+                  ? ListStyle.idOf(back)
                   : _pipelineColourLabel(s, savedPipeline.baseOf(brightness)),
               onTap: set
                   ? () => settings.update(

@@ -6,6 +6,7 @@ import 'package:caldo/services/widget_appearance.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,6 +14,36 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'retired launches do not open a blank task, but widget Add does',
+    () async {
+      const channel = MethodChannel('caldo/widget');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        channel.setMethodCallHandler(null);
+      });
+      TodayWidget.enable();
+      final actions = <Object?>[];
+      for (final request in [
+        {'chat': 'old'},
+        {'task': null, 'day': '2026-12-28'},
+        {'task': 42},
+        {'tab': 'calendar'},
+        {'invite': 'code'},
+      ]) {
+        messenger.setMockMethodCallHandler(channel, (_) async => request);
+        await TodayWidget.listen(
+          (id, day) => actions.add((id, day)),
+          invited: actions.add,
+          tab: actions.add,
+        );
+      }
+      expect(actions, [(null, '2026-12-28'), (42, null), 'calendar', 'code']);
+    },
+  );
 
   test(
     'widgets follow the saved palettes and week start independently of app tabs',
@@ -48,51 +79,9 @@ void main() {
           AppScreen.board,
           AppScreen.done,
           AppScreen.calendar,
-          AppScreen.agents,
         },
       );
       expect(read(), snapshot);
-    },
-  );
-
-  test(
-    'widget chat copy only publishes an active account’s display rows',
-    () async {
-      TodayWidget.enable();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('sync_server', 'https://caldo.example');
-      await prefs.setString(
-        'sync_session',
-        jsonEncode({
-          'user': {'id': 'actual-user'},
-          'access_token': 'ignored',
-        }),
-      );
-      final chats = [(id: 'chat', title: 'Release notes')];
-      await TodayWidget.publishChats(
-        user: 'other-user',
-        current: () => true,
-        chats: chats,
-      );
-      await TodayWidget.publishChats(
-        user: 'actual-user',
-        current: () => false,
-        chats: chats,
-      );
-      expect(prefs.getString(TodayWidget.chatsKey), isNull);
-
-      await TodayWidget.publishChats(
-        user: 'actual-user',
-        current: () => true,
-        chats: chats,
-      );
-      expect(jsonDecode(prefs.getString(TodayWidget.chatsKey)!), {
-        'user': 'actual-user',
-        'server': 'https://caldo.example',
-        'chats': [
-          {'id': 'chat', 'title': 'Release notes'},
-        ],
-      });
     },
   );
 }

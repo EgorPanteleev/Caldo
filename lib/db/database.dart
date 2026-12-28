@@ -4,27 +4,19 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-import 'package:caldo_worker/models/completion.dart';
+import '../models/completion.dart';
 import '../models/special_day.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_list.dart';
 import '../models/task_move.dart';
 import '../services/vault_storage.dart';
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 import 'database_schema.dart';
-import 'task_dispatch.dart';
 import 'task_repository.dart';
 
 export 'task_repository.dart' show TaskSearch;
 
 part 'attachment_scan.dart';
-
-typedef AgentTaskDraft = ({
-  String owner,
-  String id,
-  String message,
-  String? choices,
-});
 
 enum BackupCopyResult { copied, alreadyCopied, wrongAccount }
 
@@ -165,6 +157,7 @@ class AppDatabase implements VaultStore {
   Future<void> withTaskSnapshot(Future<void> Function(List<Task>) read) =>
       _taskRows.withTaskSnapshot((tasks, _) => read(tasks));
 
+  /// Keep unsent files from pre-split installations through task sweeps.
   Future<void> withAttachmentSnapshot(
     Future<void> Function(List<Task>, Set<String>) read,
   ) => _taskRows.withTaskSnapshot((tasks, txn) async {
@@ -189,100 +182,6 @@ class AppDatabase implements VaultStore {
   Future<Task?> taskByUuid(String uuid) => _taskRows.taskByUuid(uuid);
 
   Future<String?> taskUuid(int id) => _taskRows.taskUuid(id);
-
-  Future<List<AgentTaskDraft>> agentDrafts(String owner) async {
-    final rows = await (await database).query(
-      'agent_task_drafts',
-      where: 'owner = ?',
-      whereArgs: [owner],
-      orderBy: 'updated_at DESC',
-    );
-    return [
-      for (final row in rows)
-        (
-          owner: owner,
-          id: row['id'] as String,
-          message: row['message'] as String,
-          choices: row['choices'] as String?,
-        ),
-    ];
-  }
-
-  // A stale form cannot resurrect the old ID after a conflict was resolved
-  // or discard a newer edit when a Create response arrives.
-  static const _sameDraft =
-      "owner = ? AND id = ? AND message = ? AND COALESCE(choices, '') = ?";
-
-  Future<void> saveAgentDraft(
-    AgentTaskDraft before,
-    AgentTaskDraft draft,
-  ) async {
-    final db = await database;
-    final values = {
-      'owner': draft.owner,
-      'id': draft.id,
-      'message': draft.message,
-      'choices': draft.choices,
-      'updated_at': DateTime.now().microsecondsSinceEpoch,
-    };
-    if (before.message.isEmpty) {
-      await db.insert('agent_task_drafts', values);
-    } else {
-      final changed = await db.update(
-        'agent_task_drafts',
-        values,
-        where: _sameDraft,
-        whereArgs: [
-          before.owner,
-          before.id,
-          before.message,
-          before.choices ?? '',
-        ],
-      );
-      if (changed != 1) throw StateError('The draft changed.');
-    }
-  }
-
-  Future<void> removeAgentDraft(AgentTaskDraft draft) async {
-    await (await database).delete(
-      'agent_task_drafts',
-      where: _sameDraft,
-      whereArgs: [draft.owner, draft.id, draft.message, draft.choices ?? ''],
-    );
-  }
-
-  Future<TaskDispatch> queueTaskDispatch({
-    required String owner,
-    required Task selected,
-    required String label,
-    required Map<String, Object?> chat,
-  }) => _taskRows.queueTaskDispatch(
-    owner: owner,
-    selected: selected,
-    label: label,
-    chat: chat,
-  );
-
-  Future<List<TaskDispatch>> taskDispatches(String owner) =>
-      _taskRows.taskDispatches(owner);
-
-  Future<TaskDispatch?> taskDispatch(String owner, String chat) =>
-      _taskRows.taskDispatch(owner, chat);
-
-  Future<bool> cancelTaskDispatch(
-    String owner,
-    String chat, {
-    bool removeChat = false,
-  }) => _taskRows.cancelTaskDispatch(owner, chat, removeChat: removeChat);
-
-  Future<void> rejectTaskDispatch(TaskDispatch request, String reason) =>
-      _taskRows.rejectTaskDispatch(request, reason);
-
-  Future<bool> removeFailedTaskDispatch(TaskDispatch request) =>
-      _taskRows.removeFailedTaskDispatch(request);
-
-  Future<void> finishTaskDispatch(TaskDispatch request) =>
-      _taskRows.finishTaskDispatch(request);
 
   Future<Task> insert(Task task) => _taskRows.insert(task);
 
@@ -341,9 +240,6 @@ class AppDatabase implements VaultStore {
 
   Future<bool> undoCompletion(Task original) =>
       _taskRows.undoCompletion(original);
-
-  Future<void> assignAgents(Map<Task, String> sent, Set<Task> later, int now) =>
-      _taskRows.assignAgents(sent, later, now);
 
   Future<List<Completion>> getCompletions(int sinceMs) =>
       _taskRows.getCompletions(sinceMs);
@@ -552,6 +448,7 @@ class AppDatabase implements VaultStore {
         if (!_laterTables.contains(table) || tables.containsKey(table)) table,
     ];
     await db.transaction((txn) async {
+      // Prevent a downgraded client from dispatching tasks replaced by the backup.
       await txn.update(_taskDispatches, {
         'cancelled': 1,
       }, where: 'cancelled = 0 AND failure IS NULL');

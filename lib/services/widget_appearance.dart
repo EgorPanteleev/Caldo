@@ -61,12 +61,7 @@ class WidgetAppearance {
         'mode': settings.themeMode.name,
         'monday': settings.weekStartsMonday,
         'lang': s.code,
-        'labels': {
-          'schedule': s.schedule,
-          'emptyDay': s.nothingOnDay,
-          'noChats': s.noChats,
-          'agentsSignIn': s.agentsSignIn,
-        },
+        'labels': {'schedule': s.schedule, 'emptyDay': s.nothingOnDay},
         for (final brightness in Brightness.values)
           brightness.name: palette(brightness),
       }),

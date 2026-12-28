@@ -52,7 +52,6 @@ internal class UpdatesChannel(private val activity: Activity) {
                 }
                 result.success(requested)
             }
-            // A web page in the browser: an agent account's sign-in.
             "open" -> result.success(
                 try {
                     activity.startActivity(

@@ -1,6 +1,6 @@
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_draft.dart';
-import 'package:caldo_worker/utils/days.dart';
+import 'package:caldo/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -16,6 +16,26 @@ void main() {
     sortOrder: 3,
     subtasks: const [Subtask('  Leaves  '), Subtask('  ')],
   );
+
+  test('new drafts are unassigned and editing preserves older assignments', () {
+    final draft = TaskDraft(listId: 1, title: 'Water upstairs', day: day);
+    final created = draft.create(now: 1);
+    expect([
+      created.agent,
+      created.agentState,
+      created.claude,
+    ], everyElement(isNull));
+    final latest = original.copyWith(
+      claude: 'opus',
+      agent: 'Desktop',
+      agentState: 'review',
+    );
+    final edited = draft.merge(original: original, current: latest);
+    expect(edited.title, draft.title);
+    expect(edited.claude, latest.claude);
+    expect(edited.agent, latest.agent);
+    expect(edited.agentState, latest.agentState);
+  });
 
   test('a draft trims text and keeps only nonempty checklist steps', () {
     expect(TaskDraft.titleOf(' \n\t '), isNull);

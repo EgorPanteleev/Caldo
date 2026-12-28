@@ -21,7 +21,6 @@ internal class WidgetLaunchChannel(private val activity: Activity) {
                         intent.removeExtra(TodayWidget.EXTRA_NEW_TASK)
                         intent.removeExtra(TodayWidget.EXTRA_NEW_DAY)
                         intent.removeExtra(TodayWidget.EXTRA_OPEN_TAB)
-                        intent.removeExtra(Push.EXTRA_OPEN_CHAT)
                         intent.data = null
                     } else {
                         result.notImplemented()
@@ -37,8 +36,7 @@ internal class WidgetLaunchChannel(private val activity: Activity) {
     /**
      * What a tap on the widget asked for: a task's form (its id), the form
      * for a new one (no id), or nothing beyond the app itself (null). Or an
-     * invite link followed, caldo://invite/<code>, or a chat's notification
-     * tapped (Push).
+     * invite link followed, caldo://invite/<code>.
      */
     private fun launchRequest(intent: Intent?): Map<String, Any?>? {
         intent ?: return null
@@ -46,7 +44,6 @@ internal class WidgetLaunchChannel(private val activity: Activity) {
         if (intent.action == Intent.ACTION_VIEW && link?.scheme == "caldo" && link.host == "invite") {
             return link.lastPathSegment?.let { mapOf("invite" to it) }
         }
-        intent.getStringExtra(Push.EXTRA_OPEN_CHAT)?.let { return mapOf("chat" to it) }
         intent.getStringExtra(TodayWidget.EXTRA_OPEN_TAB)?.let { return mapOf("tab" to it) }
         if (intent.getBooleanExtra(TodayWidget.EXTRA_NEW_TASK, false)) {
             return mapOf("task" to null, "day" to intent.getStringExtra(TodayWidget.EXTRA_NEW_DAY))

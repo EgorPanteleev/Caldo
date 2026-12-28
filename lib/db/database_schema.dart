@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 import 'sync_columns.dart';
 
 /// The on-disk schema shared by fresh installs and upgrades. Sqflite runs
@@ -203,6 +203,7 @@ abstract final class DatabaseSchema {
     if (oldVersion < 26) await _addChatOutbox(db);
   }
 
+  // Preserve the v26 tables for existing drafts and queued attachment references.
   static Future<void> _addChatOutbox(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE chat_outbox (

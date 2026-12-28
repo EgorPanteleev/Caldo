@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo_worker/models/sync_row_wire.dart';
+import 'package:caldo/models/sync_row_wire.dart';
 import 'package:caldo/services/account_attachment_deletion.dart';
-import 'package:caldo_worker/services/supabase_sync_rpc.dart';
+import 'package:caldo/services/supabase_sync_rpc.dart';
 import 'package:caldo/services/supabase_sync_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -50,35 +50,38 @@ SupabaseClient _client(Future<http.Response> Function(http.Request) send) {
 }
 
 void main() {
-  test('the app and MCP frame the same push and pull RPCs', () async {
-    final requests = <String>[];
-    final client = _client((request) async {
-      final path = request.url.pathSegments.last;
-      requests.add(path);
-      expect(request.headers['authorization'], 'Bearer session');
-      if (path == 'sync_push') {
-        expect(jsonDecode(request.body), {
-          'rows': [_task.toJson()],
-        });
-        return _json(null);
-      }
-      expect(path, 'sync_pull');
-      expect(jsonDecode(request.body), {'since': 10, 'page': 50});
-      return _json([
-        {..._task.toJson(), 'seq': 11},
-      ]);
-    });
-    final app = SupabaseSyncServer(client, _address, () async {});
-    final mcp = SupabaseSyncRpc(client);
-    await app.push([_task]);
-    await mcp.push([_task]);
-    final appRow = (await app.pull(10, 50)).single;
-    final mcpRow = (await mcp.pull(10, 50, SyncRowWire.fromJson)).single;
-    expect(appRow.seq, 11);
-    expect(mcpRow.seq, appRow.seq);
-    expect(mcpRow.toJson(), appRow.toJson());
-    expect(requests, ['sync_push', 'sync_push', 'sync_pull', 'sync_pull']);
-  });
+  test(
+    'the app and the RPC adapter frame the same push and pull RPCs',
+    () async {
+      final requests = <String>[];
+      final client = _client((request) async {
+        final path = request.url.pathSegments.last;
+        requests.add(path);
+        expect(request.headers['authorization'], 'Bearer session');
+        if (path == 'sync_push') {
+          expect(jsonDecode(request.body), {
+            'rows': [_task.toJson()],
+          });
+          return _json(null);
+        }
+        expect(path, 'sync_pull');
+        expect(jsonDecode(request.body), {'since': 10, 'page': 50});
+        return _json([
+          {..._task.toJson(), 'seq': 11},
+        ]);
+      });
+      final app = SupabaseSyncServer(client, _address, () async {});
+      final rpc = SupabaseSyncRpc(client);
+      await app.push([_task]);
+      await rpc.push([_task]);
+      final appRow = (await app.pull(10, 50)).single;
+      final rpcRow = (await rpc.pull(10, 50, SyncRowWire.fromJson)).single;
+      expect(appRow.seq, 11);
+      expect(rpcRow.seq, appRow.seq);
+      expect(rpcRow.toJson(), appRow.toJson());
+      expect(requests, ['sync_push', 'sync_push', 'sync_pull', 'sync_pull']);
+    },
+  );
 
   test('the app reads one latest sequence from the active account', () async {
     var hasRows = true;

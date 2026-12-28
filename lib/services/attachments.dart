@@ -1,20 +1,17 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' show min;
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../db/database.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../utils/platform.dart';
-import 'attachment_ingestion.dart';
-import 'package:caldo_worker/services/chat_files.dart';
 import 'desktop.dart';
 import 'local_attachment_files.dart';
 
 /// Where an attachment is taken from.
-enum AttachFrom { photos, camera, files, media }
+enum AttachFrom { photos, camera, files }
 
 /// What a pick came back with: the copies made, and the names of any left
 /// out for being too big.
@@ -39,28 +36,6 @@ class Picked {
     );
   }
 }
-
-enum GalleryAccess { unsupported, none, partial, full }
-
-typedef GalleryPhoto = ({
-  String id,
-  String name,
-  bool video,
-  Duration? duration,
-  DateTime? date,
-});
-typedef GalleryAlbum = ({
-  String? bucket,
-  String name,
-  int count,
-  bool videos,
-  String cover,
-});
-typedef GalleryPage = ({
-  GalleryAccess access,
-  List<GalleryPhoto> photos,
-  bool more,
-});
 
 /// The files and photos attached to tasks: picked through Android's own
 /// pickers or taken with the camera, copied into Caldo's own storage, and
@@ -107,16 +82,6 @@ class Attachments {
   /// made elsewhere names files that never came with it.
   bool has(Attachment a) => fileOf(a)?.existsSync() ?? false;
 
-  /// [a]'s copy deleted, with the folder it was made in: it was the chat's
-  /// to send, not a task's to keep.
-  void discardChatCopy(Attachment a) {
-    final folder = fileOf(a)?.parent;
-    if (folder == null) return;
-    unawaited(
-      folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
-    );
-  }
-
   /// Has the user pick photos or files, or take a photo, and copies them in.
   /// Nothing comes back when they back out.
   Future<Picked> pick(AttachFrom from) async {
@@ -134,126 +99,6 @@ class Attachments {
       await _ask<Map<Object?, Object?>>('pick', {'from': from.name}),
     );
   }
-
-  /// Stages a Linux clipboard image as a chat-owned copy. A null result
-  /// lets the editor paste text through its usual action.
-  Future<Picked?> pasteChatImage() async {
-    final folder = dir;
-    if (!onDesktop || folder == null) return null;
-    final image = await _ask<Map<Object?, Object?>>(
-      'readClipboardImage',
-      ChatFiles.largestFile,
-    );
-    final mime = image?['mime'];
-    if (mime is! String) return null;
-    final extension = switch (mime) {
-      'image/jpeg' => 'jpg',
-      'image/png' ||
-      'image/webp' ||
-      'image/gif' ||
-      'image/bmp' => mime.substring('image/'.length),
-      _ => null,
-    };
-    if (extension == null) return null;
-    final name = 'clipboard.$extension';
-    if (image?['tooBig'] == true) return Picked(const [], [name]);
-    final bytes = image?['bytes'];
-    if (bytes is! Uint8List || bytes.isEmpty) return const Picked([], [], 1);
-    final copied = await ingestAttachments(
-      [
-        (
-          name: name,
-          mime: mime,
-          length: () async => bytes.length,
-          open: () async {
-            var offset = 0;
-            return (
-              read: (int count) async {
-                final end = min(offset + count, bytes.length);
-                final chunk = Uint8List.sublistView(bytes, offset, end);
-                offset = end;
-                return chunk;
-              },
-              close: () async {},
-            );
-          },
-        ),
-      ],
-      into: folder,
-      limit: ChatFiles.largestFile,
-    );
-    return Picked(
-      copied.attached,
-      copied.tooBig,
-      copied.attached.isEmpty && copied.tooBig.isEmpty ? 1 : 0,
-    );
-  }
-
-  Future<List<GalleryAlbum>?> galleryAlbums() async {
-    final rows = await _ask<List<Object?>>('galleryAlbums');
-    if (rows == null) return null;
-    return [
-      for (final row in rows.cast<Map>())
-        (
-          bucket: row['bucket'] as String?,
-          name: row['name'] as String,
-          count: row['count'] as int,
-          videos: row['videos'] == true,
-          cover: row['cover'] as String,
-        ),
-    ];
-  }
-
-  Future<GalleryPage?> galleryPage(int offset, {GalleryAlbum? album}) async {
-    final page = await _ask<Map<Object?, Object?>>('galleryPage', {
-      'offset': offset,
-      'bucket': ?album?.bucket,
-      if (album?.videos == true) 'videos': true,
-    });
-    if (page == null) return null;
-    return (
-      access: GalleryAccess.values.byName(page['access'] as String),
-      photos: [
-        for (final photo in page['photos'] as List)
-          (
-            id: photo['id'] as String,
-            name: photo['name'] as String,
-            video: photo['video'] == true,
-            date: switch (photo['dateMs']) {
-              final int ms when ms > 0 && ms <= 8640000000000000 =>
-                DateTime.fromMillisecondsSinceEpoch(ms),
-              _ => null,
-            },
-            duration: switch (photo['durationMs']) {
-              final int ms when ms > 0 => Duration(milliseconds: ms),
-              _ => null,
-            },
-          ),
-      ],
-      more: page['more'] as bool,
-    );
-  }
-
-  Future<void> requestGalleryAccess() => _ask<void>('galleryAccess');
-
-  Future<bool> cameraAccess({required bool request}) async =>
-      await _ask<bool>('cameraAccess', {'request': request}) ?? false;
-
-  Future<Uint8List?> thumbnailOf(String id, int side) =>
-      _ask<Uint8List>('galleryThumbnail', {'id': id, 'side': side});
-
-  /// The photo itself, its longer side at most [side] pixels.
-  Future<Uint8List?> imageOf(String id, int side) =>
-      _ask<Uint8List>('galleryImage', {'id': id, 'side': side});
-
-  Future<Uri?> videoOf(GalleryPhoto video) async {
-    final uri = await _ask<String>('galleryVideo', {'id': video.id});
-    return uri == null ? null : Uri.parse(uri);
-  }
-
-  Future<Picked> pickFromGallery(List<String> ids) async => Picked.fromPlatform(
-    await _ask<Map<Object?, Object?>>('galleryPick', {'ids': ids}),
-  );
 
   Future<T?> _ask<T>(String method, [Object? arguments]) async {
     try {
@@ -285,7 +130,7 @@ class Attachments {
     }
   }
 
-  /// Deletes every copy no task refers to.
+  /// Keep task files and any copies queued by an earlier release.
   Future<void> sweep() async {
     if (dir == null) return;
     await AppDatabase.instance.withAttachmentSnapshot(

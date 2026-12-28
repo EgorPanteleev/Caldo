@@ -6,8 +6,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/desk.dart';
-import 'package:caldo/widgets/gallery_placeholder.dart';
-import 'package:caldo/widgets/surface_box.dart';
+import 'package:caldo/l10n/strings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,20 +62,18 @@ void main() {
         value: settings,
         child: MaterialApp(
           theme: AppTheme.dark(settings.accent, look: saved),
-          home: const SurfacesPreview(surface: Surface.galleryPlaceholders),
+          home: const SurfacesPreview(surface: Surface.faint),
         ),
       ),
     );
 
     const colour = Color(0xFF986334);
-    final sample = find.byType(GalleryPlaceholder);
-    expect(tester.widget<GalleryPlaceholder>(sample).colour, isNot(colour));
-    settings.tryLook(
-      saved.withColour(Surface.galleryPlaceholders, Brightness.dark, colour),
-    );
+    final sample = find.text(S.current.searchHint);
+    expect(tester.widget<Text>(sample).style!.color, isNot(colour));
+    settings.tryLook(saved.withColour(Surface.faint, Brightness.dark, colour));
     await tester.pump();
 
-    expect(tester.widget<GalleryPlaceholder>(sample).colour, colour);
+    expect(tester.widget<Text>(sample).style!.color, colour);
     expect(settings.look, saved);
   });
 
@@ -90,28 +87,24 @@ void main() {
         value: settings,
         child: MaterialApp(
           theme: AppTheme.dark(settings.accent),
-          home: const SurfacesPreview(surface: Surface.galleryPlaceholders),
+          home: const SurfacesPreview(surface: Surface.faint),
         ),
       ),
     );
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     navigator.push(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
     await tester.pumpAndSettle();
-    final sample = find.byType(GalleryPlaceholder, skipOffstage: false);
-    final covered = tester.widget<GalleryPlaceholder>(sample);
+    final sample = find.text(S.current.searchHint, skipOffstage: false);
+    final covered = tester.widget<Text>(sample);
     const colour = Color(0xFF986334);
     settings.tryLook(
-      settings.look.withColour(
-        Surface.galleryPlaceholders,
-        Brightness.dark,
-        colour,
-      ),
+      settings.look.withColour(Surface.faint, Brightness.dark, colour),
     );
     await tester.pump();
-    expect(tester.widget<GalleryPlaceholder>(sample), same(covered));
+    expect(tester.widget<Text>(sample), same(covered));
     navigator.pop();
     await tester.pumpAndSettle();
-    expect(tester.widget<GalleryPlaceholder>(sample).colour, colour);
+    expect(tester.widget<Text>(sample).style!.color, colour);
   }, variant: linux);
 
   testWidgets('wide Appearance offers built-ins before its theme controls', (
@@ -143,57 +136,6 @@ void main() {
     expect(find.text('Appearance'), findsNWidgets(2));
     expect(find.text('Surfaces'), findsOneWidget);
   }, variant: linux);
-
-  for (final (surface, titleText) in [
-    (Surface.chatSelection, 'Open chat highlight'),
-    (Surface.messageSelection, 'Message selection'),
-  ]) {
-    testWidgets('$titleText previews and saves its own opacity', (
-      tester,
-    ) async {
-      final settings = await openAppearance(tester);
-      final surfaces = find.text('Surfaces');
-      await tester.ensureVisible(surfaces);
-      await tester.pumpAndSettle();
-      await tester.tap(surfaces);
-      await tester.pumpAndSettle();
-      final title = find.text(titleText);
-      await tester.scrollUntilVisible(title, 300);
-      await tester.tap(title);
-      await tester.pumpAndSettle();
-
-      final sample = find.byWidgetPredicate(
-        (w) => w is SurfaceBox && w.surface == surface,
-      );
-      final context = tester.element(sample.first);
-      final brightness = Theme.of(context).brightness;
-      final p = AppTheme.of(context);
-      double opacityOf(Look look) => look.colourIn(surface, p, brightness).a;
-      expect(opacityOf(settings.look), 0.08);
-
-      final slider = find.byType(Slider);
-      await tester.tapAt(tester.getCenter(slider));
-      await tester.pumpAndSettle();
-      expect(opacityOf(settings.look), closeTo(0.5, 0.05));
-      expect(
-        SurfaceBox.drawnOf(context, surface).colour.a,
-        opacityOf(settings.look),
-      );
-
-      final reopened = SettingsProvider();
-      addTearDown(reopened.dispose);
-      await reopened.load();
-      expect(reopened.look, settings.look);
-      final other = brightness == Brightness.dark
-          ? Brightness.light
-          : Brightness.dark;
-      expect(reopened.look.colourOf(surface, other), isNull);
-      final untouched = surface == Surface.chatSelection
-          ? Surface.messageSelection
-          : Surface.chatSelection;
-      expect(reopened.look.colourOf(untouched, brightness), isNull);
-    }, variant: linux);
-  }
 
   testWidgets('wide Appearance applies Daylight Glass from the gallery', (
     tester,

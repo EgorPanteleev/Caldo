@@ -72,7 +72,7 @@ void main() {
                         ),
                       ),
                     ),
-                    child: const Text('Open chat'),
+                    child: const Text('Open details'),
                   ),
                 ),
               ),
@@ -93,7 +93,7 @@ void main() {
     }
 
     final tab = await background();
-    await tester.tap(find.text('Open chat'));
+    await tester.tap(find.text('Open details'));
     await tester.pumpAndSettle();
     expect(await background(), tab);
     expect(tab & 0xFF, 0xFF);

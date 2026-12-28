@@ -2,7 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 
@@ -27,7 +27,6 @@ class Desk extends InheritedWidget {
   /// the form's panel beside it, with nothing squeezed.
   static const breakpoint = 900.0;
 
-  /// The menu covers the project column exactly, leaving chats in place.
   static const sidebar = 72.0;
   static const sidebarGap = 4.0;
   static const sidebarInset = 5.0;
@@ -50,10 +49,6 @@ class Desk extends InheritedWidget {
   static bool isWide(BuildContext context) =>
       context.getInheritedWidgetOfExactType<Desk>()?.wide ?? false;
 
-  /// Keep the draft and the same words in the transcript at one size.
-  static double chatTextSizeOf(BuildContext context) =>
-      wideOf(context) ? 14 : 15;
-
   /// The room either side of a centered column in a box [width] wide.
   static double gutter(double width, {double maxWidth = column}) =>
       width > maxWidth ? (width - maxWidth) / 2 : 0;
@@ -70,7 +65,7 @@ class DeskMenu extends InheritedWidget {
 
   const DeskMenu({super.key, required this.onOpen, required super.child});
 
-  // Match the hamburger above All and the close button in the drawer.
+  // Align the menu button with the close button in the drawer.
   static const inset = (Desk.sidebar - kMinInteractiveDimension) / 2;
 
   static Widget? buttonOf(BuildContext context) {
@@ -390,7 +385,7 @@ class MouseDraggable<T extends Object> extends Draggable<T> {
 /// and has it first.
 ///
 /// The rest are the wide layout's: Ctrl+N for a new task, Ctrl+F or Ctrl+K
-/// to search, Ctrl+1 to 7 for the screens in the sidebar's order, and on
+/// to search, Ctrl+1 to 6 for the screens in the sidebar's order, and on
 /// the calendar the arrows for the day, Page Up and Down for the month and
 /// Home or T for today. Not while a dialog is open over the screens, and
 /// the plain keys not while something is being typed: an arrow in a field
@@ -482,7 +477,6 @@ class DeskKeys extends StatelessWidget {
     LogicalKeyboardKey.digit4,
     LogicalKeyboardKey.digit5,
     LogicalKeyboardKey.digit6,
-    LogicalKeyboardKey.digit7,
   ];
 
   @override

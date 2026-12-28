@@ -1,5 +1,5 @@
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/services/reminders.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -278,8 +278,8 @@ void main() {
     test('where its agent stands survives the round trip', () {
       final sent = taskDue(
         DateTime(2026, 5, 4),
-      ).copyWith(agent: 'Opus', agentState: AgentState.review);
-      expect(Task.fromMap(sent.toMap()).agentState, AgentState.review);
+      ).copyWith(agent: 'Opus', agentState: 'review');
+      expect(Task.fromMap(sent.toMap()).agentState, 'review');
       expect(sent.copyWith(clearAgentState: true).agentState, isNull);
     });
 
@@ -513,65 +513,7 @@ void main() {
     });
   });
 
-  group('a task sent to an agent', () {
-    test('comes due on its day, or at its time', () {
-      final now = DateTime(2026, 11, 25, 14, 30);
-      Task at(DateTime? due, {bool timed = false}) => Task(
-        listId: 1,
-        title: 'x',
-        dueAt: due?.millisecondsSinceEpoch,
-        hasTime: timed,
-        createdAt: 0,
-      );
-      expect(at(null).isDueBy(now), isTrue);
-      expect(at(DateTime(2026, 11, 25)).isDueBy(now), isTrue);
-      expect(at(DateTime(2026, 11, 26)).isDueBy(now), isFalse);
-      expect(at(DateTime(2026, 11, 25, 14), timed: true).isDueBy(now), isTrue);
-      expect(at(DateTime(2026, 11, 25, 15), timed: true).isDueBy(now), isFalse);
-    });
-
-    test('is told its day and time in words any agent reads', () {
-      final task = Task(
-        listId: 1,
-        title: 'Renew the domain',
-        dueAt: DateTime(2026, 11, 25, 9, 5).millisecondsSinceEpoch,
-        hasTime: true,
-        createdAt: 0,
-      );
-      expect(
-        taskMessage(task, ''),
-        'Task from Caldo: Renew the domain\n'
-        'Due: Wednesday 25 November 2026, 09:05',
-      );
-    });
-
-    test('a subtask is told what it is part of, the outermost first', () {
-      const top = Task(
-        listId: 1,
-        title: 'Release 3.0',
-        notes: 'Ship by Friday.',
-        createdAt: 0,
-        subtasks: [Subtask('Notes', done: true)],
-      );
-      const middle = Task(listId: 1, title: 'Sync', createdAt: 0);
-      const task = Task(listId: 1, title: 'Fix the cursor', createdAt: 0);
-      expect(
-        taskMessage(task, 'Be brief.', parents: const [top, middle]),
-        'Be brief.\n\n'
-        'This task is a subtask. What it is part of, the outermost first:\n'
-        '\n'
-        'Parent task: Release 3.0\n'
-        'Notes:\n'
-        'Ship by Friday.\n'
-        'Checklist:\n'
-        '- [x] Notes\n'
-        '\n'
-        'Parent task: Sync\n'
-        '\n'
-        'Task from Caldo: Fix the cursor',
-      );
-    });
-
+  group('parent and legacy assignment metadata', () {
     test('keeps its parent through a copy and a round trip', () {
       const task = Task(listId: 1, title: 'x', createdAt: 0, parentId: 7);
       expect(Task.fromMap(task.toMap()).parentId, 7);
@@ -586,7 +528,7 @@ void main() {
         dueAt: DateTime(2026, 11, 25).millisecondsSinceEpoch,
         repeat: Repeat.weekly,
         agent: 'Opus',
-        agentState: AgentState.review,
+        agentState: 'review',
         createdAt: 0,
       );
       final next = weekly.completed(

@@ -11,13 +11,7 @@ import '../theme/pipeline.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
-import '../widgets/chat_bubble_frame.dart';
-import '../widgets/chat_composer.dart';
-import '../widgets/chat_reply_indicator.dart';
-import '../widgets/chat_selection.dart';
-import '../widgets/chat_send_surface.dart';
 import '../widgets/day_view_switch.dart';
-import '../widgets/gallery_placeholder.dart';
 import '../widgets/glass.dart';
 import '../widgets/islands.dart';
 import '../widgets/navigation_icon.dart';
@@ -33,7 +27,7 @@ import '../widgets/task_card.dart'
 /// head, the bar and the cards; the sidebar and the form beside a screen;
 /// a sheet, a dialog and the dim behind them; a menu; the
 /// fields; the chips; the pills and buttons; the bars that stand in for
-/// the add field; Settings' rows and the day's panel; a month; a chat; the
+/// the add field; Settings' rows and the day's panel; a month; the
 /// words and lines; the signals. Each part drawn by its own surface, so
 /// what is set is seen on them all as it changes. No ring picks one out
 /// (asked off, 2026-12-02): the parts of the one being set are what the
@@ -109,9 +103,6 @@ class SurfacesPreview extends StatelessWidget {
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
     Surface.islands || Surface.islandSelection => _islands(context, p),
-    Surface.chatIslands => _chatIslands(context, p),
-    Surface.chatSelection => _chatSelection(context, p),
-    Surface.messageSelection => _messageSelection(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
     Surface.dayViewSelection => _ground(
@@ -127,26 +118,8 @@ class SurfacesPreview extends StatelessWidget {
       ),
     ),
     Surface.actionBars => _actionBars(context, p),
-    Surface.messageBar || Surface.sendButton => _messageBar(context, p),
-    Surface.replyIcon || Surface.replyCircle => _ground(
-      Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: _bubble(p, S.of(context).lookSampleTask)),
-              ChatReplyIndicator.preview(context),
-            ],
-          ),
-        ),
-      ),
-    ),
-    Surface.usageLimit => _usageLimit(context, p),
-    Surface.galleryPlaceholders => _galleryPlaceholder(context),
     Surface.panel => _panel(context, p),
     Surface.calendar => _calendar(context, p),
-    Surface.bubble || Surface.chatCards => _chat(context, p),
     Surface.text ||
     Surface.muted ||
     Surface.faint ||
@@ -154,27 +127,6 @@ class SurfacesPreview extends StatelessWidget {
     Surface.signals => _signals(context, p),
     _ => _schedule(context, p),
   };
-
-  Widget _galleryPlaceholder(BuildContext context) {
-    final fill = gallerySheetColourOf(context);
-    final colour = GalleryPlaceholder.colourOver(
-      context,
-      fill,
-      look: context.watch<SettingsProvider>().shownLook,
-    );
-    return ColoredBox(
-      color: fill,
-      child: Center(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox.square(
-            dimension: 110,
-            child: GalleryPlaceholder(colour),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _ground(Widget child) {
     final target = unusedPipeline != null ? Surface.bar : surface;
@@ -470,7 +422,6 @@ class SurfacesPreview extends StatelessWidget {
                   children: [
                     item(Icons.check_circle_outline_rounded, s.tasks, on: true),
                     item(Icons.calendar_month_outlined, s.calendar),
-                    item(Icons.smart_toy_outlined, s.agents),
                     item(Icons.settings_outlined, s.settings),
                   ],
                 ),
@@ -744,46 +695,6 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
-  Widget _chatIslands(BuildContext context, AppPalette p) {
-    Widget control(IconData icon) => SizedBox.square(
-      dimension: 40,
-      child: Island.around(
-        onGround: true,
-        child: Icon(icon, size: 20, color: p.text),
-      ),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _chat(context, p)),
-        Positioned(
-          top: 8,
-          left: 8,
-          right: 8,
-          child: SizedBox(
-            height: 40,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                control(Icons.arrow_back_rounded),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Island.around(
-                    onGround: true,
-                    child: Center(child: _word(p, 'Caldo', Surface.text)),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                control(Icons.more_vert_rounded),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// A text field over the cards, the add field, and the chat's field
-  /// frosted over them, as each was built.
   Widget _fields(BuildContext context, AppPalette p) {
     final s = S.of(context);
     Widget words(String text, {IconData? icon, IconData? end}) => Padding(
@@ -816,36 +727,19 @@ class SurfacesPreview extends StatelessWidget {
         Positioned(
           left: 10,
           bottom: 10,
-          width: 150,
-          height: 44,
-          child: _on(
-            Surface.field,
-            radius: 22,
-            words(s.addTask, end: Icons.arrow_upward_rounded),
-          ),
-        ),
-        Positioned(
-          left: 168,
           right: 10,
-          bottom: 10,
           height: 44,
           child: _on(
             Surface.field,
             radius: 22,
-            colour: p.field.withValues(alpha: 0.72),
-            effects: [
-              Effect(EffectKind.blur, const {'radius': 12.0}),
-            ],
-            rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-            words(s.lookSampleNext, end: Icons.send_rounded),
+            words(s.addTask, end: Icons.check_rounded),
           ),
         ),
       ],
     );
   }
 
-  /// The group chips, a message's files waiting to go, and what is to be
-  /// sent later.
+  /// Group chips and attachments on a task.
   Widget _chips(BuildContext context, AppPalette p) {
     final s = S.of(context);
     Widget chip(String? name, {Color? dot, bool on = false}) => Padding(
@@ -914,29 +808,6 @@ class SurfacesPreview extends StatelessWidget {
                 ],
               ),
             ),
-            const Spacer(),
-            SizedBox(
-              height: 40,
-              child: _on(
-                Surface.chips,
-                radius: 12,
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.schedule_send_outlined,
-                        size: 17,
-                        color: p.muted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: _word(p, s.lookSampleTask, Surface.text)),
-                      _word(p, '18:00', Surface.muted, size: 12.5),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           ],
         ),
       ),
@@ -992,7 +863,7 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// Today, a count, a chat's day and its way down, and the day view switch.
+  /// Today, a count and the day view switch.
   Widget _pills(BuildContext context, AppPalette p) {
     final s = S.of(context);
     final rim = BorderSide(color: p.border);
@@ -1055,7 +926,7 @@ class SurfacesPreview extends StatelessWidget {
   }
 
   /// The bars that stand in for the add field: Undo, what is picked out,
-  /// a card being put off, and a message being edited.
+  /// and a card being put off.
   Widget _actionBars(BuildContext context, AppPalette p) {
     final s = S.of(context);
     final accent = AppTheme.accentOf(context).color;
@@ -1097,7 +968,6 @@ class SurfacesPreview extends StatelessWidget {
                     Icons.event_outlined,
                     Icons.folder_outlined,
                     Icons.check_rounded,
-                    Icons.smart_toy_outlined,
                   ])
                     Icon(icon, size: 18, color: p.text),
                   Icon(
@@ -1143,19 +1013,6 @@ class SurfacesPreview extends StatelessWidget {
                 ],
               ),
             ),
-            bar(
-              radius: 12,
-              Row(
-                children: [
-                  Icon(Icons.edit_outlined, size: 16, color: p.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _word(p, s.lookSampleNext, Surface.muted, size: 13),
-                  ),
-                  Icon(Icons.close_rounded, size: 16, color: p.muted),
-                ],
-              ),
-            ),
           ],
         ),
       ),
@@ -1189,7 +1046,7 @@ class SurfacesPreview extends StatelessWidget {
         children: [
           row(Icons.calendar_month_outlined, s.calendar, s.today),
           row(Icons.check_circle_outline_rounded, s.tasks, s.allGroups),
-          row(Icons.smart_toy_outlined, s.agents, s.lookSampleNext),
+          row(Icons.lock_outline_rounded, s.vault, s.lookSampleNext),
         ],
       ),
     );
@@ -1363,173 +1220,6 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
-  Widget _messageSelection(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget row(String text, {bool picked = false, bool outgoing = false}) {
-      final child = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 7),
-              child: MessageCheck(picked: picked),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Align(
-                alignment: outgoing
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: _on(
-                  outgoing ? Surface.bubble : Surface.chatCards,
-                  radius: 16,
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: _word(p, text, Surface.text),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-      return Expanded(
-        child: picked ? _on(Surface.messageSelection, child) : child,
-      );
-    }
-
-    return _ground(
-      Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          row(s.lookSampleTask, outgoing: true),
-          row(s.lookSampleNext, picked: true),
-          row(s.lookSampleDone, picked: true, outgoing: true),
-        ],
-      ),
-    );
-  }
-
-  Widget _chatSelection(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget row(String title, String state) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Row(
-        children: [
-          Icon(Icons.terminal_rounded, size: 22, color: p.muted),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _word(p, title, Surface.text),
-                _word(p, state, Surface.muted, size: 12),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    return _ground(
-      Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _on(Surface.chatSelection, row(s.lookSampleTask, s.chatRunning)),
-          row(s.lookSampleNext, s.agentWaiting),
-        ],
-      ),
-    );
-  }
-
-  Widget _bubble(AppPalette p, String text) => ChatBubbleFrame(
-    right: true,
-    child: _on(
-      Surface.bubble,
-      colour: p.panelHi,
-      Padding(
-        padding:
-            const EdgeInsets.fromLTRB(14, 8, 14, 9) +
-            ChatBubbleFrame.inset(true),
-        child: _word(p, text, Surface.text),
-      ),
-    ),
-  );
-
-  /// A chat: the user's own message, and what an agent shows beside its
-  /// words — a tool at work, and a block of code.
-  Widget _chat(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final rim = BorderSide(color: p.border);
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: _bubble(p, s.lookSampleTask),
-            ),
-            const SizedBox(height: 8),
-            _on(
-              Surface.chatCards,
-              radius: 12,
-              colour: p.panel,
-              rim: rim,
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.terminal_rounded, size: 16, color: p.muted),
-                    const SizedBox(width: 8),
-                    _word(p, 'Read', Surface.text, size: 13),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _word(
-                        p,
-                        'lib/main.dart',
-                        Surface.muted,
-                        size: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _on(
-                Surface.chatCards,
-                radius: 10,
-                colour: p.panel,
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Text(
-                    "final words = 'Water the plants';\nprint(words);",
-                    style: TextStyle(
-                      color: p.text,
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// The words in their three shades, with a rule below for Lines.
   Widget _words(BuildContext context, AppPalette p) {
     final s = S.of(context);
@@ -1557,7 +1247,7 @@ class SurfacesPreview extends StatelessWidget {
   }
 
   /// Each signal where it is seen: Overdue over a card, a Sunday, a
-  /// holiday's card, In progress, the priorities' flags, a limit and
+  /// holiday's card, In progress, the priorities' flags and
   /// Delete.
   Widget _signals(BuildContext context, AppPalette p) {
     final s = S.of(context);
@@ -1614,163 +1304,10 @@ class SurfacesPreview extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            Row(
-              children: [
-                Icon(
-                  Icons.hourglass_bottom_rounded,
-                  size: 16,
-                  color: AppColors.limit,
-                ),
-                const SizedBox(width: 6),
-                label(s.fx('signal_limit'), AppColors.limit),
-                const Spacer(),
-                label(s.delete, AppColors.danger),
-              ],
-            ),
+            label(s.delete, AppColors.danger),
           ],
         ),
       ),
-    );
-  }
-
-  /// The message bar with empty and ready Send buttons. The button page
-  /// also shows Start and Stop, which share the same surface.
-  Widget _messageBar(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final usePlane = ChatSendGlyph.usesPlaneOf(context);
-    final height = usePlane ? 48.0 : ChatComposer.phoneHeight;
-    final inset = usePlane ? 4.0 : 3.0;
-    Widget button({IconData? icon, bool written = false}) => SizedBox.square(
-      dimension: height - 2 * inset,
-      child: ChatSendSurface(
-        ready: written,
-        quiet: !written && icon == null,
-        accentIcon: usePlane && icon == null,
-        child: icon == null && usePlane
-            ? const ChatSendGlyph(size: 20)
-            : Icon(icon ?? Icons.arrow_upward_rounded, size: 20),
-      ),
-    );
-    Widget field(String text, Surface role, Widget end) => SizedBox(
-      height: height,
-      child: _on(
-        Surface.messageBar,
-        radius: height / 2,
-        rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, inset, inset, inset),
-          child: Row(
-            children: [
-              Expanded(child: _word(p, text, role, size: 14)),
-              Icon(Icons.attach_file_rounded, color: p.muted, size: 20),
-              const SizedBox(width: 8),
-              end,
-            ],
-          ),
-        ),
-      ),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p)),
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: 10,
-          child: Column(
-            children: [
-              if (surface == Surface.sendButton) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    button(icon: Icons.play_arrow_rounded),
-                    const SizedBox(width: 8),
-                    button(icon: Icons.stop_rounded),
-                  ],
-                ),
-                const SizedBox(height: 6),
-              ],
-              field(s.lookSampleNext, Surface.text, button(written: true)),
-              const SizedBox(height: 6),
-              field(s.chatMessage, Surface.muted, button()),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _usageLimit(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final reset = MaterialLocalizations.of(context).formatTimeOfDay(
-      const TimeOfDay(hour: 14, minute: 11),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p)),
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 12,
-          child: _on(
-            Surface.usageLimit,
-            radius: 14,
-            rim: BorderSide(color: p.border),
-            Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.timelapse_rounded,
-                        size: 18,
-                        color: AppColors.limit,
-                      ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _word(p, s.chatLimitTitle, Surface.text),
-                            const SizedBox(height: 2),
-                            _word(
-                              p,
-                              s.usageResets(reset),
-                              Surface.muted,
-                              size: 12.5,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Divider(height: 1, thickness: 1, color: p.border),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _word(p, s.chatCarryOnReset, Surface.text),
-                      ),
-                      Switch(
-                        value: false,
-                        onChanged: (_) {},
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

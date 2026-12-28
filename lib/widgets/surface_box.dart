@@ -14,8 +14,8 @@ import 'glass.dart';
 /// drawn over that alone, never over what stands on it.
 ///
 /// [colour] and [effects] are what this place was built with, where it
-/// was built apart from the rest of its surface — the chat's frosted field
-/// among the plain ones, a dialog in the panel's grey among sheets on the
+/// was built apart from the rest of its surface, like a dialog
+/// in the panel's grey among sheets on the
 /// ground. Each is kept until the surface's own is set. Left out, the
 /// surface's own as built.
 ///
@@ -272,12 +272,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       stages: drawn.stages,
       fromBody:
           widget.opaqueBackdrop &&
-          const {
-            Surface.bar,
-            Surface.islands,
-            Surface.messageBar,
-            Surface.chatIslands,
-          }.contains(widget.surface),
+          const {Surface.bar, Surface.islands}.contains(widget.surface),
       child: drawn.over.isEmpty && drawn.tile == null
           ? child
           : CustomPaint(

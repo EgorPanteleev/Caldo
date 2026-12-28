@@ -8,10 +8,6 @@
     <string name="widget_no_date">Без дати</string>
     <string name="widget_day_selected">Вибрано</string>
     <string name="widget_calendar">Календар</string>
-    <string name="widget_chats">Чати</string>
-    <string name="widget_untitled_chat">Чат без назви</string>
-    <string name="widget_no_chats">Чатів поки немає</string>
-    <string name="widget_agents_sign_in">Увійдіть, щоб користуватися агентами</string>
     <string name="widget_nothing_on_day">Цього дня нічого немає</string>
     <string name="widget_all_day">Увесь день</string>
     <string name="widget_new_task">Нове завдання</string>

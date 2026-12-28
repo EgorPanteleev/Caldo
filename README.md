@@ -1,10 +1,10 @@
 # Caldo
 
-Caldo is a local-first calendar and task app for Android and Linux. It has a task schedule, board, and completion log, a calendar, an encrypted vault, and an Agents tab for chats and terminals on the user's own computers. Tasks are organized into groups. Sync is optional.
+Caldo is a local-first calendar and task app for Android and Linux. It has a schedule, board, completion log, calendar and encrypted vault. Tasks are organized into groups. Sync is optional.
 
 ## Development setup
 
-Git needs read access to the private [Caldo Worker repository](https://github.com/EgorPanteleev/Caldo-Worker) to fetch the pinned Dart dependency. Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite, tmux, and working Bubblewrap. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
+Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs GTK 3 and SQLite development libraries, CMake, Clang, Ninja and pkg-config. Tests use system SQLite. The Android app uses the Android SDK and Java 17.
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -21,10 +21,10 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
 - `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
-- [Caldo Worker](https://github.com/EgorPanteleev/Caldo-Worker) provides the standalone Dart MCP server and agent worker. Its package also owns the shared task, sync, and chat contracts. The app pins that package by Git commit, reads durable chat rows from Supabase, and uses Realtime for live updates.
-- When signed in, use **Send** as usual in an agent chat without internet. Messages, replies and attachments stay on this device for that server and account, outside backups. Caldo retries in order when the app is open and connected, including after a restart. You can also use **New chat → Create** with a previously loaded worker that supports waiting chats. Create opens the conversation while Caldo checks the selected account and roles in the background. New project folders still need an online setup. A waiting chat still needs **Start now** once connected. Terminal input and worker controls never enter the offline queue. Existing Offline task drafts remain under **All**.
-- In **Agents**, search filters loaded chats in the selected project, including folded subchats. With a connection, **Messages** also searches saved user messages and agent replies across that project’s full history. Select an excerpt to jump to the message. Use **More** for older matches.
-- Agents saves opened chats and confirmed transcript pages in a separate SQLite cache scoped to the server and account. Reopening shows saved messages immediately, including offline. Older pages are available once loaded on that device. Clearing the app cache removes these copies, and task backups exclude them.
+- Task models, civil dates and the sync protocol live in this repository. Caldo builds with public packages. The original task and sync contracts came from the parent of commit `be33b626` in this repository.
+- Chats, terminals and worker setup have moved to Chagen. Caldo no longer creates assignments, dispatches tasks or handles chat pushes. Android still handles release announcements. Chagen maintains the chat push Edge Function.
+- Upgrading retains local chat caches, drafts and pending messages on disk. Caldo protects queued attachments during cleanup and leaves messages unsent. These local files stay outside task backups. No automatic transfer to Chagen takes place. An old Agents start screen falls back to the first visible screen.
+- Both apps use the same account. **Deleting it removes server data for Caldo and Chagen.** Local tasks stay on the device. Existing assignments still round-trip through task sync for older clients.
 - `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
 
 ## Verification
@@ -56,7 +56,7 @@ supabase stop
 caldo-room 3 deno test supabase/functions
 ```
 
-The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
+The Flutter compatibility fixture checks v2.31.1 task rows. SQL fixtures retain the earlier chat, task and transcript contracts under row-level security so older clients can keep using the shared backend. Keep the migration chain intact. Use separate smoke tests for installed older binaries and live Realtime delivery.
 
 ### Android
 
@@ -89,7 +89,7 @@ exit "$result"
 )
 ```
 
-For changes in the standalone Worker repository, follow its own [local checks](https://github.com/EgorPanteleev/Caldo-Worker#install-on-a-worker-host). Device checks, live push delivery and release packaging require separate setups.
+Device checks, live release notifications and release packaging require separate setups.
 
 ## Backups
 
@@ -139,125 +139,14 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 
 ## Rolling out shared contracts
 
-1. Add server fields and functions first, with defaults or fallbacks so the previous app and worker still operate. Exercise a fresh local migration run, the legacy fixture, and any existing-data upgrade affected by the change.
-2. Roll the worker out after the compatible schema is available. Keep its old message and state formats readable while phones and desktops update independently.
-3. Ship app changes that use the new contract once their dependencies are ready. Gate optional features on capabilities where mixed versions are supported. Retire a legacy path only after the supported clients and workers can use its replacement.
+1. Add server fields and functions first, with defaults or fallbacks so earlier clients still operate. Exercise a fresh local migration run, the legacy fixture and any existing-data upgrade affected by the change.
+2. Ship app changes once their dependencies are ready. Keep legacy paths until all supported clients can use their replacements.
 
 Keep verification local and use test data. Releases and cloud operations use their existing approval process.
 
-### Chat list bandwidth
-
-Apply `20270102022000_chat_list_head.sql` before updating clients to enable smaller refreshes. The app keeps the latest server list in memory for the signed-in account. On refresh, `chat_list_head` returns the ordered IDs of unchanged chats and the full list fields of changed ones. Reopening the app starts with a fresh snapshot. Older servers continue to serve the existing paged reads.
-
-### Offline chat messages
-
-Apply `20270102018000_chat_outbox.sql` before updating the app. The `send_chat_line` RPC records a message key and queues the line in one transaction. Each receipt lives until chat deletion so retrying a lost response cannot repeat a consumed or withdrawn line. Existing workers still read the same inbox.
-
-### Local shell and chat input
-
-With a compatible Linux worker and OpenSSL, Caldo can send shell keys and plain messages to a running program over a direct TLS connection. Discovery runs in the background on the private chat channel. Caldo tries up to six loopback and private IPv4 endpoints in parallel. Only the first socket that matches the advertised certificate gets the one-use ticket. The phone needs a network that permits devices to reach each other. A blocked connection, older worker or pending inbox commands leave delivery on Supabase.
-
-While the Agents tab is visible, the list prepares private connections for up to two live shells on online workers. Opening a prepared shell reuses its connection. The list does not fetch terminal history. If a shell or agent starts after the channel joins, Caldo asks for a fresh connection as soon as the worker reports it running.
-
-During the first 650 ms of joining a shell or discovering a newly running shell, its first key, plain line or resize can wait up to 350 ms for the direct connection. This keeps early typing from cancelling setup. If setup fails or the window expires, the inbox takes over in order. Later keys do not extend the wait.
-
-A worker advertising `resize: true` accepts shell dimensions over the same connection in order with keystrokes. It acknowledges the change after resizing tmux and saves the dimensions in the background. Older workers still receive sizes through the inbox.
-
-Caldo orders local input with queued sends. The terminal merges local output with the same positioned pieces from Realtime and saved history. Live replies use the first copy of each text fragment from the local connection or Realtime. The saved transcript supplies the complete message. If a local acknowledgement is lost, check what reached the program before resending. Caldo never automatically submits that input a second time.
-
-Update the worker and app independently. The local route needs both versions and the existing signed-in connection for setup. Attachments, scheduled sends, startup and other controls continue through Supabase.
-
-### Interactive terminal input
-
-Live shells open with the keyboard connected to the prompt. Type directly and use Tab for completion, the arrows for history or editing, and Enter to run a command. Tap the console to reopen the phone keyboard. The shell uses two rows of shortcuts. The arrow keys follow the inverted T of a PC keyboard, with Up directly above Down. Tap `/` or `-` directly. Tap `<>` for Shift+Tab and more punctuation, then the keyboard icon to switch back. Tab, the arrows and Enter stay in place. Backspace above Enter lets you correct the prompt with the phone keyboard closed. The shell controls what appears on screen, so typing reflects the connection speed and password prompts can hide input.
-
-Choose **⋮ → Command editor** to draft a command, paste multiple lines or attach files. Tap the terminal icon to return to the prompt without sending the draft. Reopening a shell with a saved draft or attachment shows the command field. In the field, Tab and the on-screen arrows hand a plain single line to the prompt once. Multiline drafts, control characters and attachments stay in the field for explicit submission.
-
-Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
-
-Apply `20270102020000_chat_stop.sql` to speed up Stop. The app calls `stop_chat_opening` to cancel an unclaimed opening or queue a startup Stop under the same lock. The worker can use the six-argument `chat_inbox_take` to accept a live Stop or interrupt in the claim response. Targeted restart cancellations still check the Start key. Older apps, workers and servers keep the separate requests.
-
-Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app combines only adjacent keys still waiting to go out.
-
-### Set up a Linux worker
-
-Follow the [Linux installation steps](https://github.com/EgorPanteleev/Caldo-Worker#install-on-a-worker-host) on a trusted computer with access to the private repository. Open **Caldo Worker** or run `~/.local/bin/caldo-worker setup`.
-
-In Caldo, choose **Connect to worker** on the empty **Agents** tab or in its **⋮** menu. Confirm your Caldo password and tap **Get pairing code**. Enter the username shown in the dialog on your computer. Keep the dialog open while you pair.
-
-- **Bluetooth on Android**. First pair your phone and computer in system Bluetooth settings. In Caldo Worker select **Pair via Bluetooth** or press Enter at the terminal’s code prompt. Select your phone. On Android tap **Pair via Bluetooth**, choose your trusted computer, check the address and tap **Send code**. Only the code travels over Bluetooth. Both devices still need a connection to the same Caldo server. The Linux receiver needs BlueZ, Python dbus and PyGObject.
-- **Manual entry**. Type the five groups of characters into Caldo Worker or the terminal. This also works with older workers that support codes.
-
-Choose **Save and start** or finish the console prompts. The computer should appear in **New chat**. To check the service on Linux, run `~/.local/bin/caldo-worker status`. Existing workers can keep using their saved sessions.
-
-Apply `20270102019000_worker_pairing.sql` before using pairing. The phone signs in separately for the worker. The worker receives **full account access**. The private code has 20 random base32 characters, works once and expires in three minutes. The relay stores a lookup digest and an AES-GCM envelope holding the new refresh token. The code never goes to the relay. The worker checks the account name and saves its own session. A new code replaces the previous one. Closing the dialog requests cancellation. To end an established session, run `caldo-worker logout` on the computer. Scoped worker enrollment remains separate.
-
-### Scoped worker API
-
-Scoped worker access is opt-in. The server stores a hash for each enrolled worker. The worker keeps the secret in a private local file and sends it only to the scoped RPCs over HTTPS or to a loopback development server. The owner commands run in a terminal outside agent chats, and print the worker ID only.
-
-1. Apply the additive scoped-worker migrations and install the compatible `caldo-mcp` through the normal release process. Existing unenrolled workers continue on their account sessions.
-2. On the worker machine, sign in with the account that owns its existing worker registration. With its watcher stopped, run `caldo-mcp worker-access enroll`. Start the watcher normally. Repeating enrollment rotates the credential.
-3. Run `caldo-mcp worker-access revoke` to revoke this worker or `caldo-mcp worker-access revoke WORKER-ID` from another signed-in owner terminal. A revoked worker's scoped calls fail closed. Enroll again and restart the watcher to resume them.
-
-An enrolled worker uses the public project key and its own credential for `scoped_worker_heartbeat`, `scoped_worker_chat` when checking an assignment or waking a chat, and `scoped_worker_save_reply` for finalized plain-text replies within the scoped size limits. Automatic starts check scoped wake access before claiming the chat, so a temporary failure leaves its opening ready for retry. Revocation stops the scan and leaves queued openings ready for re-enrollment. The reply retains its streamed transcript ID. The server allocates and preserves its sequence across retries, sharing the same ordering with account writes while the chat's worker is enrolled. The original `scoped_worker_post_text` API remains available for clients that use its UUID.
-
-The account session still serves these operations:
-
-- `workers` registration and metadata, `chats` discovery, full records and lifecycle updates, `recover_chat`, and task-chat claim and write-back where available.
-- `chat_inbox_open`, `chat_inbox_take`, `chat_inbox_schedule`, `chat_inbox_claim`, `chat_inbox_begin`, `chat_inbox_finish`, and the older `chat_in` and `chat_later` queue paths.
-- `chat_out` terminal persistence, private Realtime channels, and `chat_items` reads and writes for user input, tools, questions, pictures, edits and replies outside the scope's size or ID limits. Scoped reply denials and retryable failures stay on the scoped path.
-- The `chat-files` Storage bucket, `push` notifications, `chat_subscriptions` and `chat_pulls`, agent settings and context (`agent_*` tables), Auth, and account-level MCP tools including `sync_pull`, `sync_push` and `sync_task_transition`.
-
-This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
-
-### Change a chat’s project
-
-Open the chat’s settings and tap **Project**. Pick a project or **None**. The parent chat and every subchat move together, even when you open settings from a subchat. This requires a connection. Running agents pick up the project context after their current turn. Existing workspaces, files and conversation history stay in place. A chat that has yet to start may ask you to set up the destination folders.
-
-Apply `20270102021000_chat_project.sql` before updating the app. The `set_chat_project` function saves the family’s project and queues settings updates together. The existing worker handles those updates.
-
 ### Shared project context
 
-Chats and task assignments send a project ID. The worker resolves the current folders when creating a workspace and reads the shared instructions and info at launch. Chat instructions and notes remain separate. Deleting a project freezes one read-only copy of its last shared context for the remaining chats. Moving or deleting the last chat releases that copy.
-
-For rollout, upgrade **every worker first** to a version that resolves folders by project ID. Then apply `20270102023000_edit_project_info.sql` and `20270102024000_shared_project_context.sql` in order before distributing the app. Older workers depend on embedded folder choices. The second migration removes embedded snapshots from linked chats and preserves already detached snapshots in owner-scoped archives. Back up the database before migrating if historical per-chat copies are needed.
-
-Agents can edit an exact passage with `update_project_info`. The server checks it against the current text under a row lock. For a conflict, read `project_info` again, then reapply the relevant edit. Whole replacements require the version read. Project history retains the last 20 entries.
-
-### Project repositories and worker folders
-
-Update the worker on each computer before using portable sources. Open **Agents → ⋮ → Projects** or use **Edit projects** in the desktop sidebar. Choose a project and enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.
-
-Save the project. On the first chat or task start on each computer, review **Project folders**. Tap a path to browse folders on that computer or enter an absolute path or one starting with `~/`. **Already cloned** means Caldo found a matching checkout. **Will clone on save** marks an unused path. Only Save starts a clone. For named folders, select an existing directory. Browsing requires an updated worker. Older workers can check pasted paths on Save and clone to their suggested destinations. Review or change these choices later in **Edit project → Folders on each computer**. A Git checkout needs a matching `origin` and a commit to start from. New chats get separate worktrees. Non-Git folders are shared directly.
-
-Older projects keep their paths. To make one portable, open its computer in the project editor, choose **Use URL** for an existing checkout and save. Other workers reuse their verified matching checkouts. Replace old non-Git paths with names and choose the folders on each computer. Existing chats keep their original workspaces.
-
-The app uses the owner-scoped `agent_context_asks` channel for setup and reads readiness from `workers.resources.project_sources`. No new SQL migration is required.
-
-### Pull request subscriptions
-
-Update the worker first. In a chat’s subscriptions, choose **All GitHub repositories in this project** to follow the current project, including repositories added later. Choose a listed GitHub repository or enter an owner/name to follow just one. A role can apply the same choice to each chat’s own project.
-
-Older workers saved automatic chat subscriptions as a single repository. To expand one, edit it and choose **All GitHub repositories in this project**. Changing the selection starts tracking from the time you save it.
-
-### Task assignment and answer write-back
-
-Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.
-
-### Unread messages across devices
-
-Apply `20270102015000_chat_reads.sql` before shipping the app. Update Caldo on both devices and sign in to the same account. Reading part of a chat on either device leaves the replies below the visible messages unread on both. Reading a chat preserves its position in the chat list.
-
-Caldo keeps the furthest read position for each chat. Each device contributes its existing positions as the chats load and retries unsent progress when the list refreshes. For chats never opened, the first device to sync supplies the date when counting began. Older servers keep device-local counts until upgraded.
-
-### Editing and deleting messages before Start
-
-Apply `20270102013000_chat_queued_edits.sql` before shipping the app. In a chat waiting for Start, tap a message and choose **Edit**. The opening still uses its task editor. Later messages update the queued text or caption in place. If the worker has claimed the chat or another device has changed the message, the editor keeps the unsaved text.
-
-Apply `20270102016000_chat_queued_deletion.sql` before shipping selection for queued messages. Hold a message to select it. Tap more messages to include them, then choose **Copy**, **Reply** or **Delete**. Confirming deletion withdraws the selected opening and queued messages together. If the worker claimed the chat or another device edited a selected message, the deletion fails without removing any of them. A linked task keeps its details when you delete the instructions.
-
-Apply `20270102017000_chat_tool_deletion.sql` before shipping tool selection. Tap **Ran N tools** to see details or hold it to select the entire run as one message. Copy and Reply use the summary. Deleting a finished run removes all its tool and thinking rows from the chat. It does not undo the actions the tools took.
+The migration chain includes the shared backend for earlier Caldo clients and Chagen. Before applying `20270102023000_edit_project_info.sql` and `20270102024000_shared_project_context.sql` in order, upgrade every worker to resolve projects by ID. The latter migration removes embedded snapshots from linked chats and archives detached snapshots. Back up the database first if historical per-chat copies are needed.
 
 ### Cloud attachment retention
 

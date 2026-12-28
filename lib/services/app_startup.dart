@@ -11,7 +11,6 @@ class AppStartup {
     required this.enableUpdates,
     required this.bindForeground,
     required this.enableAccount,
-    required this.enableTaskDispatches,
     required this.enableDeviceCalendars,
     required this.prepareAttachments,
     required this.sweepAttachments,
@@ -26,7 +25,6 @@ class AppStartup {
   final void Function() enableUpdates;
   final void Function() bindForeground;
   final Future<void> Function() enableAccount;
-  final void Function() enableTaskDispatches;
   final void Function() enableDeviceCalendars;
   final Future<void> Function() prepareAttachments;
   final Future<void> Function() sweepAttachments;
@@ -41,7 +39,7 @@ class AppStartup {
     listenToKeyboard();
     if (!trial) enableUpdates();
     bindForeground();
-    if (!trial) await _enableSync();
+    if (!trial) await enableAccount();
     enableDeviceCalendars();
     await prepareAttachments();
     if (!trial) unawaited(sweepAttachments());
@@ -54,18 +52,13 @@ class AppStartup {
     refreshAgenda();
     enableUpdates();
     checkUpdates();
-    await _enableSync();
+    await enableAccount();
     await sweepAttachments();
   }
 
   Future<void> _prepareReminders() async {
     await recoverSettings();
     await initReminders();
-  }
-
-  Future<void> _enableSync() async {
-    await enableAccount();
-    enableTaskDispatches();
   }
 }
 

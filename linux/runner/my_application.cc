@@ -10,7 +10,6 @@
 
 #include <flutter_linux/flutter_linux.h>
 
-#include "clipboard_images.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "impeller.h"
 #include "window_title_bar.h"
@@ -197,7 +196,6 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-  clipboard_images_register(view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

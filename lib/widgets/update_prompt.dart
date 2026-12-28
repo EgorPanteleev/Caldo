@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
-import '../services/agents.dart' show openPage;
+import '../services/open_page.dart';
 import '../services/linux_update_installer.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
@@ -449,9 +449,9 @@ class _Heading extends StatelessWidget {
               if (await openPage(url)) return;
               await Clipboard.setData(ClipboardData(text: url));
               if (!context.mounted) return;
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                Notice(s.chatLinkCopied, icon: Icons.link_rounded),
-              );
+              ScaffoldMessenger.maybeOf(
+                context,
+              )?.showSnackBar(Notice(s.linkCopied, icon: Icons.link_rounded));
             },
             icon: const Icon(Icons.open_in_new_rounded, size: 16),
             label: const Text('GitHub'),

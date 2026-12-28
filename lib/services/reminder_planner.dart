@@ -1,9 +1,9 @@
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/special_day.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_agenda.dart';
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 
 enum ReminderReset { none, initial, pending }
 

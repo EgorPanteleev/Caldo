@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 
 /// Why a file could not be restored.
 enum BackupProblem {

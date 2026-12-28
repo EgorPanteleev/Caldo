@@ -3,23 +3,20 @@ import 'dart:ui';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo_worker/mcp/book.dart';
-import 'package:caldo_worker/mcp/tools.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/providers/task_provider.dart' show TaskProvider;
 import 'package:caldo/services/backup.dart';
 import 'package:caldo/services/reminders.dart';
 import 'package:caldo/services/sync.dart';
 import 'package:caldo/services/today_widget.dart';
 import 'package:caldo/utils/dates.dart';
-import 'package:caldo_worker/utils/days.dart';
+import 'package:caldo/utils/days.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import 'support/fake_remote.dart';
 import 'support/fake_server.dart';
 import 'support/test_db.dart';
 
@@ -197,26 +194,6 @@ void main() {
       expect(roundTrip.dueDate, skipped);
       expect(roundTrip.repeat.toRule(), rule);
 
-      final caldo = Caldo(
-        FakeRemote(server),
-        now: () => DateTime(2011, 12, 29),
-      );
-      await caldo.refresh();
-      await caldo.tools.singleWhere((tool) => tool.name == 'add_task').run({
-        'title': 'MCP skipped',
-        'date': skipped.toString(),
-        'repeat': rule,
-      });
-      final agenda = await caldo.tools
-          .singleWhere((tool) => tool.name == 'agenda')
-          .run({'from': skipped.toString(), 'days': 1});
-      expect(agenda, contains('MCP skipped'));
-      final held = caldo.book.tasks.singleWhere(
-        (h) => h.task.title == 'MCP skipped',
-      );
-      expect(held.task.dueDate, skipped);
-      expect(held.task.repeat.toRule(), rule);
-
       final backup = Backup.decode((await Backup.take()).encode());
       await target.replaceAll(backup.tables);
       final restored = (await target.getTask(savedTask.id!))!;
@@ -227,7 +204,7 @@ void main() {
   );
 
   test(
-    'Schedule, Calendar, MCP, and the widget agree on agenda days and order',
+    'Schedule, Calendar, and the widget agree on agenda days and order',
     () async {
       SharedPreferences.setMockInitialValues({});
       final db = AppDatabase.instance;
@@ -306,21 +283,6 @@ void main() {
               .civilDueDay
               ?.toString(),
       ]);
-
-      final server = FakeServer(revisioned: true);
-      await Sync(SyncStore(db), server: server).run();
-      final mcp = Caldo(
-        FakeRemote(server),
-        now: () => booked.add(const Duration(hours: 3)),
-      );
-      await mcp.refresh();
-      final report = await mcp.agenda({'days': 2, 'include_done': true});
-      final titlesInReport = [
-        for (final line in report.split('\n'))
-          for (final fixture in fixtures)
-            if (line.contains(fixture.title)) fixture.title,
-      ];
-      expect(titlesInReport, scheduleTitles);
     },
   );
 
@@ -507,67 +469,58 @@ void main() {
     ]);
   });
 
-  test(
-    'sync and MCP share the legacy wire shape for the two due types',
-    () async {
-      final a = AppDatabase.named('civil_send.db');
-      final b = AppDatabase.named('civil_receive.db');
-      addTearDown(a.close);
-      addTearDown(b.close);
-      final server = FakeServer(revisioned: true);
-      final sender = Sync(SyncStore(a), server: server);
-      final receiver = Sync(SyncStore(b), server: server);
-      final allDay = await a.insert(task('All day', day: march));
-      await a.insert(task('Timed', time: instant).copyWith(id: 2));
+  test('sync keeps the legacy wire shape for the two due types', () async {
+    final a = AppDatabase.named('civil_send.db');
+    final b = AppDatabase.named('civil_receive.db');
+    addTearDown(a.close);
+    addTearDown(b.close);
+    final server = FakeServer(revisioned: true);
+    final sender = Sync(SyncStore(a), server: server);
+    final receiver = Sync(SyncStore(b), server: server);
+    final allDay = await a.insert(task('All day', day: march));
+    await a.insert(task('Timed', time: instant).copyWith(id: 2));
 
-      await sender.run();
-      await receiver.run();
+    await sender.run();
+    await receiver.run();
 
-      final rows = {
-        for (final row in await server.pull(0, 100))
-          if (row.table == 'tasks') row.data!['title']: row.data!,
-      };
-      expect(rows['All day']!['due_at'], '2026-03-29');
-      expect(rows['All day'], isNot(contains('due_day')));
-      expect(rows['Timed']!['due_at'], instant);
-      expect(Book.taskOf(rows['All day']!).dueDate, march);
-      expect(Book.taskOf(rows['Timed']!).dueAt, instant);
-      expect(Book.dataOf(allDay, 'list')['due_at'], '2026-03-29');
-      final received = await (await b.database).query(
-        'tasks',
-        orderBy: 'title',
-      );
-      expect(received.first['due_day'], '2026-03-29');
-      expect(received.first['due_at'], isNull);
-      expect(received.last['due_day'], isNull);
-      expect(received.last['due_at'], instant);
+    final rows = {
+      for (final row in await server.pull(0, 100))
+        if (row.table == 'tasks') row.data!['title']: row.data!,
+    };
+    expect(rows['All day']!['due_at'], '2026-03-29');
+    expect(rows['All day'], isNot(contains('due_day')));
+    expect(rows['Timed']!['due_at'], instant);
+    final received = await (await b.database).query('tasks', orderBy: 'title');
+    expect(received.first['due_day'], '2026-03-29');
+    expect(received.first['due_at'], isNull);
+    expect(received.last['due_day'], isNull);
+    expect(received.last['due_at'], instant);
 
-      // Time and day stay coupled when the revision protocol edits an
-      // existing task, and the receiving device clears its previous due type.
-      await a.update(allDay.copyWith(dueAt: instant, hasTime: true));
-      await sender.run();
-      await receiver.run();
-      final changed = (await b.getTasks()).singleWhere(
-        (t) => t.title == 'All day',
-      );
-      expect(changed.dueAt, instant);
-      expect(changed.dueDate, isNull);
-      expect(server.receivedEdits.single.toWire()['fields'], {
-        'due_at': instant,
-        'has_time': 1,
-      });
-      await a.update(allDay.copyWith(dueDate: march));
-      await sender.run();
-      await receiver.run();
-      final reDated = (await b.getTasks()).singleWhere(
-        (t) => t.title == 'All day',
-      );
-      expect(reDated.dueDate, march);
-      expect(reDated.toMap()['due_at'], isNull);
-      expect(sender.error.value, isNull);
-      expect(receiver.error.value, isNull);
-    },
-  );
+    // Time and day stay coupled when the revision protocol edits an
+    // existing task, and the receiving device clears its previous due type.
+    await a.update(allDay.copyWith(dueAt: instant, hasTime: true));
+    await sender.run();
+    await receiver.run();
+    final changed = (await b.getTasks()).singleWhere(
+      (t) => t.title == 'All day',
+    );
+    expect(changed.dueAt, instant);
+    expect(changed.dueDate, isNull);
+    expect(server.receivedEdits.single.toWire()['fields'], {
+      'due_at': instant,
+      'has_time': 1,
+    });
+    await a.update(allDay.copyWith(dueDate: march));
+    await sender.run();
+    await receiver.run();
+    final reDated = (await b.getTasks()).singleWhere(
+      (t) => t.title == 'All day',
+    );
+    expect(reDated.dueDate, march);
+    expect(reDated.toMap()['due_at'], isNull);
+    expect(sender.error.value, isNull);
+    expect(receiver.error.value, isNull);
+  });
 
   test(
     'legacy numeric arrivals use the current date and invalid dates quarantine',
@@ -615,106 +568,93 @@ void main() {
     },
   );
 
-  test(
-    'legacy timestamp rows pull and read through MCP with their original meaning',
-    () async {
-      final db = AppDatabase.named('civil_legacy_timestamps.db');
-      addTearDown(db.close);
-      final server = FakeServer(revisioned: true);
-      final store = SyncStore(db);
-      final sync = Sync(store, server: server);
-      final visibleDay = CivilDate.of(
-        DateTime.utc(2026, 12, 19, 0, 30).toLocal(),
-      );
-      final cases = <(String, int, String, Object?)>[
-        (
-          'UTC instant',
-          1,
-          '2026-12-19T15:00:00Z',
-          DateTime.utc(2026, 12, 19, 15).millisecondsSinceEpoch,
+  test('legacy timestamp rows pull with their original meaning', () async {
+    final db = AppDatabase.named('civil_legacy_timestamps.db');
+    addTearDown(db.close);
+    final server = FakeServer(revisioned: true);
+    final store = SyncStore(db);
+    final sync = Sync(store, server: server);
+    final visibleDay = CivilDate.of(
+      DateTime.utc(2026, 12, 19, 0, 30).toLocal(),
+    );
+    final cases = <(String, int, String, Object?)>[
+      (
+        'UTC instant',
+        1,
+        '2026-12-19T15:00:00Z',
+        DateTime.utc(2026, 12, 19, 15).millisecondsSinceEpoch,
+      ),
+      (
+        'Offset instant',
+        1,
+        '2026-12-19T00:30:00+02:00',
+        DateTime.utc(2026, 12, 18, 22, 30).millisecondsSinceEpoch,
+      ),
+      (
+        'Unzoned instant',
+        1,
+        '2026-12-19T15:00:00',
+        DateTime(2026, 12, 19, 15).millisecondsSinceEpoch,
+      ),
+      (
+        'Timed date from the old wire',
+        1,
+        '2026-12-19',
+        DateTime(2026, 12, 19).millisecondsSinceEpoch,
+      ),
+      (
+        'Old all-day timestamp',
+        0,
+        '2026-12-19T00:30:00Z',
+        visibleDay.toString(),
+      ),
+      ('Skipped bare date', 0, '2011-12-30', '2011-12-30'),
+      ('Malformed instant', 1, '2026-12-19Tbad', null),
+      ('Invalid civil day', 0, '2026-02-29', null),
+    ];
+    await sync.run();
+    await server.push([
+      for (final (index, entry) in cases.indexed)
+        SyncRow(
+          table: 'tasks',
+          uuid:
+              '10000000-0000-4000-8000-${(index + 1).toString().padLeft(12, '0')}',
+          updatedAt: index + 1,
+          data: {
+            'title': entry.$1,
+            'created_at': 0,
+            'has_time': entry.$2,
+            'due_at': entry.$3,
+            'list_uuid': AppDatabase.defaultListUuid,
+          },
         ),
-        (
-          'Offset instant',
-          1,
-          '2026-12-19T00:30:00+02:00',
-          DateTime.utc(2026, 12, 18, 22, 30).millisecondsSinceEpoch,
-        ),
-        (
-          'Unzoned instant',
-          1,
-          '2026-12-19T15:00:00',
-          DateTime(2026, 12, 19, 15).millisecondsSinceEpoch,
-        ),
-        (
-          'Timed date from the old wire',
-          1,
-          '2026-12-19',
-          DateTime(2026, 12, 19).millisecondsSinceEpoch,
-        ),
-        (
-          'Old all-day timestamp',
-          0,
-          '2026-12-19T00:30:00Z',
-          visibleDay.toString(),
-        ),
-        ('Skipped bare date', 0, '2011-12-30', '2011-12-30'),
-        ('Malformed instant', 1, '2026-12-19Tbad', null),
-        ('Invalid civil day', 0, '2026-02-29', null),
-      ];
-      await sync.run();
-      await server.push([
-        for (final (index, entry) in cases.indexed)
-          SyncRow(
-            table: 'tasks',
-            uuid:
-                '10000000-0000-4000-8000-${(index + 1).toString().padLeft(12, '0')}',
-            updatedAt: index + 1,
-            data: {
-              'title': entry.$1,
-              'created_at': 0,
-              'has_time': entry.$2,
-              'due_at': entry.$3,
-              'list_uuid': AppDatabase.defaultListUuid,
-            },
-          ),
-      ]);
-      await sync.run();
-      expect(
-        sync.error.value,
-        isA<SyncPartial>().having((e) => e.rejected, 'count', 2),
-      );
+    ]);
+    await sync.run();
+    expect(
+      sync.error.value,
+      isA<SyncPartial>().having((e) => e.rejected, 'count', 2),
+    );
 
-      final local = {for (final task in await db.getTasks()) task.title: task};
-      final caldo = Caldo(FakeRemote(server));
-      await caldo.refresh();
-      final remote = {
-        for (final held in caldo.book.tasks) held.task.title: held.task,
-      };
-      for (final (title, hasTime, _, expected) in cases) {
-        final shown = remote[title]!;
-        if (expected == null) {
-          expect(local, isNot(contains(title)));
-          expect(shown.due, isNull);
-          continue;
-        }
-        final saved = local[title]!;
-        expect(saved.toMap()[hasTime == 1 ? 'due_at' : 'due_day'], expected);
-        expect(saved.toMap()[hasTime == 1 ? 'due_day' : 'due_at'], isNull);
-        final mcpWire = Book.dataOf(shown, AppDatabase.defaultListUuid);
-        expect(mcpWire['due_at'], expected);
-        expect(mcpWire, isNot(contains('due_day')));
-        await db.update(saved.copyWith(notes: 'Updated locally'));
+    final local = {for (final task in await db.getTasks()) task.title: task};
+    for (final (title, hasTime, _, expected) in cases) {
+      if (expected == null) {
+        expect(local, isNot(contains(title)));
+        continue;
       }
-      final outgoing = {
-        for (final row in (await store.outgoingPage(200)).rows)
-          if (row.table == 'tasks') row.data!['title']: row.data!,
-      };
-      for (final (title, _, _, expected) in cases.where((r) => r.$4 != null)) {
-        expect(outgoing[title]!['due_at'], expected);
-        expect(outgoing[title], isNot(contains('due_day')));
-      }
-    },
-  );
+      final saved = local[title]!;
+      expect(saved.toMap()[hasTime == 1 ? 'due_at' : 'due_day'], expected);
+      expect(saved.toMap()[hasTime == 1 ? 'due_day' : 'due_at'], isNull);
+      await db.update(saved.copyWith(notes: 'Updated locally'));
+    }
+    final outgoing = {
+      for (final row in (await store.outgoingPage(200)).rows)
+        if (row.table == 'tasks') row.data!['title']: row.data!,
+    };
+    for (final (title, _, _, expected) in cases.where((r) => r.$4 != null)) {
+      expect(outgoing[title]!['due_at'], expected);
+      expect(outgoing[title], isNot(contains('due_day')));
+    }
+  });
 
   test(
     'backups preserve civil dates and restore numeric legacy dates',

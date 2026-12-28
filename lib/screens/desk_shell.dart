@@ -17,7 +17,7 @@ import 'task_edit_screen.dart';
 const deskSidebarKey = Key('desk-sidebar');
 const deskFormKey = Key('desk-form');
 
-/// Open above the project column, so the list, split and draft stay put.
+/// The sidebar overlays the page so an open form stays put.
 class DeskSidebar extends DimmedPopupRoute<int> {
   final Set<AppScreen> hidden;
   final int index;

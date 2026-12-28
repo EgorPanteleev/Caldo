@@ -5,17 +5,17 @@ import 'package:flutter/foundation.dart';
 import '../data/holidays.dart';
 import '../db/database.dart';
 import '../models/special_day.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../models/task.dart';
 import '../models/task_agenda.dart';
-import 'package:caldo_worker/models/task_agenda_projection.dart';
+import '../models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../models/task_move.dart';
 import '../services/background.dart';
 import '../services/task_effects.dart';
-import 'package:caldo_worker/utils/days.dart';
+import '../utils/days.dart';
 import 'settings_provider.dart';
 
-export 'package:caldo_worker/utils/days.dart';
+export '../utils/days.dart';
 
 /// Owns the user's lists and the dated tasks backing the calendar and the
 /// agenda, exposing CRUD to the UI.
@@ -788,22 +788,6 @@ class TaskProvider extends ChangeNotifier {
     } else {
       await _db.reopenAll(changing, now);
     }
-    rearranging.value++;
-    await _reloadAll();
-  }
-
-  /// Marks each of [sent] with what it was sent to and puts it in
-  /// progress, as the board says of a task an agent is working on: a done
-  /// one is opened again, one in progress already keeps its start. Those
-  /// [later] wait for their day as they are, until their worker takes them
-  /// up. Either way each waits ([AgentState.waiting]) until its worker
-  /// says otherwise: a computer that is off has not begun.
-  Future<void> sentToAgents(
-    Map<Task, String> sent, {
-    Set<Task> later = const {},
-  }) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await _db.assignAgents(sent, later, now);
     rearranging.value++;
     await _reloadAll();
   }

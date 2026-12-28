@@ -12,7 +12,6 @@ import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:caldo_worker/models/task.dart';
 import '../theme/effect_settings.dart';
 import '../theme/look.dart';
 import '../theme/tweaks.dart';
@@ -20,11 +19,8 @@ import '../utils/platform.dart';
 import '../widgets/perf_hud.dart';
 import '../widgets/keys_carry.dart';
 import '../widgets/quick_add_bar.dart';
-import 'attachments.dart';
-import 'desktop.dart';
 
-/// One capture in the Android cache. Keep this identity through the picker
-/// even if another recording finishes while the user is choosing a chat.
+/// One capture and its matching log in the Android cache.
 class SavedRecording {
   final String video;
   final String? log;
@@ -35,10 +31,6 @@ class SavedRecording {
 
   String get name => path.basenameWithoutExtension(video);
   List<String> get files => [video, ?log];
-
-  Future<({List<Attachment> attached, List<String> tooBig})> attachments({
-    required int limit,
-  }) => Desktop.attach(files, into: Attachments.instance.dir, limit: limit);
 
   Future<bool> share() async {
     try {
@@ -208,17 +200,6 @@ class Recording {
   /// Notes a moment in the log, for "it went wrong here".
   void mark() => _write('mark');
 
-  /// What follows a recording stopped from within the app: the app's
-  /// choice of where to send it (`sendRecording`), set in `main`; the
-  /// share sheet while unset.
-  Future<void> Function(SavedRecording)? onKept;
-
-  /// The words a recording goes to an agent with, for the user to say
-  /// what went wrong after.
-  static const sentWith =
-      'A recording of Caldo from Settings › Debug: the video and its log '
-      '(tool/recording.py reads them). ';
-
   Future<void> _heard(MethodCall call) async {
     if (call.method == 'stopped') await _close(call.arguments as String?);
   }
@@ -373,11 +354,7 @@ class Recording {
     // from over another app.
     if (saved != null &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      if (onKept case final send?) {
-        await send(saved);
-      } else {
-        await saved.share();
-      }
+      await saved.share();
     }
   }
 

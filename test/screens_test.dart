@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/special_day.dart';
-import 'package:caldo_worker/models/task.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/models/task_move.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/providers/vault_provider.dart';
 import 'package:caldo/screens/board_screen.dart';
-import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/tasks_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/home_screen.dart';
@@ -19,7 +18,6 @@ import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/screens/vault_screen.dart';
 import 'package:caldo/services/account.dart';
-import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/sealing.dart';
 import 'package:caldo/services/sync.dart';
 import 'package:caldo/settings/settings_preferences.dart';
@@ -37,7 +35,6 @@ import 'package:caldo/widgets/date_time_pickers.dart';
 import 'package:caldo/widgets/form_actions.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
-import 'package:caldo/widgets/gallery_placeholder.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/put_off.dart';
@@ -1529,8 +1526,11 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text('No preset on the clipboard'), findsOneWidget);
+    // Let the first notice leave before checking the next one.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
-    // Copied from its menu, as text an agent can read.
+    // Copy from the preset menu.
     await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
@@ -1538,6 +1538,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
+    expect(find.text('Copied'), findsOneWidget);
     expect(clipboard, contains('"name": "Round"'));
 
     // Pasted back under another name, it is kept beside the first.
@@ -1686,164 +1687,6 @@ void main() {
     expect(settings.baseLook, Look.defaults);
   });
 
-  testWidgets('Appearance saves and resets a custom subchat connector colour', (
-    tester,
-  ) async {
-    addTearDown(() => Look.current = Look.defaults);
-    await pumpScreen(tester, const SettingsScreen(), size: narrow);
-    final settings = tester
-        .element(find.byType(SettingsScreen))
-        .read<SettingsProvider>();
-    await tester.tap(find.text('Appearance'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Surfaces'));
-    await tester.pumpAndSettle();
-    final connectors = find.text('Subchat connectors');
-    await tester.scrollUntilVisible(
-      connectors,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(connectors);
-    await tester.pumpAndSettle();
-    await tester.tap(connectors);
-    await tester.pumpAndSettle();
-    expect(find.text('Project colour'), findsNWidgets(2));
-
-    await tester.tap(find.text('Colour'));
-    await tester.pumpAndSettle();
-    final shade = find.byKey(shadeSquareKey);
-    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
-    await tester.pumpAndSettle();
-    expect(find.text('#000000'), findsOneWidget);
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.text('#000000'), findsOneWidget);
-
-    final saved = (await tester.runAsync(SettingsProvider.exported))!;
-    final reloaded = Look.fromStorage(saved['app_look']);
-    expect(
-      reloaded.colourOf(Surface.subchatLines, Brightness.dark),
-      const Color(0xFF000000),
-    );
-    expect(reloaded.colourOf(Surface.subchatLines, Brightness.light), isNull);
-
-    await tester.tap(find.text('Back to default'));
-    await tester.pumpAndSettle();
-    expect(
-      settings.look.colourOf(Surface.subchatLines, Brightness.dark),
-      isNull,
-    );
-    expect(find.text('Project colour'), findsNWidgets(2));
-  });
-
-  testWidgets('Reply icon and circle preview, save and reset independently', (
-    tester,
-  ) async {
-    addTearDown(() => Look.current = Look.defaults);
-    await pumpScreen(tester, const SettingsScreen(), size: narrow);
-    Future<void> tap(String label) async {
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> pick(String hex) async {
-      await tap('Colour');
-      await tester.enterText(find.byType(TextField), hex);
-      await tester.pumpAndSettle();
-      await tap('Save');
-    }
-
-    await tap('Appearance');
-    await tap('Surfaces');
-    await tester.scrollUntilVisible(
-      find.text('Reply icon'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(find.text('Reply icon'));
-    await tester.pumpAndSettle();
-    await tap('Reply icon');
-    Color? arrow() =>
-        tester.widget<Icon>(find.byIcon(Icons.reply_rounded)).color;
-    expect(arrow(), Colors.white);
-    await tap('Reply circle');
-    await pick('#FFFFFF');
-    expect(arrow(), ListStyle.markOn(Colors.white));
-    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
-    await tester.pumpAndSettle();
-    await pick('#173E75');
-    const ink = Color(0xFF173E75);
-    expect(arrow(), ink);
-    final saved = (await tester.runAsync(SettingsProvider.exported))!;
-    final look = Look.fromStorage(saved['app_look']);
-    expect(look.colourOf(Surface.replyIcon, Brightness.dark), ink);
-    expect(look.colourOf(Surface.replyCircle, Brightness.dark), Colors.white);
-    expect(look.colourOf(Surface.replyIcon, Brightness.light), isNull);
-    expect(look.colourOf(Surface.replyCircle, Brightness.light), isNull);
-
-    await tap('Reply circle');
-    await tap('Back to default');
-    expect(arrow(), ink);
-    expect(Look.current.colourOf(Surface.replyCircle, Brightness.dark), isNull);
-    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
-    await tester.pumpAndSettle();
-    await tap('Back to default');
-    expect(arrow(), Colors.white);
-    expect(Look.current.colourOf(Surface.replyIcon, Brightness.dark), isNull);
-  });
-
-  testWidgets('Appearance previews, saves and resets Gallery placeholders', (
-    tester,
-  ) async {
-    addTearDown(() => Look.current = Look.defaults);
-    await pumpScreen(tester, const SettingsScreen(), size: narrow);
-    final settings = tester
-        .element(find.byType(SettingsScreen))
-        .read<SettingsProvider>();
-    for (final name in ['Appearance', 'Surfaces']) {
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
-    }
-    final row = find.text('Gallery placeholders');
-    await tester.scrollUntilVisible(
-      row,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    final sample = find.byType(GalleryPlaceholder);
-    final built = tester.widget<GalleryPlaceholder>(sample).colour;
-
-    await tester.tap(find.text('Colour'));
-    await tester.pumpAndSettle();
-    final shade = find.byKey(shadeSquareKey);
-    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<GalleryPlaceholder>(sample).colour, isNot(built));
-
-    final opacity = find.byType(Slider);
-    await tester.tapAt(tester.getCenter(opacity));
-    await tester.pumpAndSettle();
-    final saved = (await tester.runAsync(SettingsProvider.exported))!;
-    final reloaded = Look.fromStorage(saved['app_look']);
-    const surface = Surface.galleryPlaceholders;
-    final colour = reloaded.colourOf(surface, Brightness.dark)!;
-    expect(ListStyle.idOf(colour), '#000000');
-    expect(colour.a, closeTo(0.5, 0.05));
-    expect(reloaded.colourOf(surface, Brightness.light), isNull);
-
-    await tester.tap(find.text('Back to default'));
-    await tester.pumpAndSettle();
-    expect(settings.look.colourOf(surface, Brightness.dark), isNull);
-    expect(tester.widget<GalleryPlaceholder>(sample).colour, built);
-  });
-
   testWidgets('Appearance previews, saves and resets selected tab icons', (
     tester,
   ) async {
@@ -1906,7 +1749,6 @@ void main() {
     (Surface.islands, 1),
     (Surface.islandSelection, 1),
     (Surface.dayViewSelection, 2),
-    (Surface.chatIslands, 3),
   ]) {
     testWidgets('Appearance previews, saves and resets ${surface.name}', (
       tester,
@@ -1923,10 +1765,14 @@ void main() {
       final buttons = surface == Surface.buttons;
       final selection = surface == Surface.islandSelection;
       final dayView = surface == Surface.dayViewSelection;
-      final islands = !buttons && !dayView;
       final s = S.forCode('en');
       final row = find.text(
-        islands ? 'Islands' : (dayView ? Surface.pills : surface).label(s),
+        (selection
+                ? Surface.islands
+                : dayView
+                ? Surface.pills
+                : surface)
+            .label(s),
       );
       await tester.scrollUntilVisible(
         row,
@@ -1937,18 +1783,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
-      if (islands) {
-        expect(
-          tester
-              .widgetList<SettingsRow>(find.byType(SettingsRow))
-              .map((r) => r.title),
-          ['Common islands', 'In-chat islands'],
-        );
-        await tester.tap(
-          find.text((selection ? Surface.islands : surface).label(s)),
-        );
-        await tester.pumpAndSettle();
-      }
       if (dayView) {
         expect(find.byIcon(Icons.view_agenda_outlined), findsWidgets);
         expect(find.byTooltip('Hours'), findsOneWidget);
@@ -2013,7 +1847,6 @@ void main() {
         Surface.chips,
         Surface.islands,
         Surface.islandSelection,
-        Surface.chatIslands,
       ]) {
         if (other != surface) {
           expect(reloaded.colourOf(other, Brightness.dark), isNull);
@@ -2070,7 +1903,6 @@ void main() {
       'POP-UPS',
       'CONTROLS',
       'CONTENT',
-      'CHAT',
       'COLOURS ONLY',
     ]) {
       await tester.scrollUntilVisible(
@@ -2078,7 +1910,6 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Common islands'), findsNothing);
       expect(find.text('In-chat islands'), findsNothing);
       expect(find.text('Chat list islands'), findsNothing);
     }
@@ -2087,7 +1918,7 @@ void main() {
     // overflow in any of them fails.
     final shows = {
       Surface.bar: s.lookSampleTask,
-      Surface.sidebar: s.agents,
+      Surface.sidebar: s.calendar,
       Surface.popups: s.save,
       Surface.dim: s.cancel,
       Surface.menus: s.moveToDay,
@@ -2097,14 +1928,8 @@ void main() {
       Surface.buttons: s.save,
       Surface.pills: s.today,
       Surface.actionBars: s.lookSampleDone,
-      Surface.messageBar: s.chatMessage,
-      Surface.sendButton: s.chatMessage,
-      Surface.replyIcon: s.lookSampleTask,
-      Surface.usageLimit: s.chatLimitTitle,
-      Surface.panel: s.agents,
+      Surface.panel: s.vault,
       Surface.calendar: '18',
-      Surface.bubble: 'lib/main.dart',
-      Surface.chatCards: 'lib/main.dart',
       Surface.faint: s.searchHint,
       Surface.signals: s.overdue,
     };
@@ -2116,14 +1941,9 @@ void main() {
     await tester.pumpAndSettle();
     // In the order they are listed, so each is found scrolling down.
     for (final surface in Surface.values.where(
-      (s) =>
-          s != Surface.islandSelection &&
-          s != Surface.dayViewSelection &&
-          s != Surface.replyCircle &&
-          s != Surface.chatIslands,
+      (s) => s != Surface.islandSelection && s != Surface.dayViewSelection,
     )) {
-      final islands = surface == Surface.islands;
-      final row = find.text(islands ? 'Islands' : surface.label(s));
+      final row = find.text(surface.label(s));
       await tester.scrollUntilVisible(
         row,
         200,
@@ -2131,27 +1951,17 @@ void main() {
       );
       await tester.tap(row);
       await tester.pumpAndSettle();
-      if (islands) {
-        await tester.tap(find.text('Common islands'));
-        await tester.pumpAndSettle();
-      }
       if (shows[surface] case final words?) {
         expect(find.text(words), findsWidgets, reason: surface.name);
       }
       if (surface == Surface.panel) {
         expect(find.byType(Divider), findsNothing);
       }
-      if (surface.group == SurfaceGroup.chat ||
-          surface == Surface.buttons ||
-          surface == Surface.pills) {
+      if (surface == Surface.buttons || surface == Surface.pills) {
         expect(find.text('Colour').hitTestable(), findsOneWidget);
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await tester.pumpAndSettle();
-      if (islands) {
-        tester.state<NavigatorState>(find.byType(Navigator).last).pop();
-        await tester.pumpAndSettle();
-      }
     }
   });
 
@@ -3464,10 +3274,7 @@ void main() {
     });
     // An agent answered while the form was open: the notes and its state
     // changed under it.
-    provider.stored = ship!.copyWith(
-      notes: 'The answer',
-      agentState: AgentState.review,
-    );
+    provider.stored = ship!.copyWith(notes: 'The answer', agentState: 'review');
     tester.view.physicalSize = narrow;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -3502,7 +3309,7 @@ void main() {
     final saved = provider.updated!;
     expect(saved.title, 'Ship it');
     expect(saved.notes, 'The answer');
-    expect(saved.agentState, AgentState.review);
+    expect(saved.agentState, 'review');
     expect(saved.dueAt, ship!.dueAt);
   });
 
@@ -3561,10 +3368,7 @@ void main() {
     await expectLater(save(), throwsStateError);
     expect(find.byType(TaskEditScreen), findsOneWidget);
     provider.failUpdate = false;
-    provider.stored = shown.copyWith(
-      notes: 'The answer',
-      agentState: AgentState.review,
-    );
+    provider.stored = shown.copyWith(notes: 'The answer', agentState: 'review');
     await tester.scrollUntilVisible(find.text('Save'), 100, scrollable: form);
     await tester.ensureVisible(find.text('Save'));
     await tester.pumpAndSettle();
@@ -3574,7 +3378,7 @@ void main() {
     final saved = provider.updated!;
     expect(saved.title, 'Ship it');
     expect(saved.notes, 'The answer');
-    expect(saved.agentState, AgentState.review);
+    expect(saved.agentState, 'review');
     expect(saved.hasTime, isTrue);
     expect(saved.dueDate, isNull);
     expect(saved.due, DateTime(day.year, day.month, day.day, 15));
@@ -4270,17 +4074,17 @@ void main() {
       expect(tester.getRect(selection), rectMoreOrLessEquals(tab.deflate(4.5)));
     }
 
-    expectTab(0, 5);
+    expectTab(0, 4);
     final settings = tester.element(bar).read<SettingsProvider>();
     await tester.runAsync(
       () => settings.update(hiddenScreens: {AppScreen.vault}),
     );
     await tester.pumpAndSettle();
-    expectTab(0, 4);
+    expectTab(0, 3);
     // The part of the last tab beyond its highlight still takes taps.
     await tester.tapAt(pill.centerRight - const Offset(2, 0));
     await tester.pumpAndSettle();
-    expectTab(3, 4);
+    expectTab(2, 3);
     expect(find.byType(SettingsScreen), findsOneWidget);
     await drainDatabase(tester);
   });
@@ -4294,6 +4098,7 @@ void main() {
     expect(find.text('Calendar'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Lists'), findsNothing);
+    expect(find.text('Agents'), findsNothing);
 
     await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();
@@ -4725,105 +4530,8 @@ void main() {
     await drainDatabase(tester);
   });
 
-  testWidgets('the Agents list runs behind the Android gesture bar', (
-    tester,
-  ) async {
-    tester.view.viewPadding = const FakeViewPadding(bottom: 72);
-    tester.view.padding = const FakeViewPadding(bottom: 72);
-    final agents = Agents.instance
-      ..signedInForTest = true
-      ..workers = [
-        AgentWorker(
-          id: 'gesture-bar-worker',
-          name: 'Desk',
-          seenAt: DateTime.now(),
-          dirs: const [],
-          agents: const [],
-        ),
-      ]
-      ..chats = [
-        Chat(
-          id: 'gesture-bar-chat',
-          workerId: 'gesture-bar-worker',
-          title: 'Gesture bar chat',
-          agent: 'claude',
-          state: ChatState.finished,
-          updatedAt: DateTime.now(),
-        ),
-      ];
-    addTearDown(() {
-      agents
-        ..signedInForTest = null
-        ..workers = const []
-        ..chats = const [];
-    });
-    await pumpScreen(tester, const HomeScreen(start: AppScreen.agents));
-    final list = find.descendant(
-      of: find.byType(AgentsScreen),
-      matching: find.byWidgetPredicate((w) => w is ListView),
-    );
-    final bottom = tester.getRect(find.byType(HomeScreen)).bottom;
-    expect(tester.getRect(list).bottom, bottom);
-    expect(
-      tester.widget<ListView>(list).padding,
-      isA<EdgeInsets>().having(
-        (padding) => padding.bottom,
-        'bottom',
-        BarRoom.room + 24 + 16,
-      ),
-    );
-    expect(tester.getRect(find.byKey(tabBarKey)).bottom, lessThan(bottom - 24));
-    await drainDatabase(tester);
-  });
-
-  testWidgets('a dismissed keyboard gives the Agents tabs and plus back', (
-    tester,
-  ) async {
-    final agents = Agents.instance
-      ..signedInForTest = true
-      ..workers = [
-        AgentWorker(
-          id: 'keyboard-worker',
-          name: 'Desk',
-          seenAt: DateTime.now(),
-          dirs: const [],
-          agents: const [AgentKind(id: 'codex', label: 'Codex')],
-        ),
-      ];
-    addTearDown(() {
-      KeyboardGap.instance.forget();
-      agents
-        ..signedInForTest = null
-        ..workers = const [];
-    });
-    await pumpScreen(tester, const HomeScreen(start: AppScreen.agents));
-    await tester.pump(const Duration(milliseconds: 250));
-    final tabs = find.byKey(tabBarKey).hitTestable();
-    final plus = find.byKey(barAddKey).hitTestable();
-    expect(tabs, findsOneWidget);
-    expect(plus, findsOneWidget);
-
-    tester.view.viewInsets = const FakeViewPadding(bottom: 720);
-    await tester.pump();
-    expect(tabs, findsNothing);
-    expect(plus, findsNothing);
-
-    KeyboardGap.instance.take({
-      'visible': false,
-      'sliding': false,
-      'reach': 0,
-      'ime': 0,
-      'below': 0,
-      'nav': 24,
-    });
-    await tester.pump();
-    expect(tabs, findsOneWidget);
-    expect(plus, findsOneWidget);
-    await drainDatabase(tester);
-  });
-
   for (final screen in [
-    ...AppScreen.values.where((screen) => screen != AppScreen.agents),
+    ...AppScreen.values,
     null, // Settings is always shown and cannot be the start screen.
   ]) {
     testWidgets('${screen?.name ?? 'settings'} extends into the gesture area', (

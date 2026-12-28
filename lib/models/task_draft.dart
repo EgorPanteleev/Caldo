@@ -1,5 +1,5 @@
-import 'package:caldo_worker/utils/days.dart';
-import 'package:caldo_worker/models/task.dart';
+import '../utils/days.dart';
+import 'task.dart';
 
 /// The editable fields shared by the task form and quick add. The caller
 /// resolves the destination group and reads the current task before saving.
@@ -16,7 +16,6 @@ class TaskDraft {
   final List<Subtask> subtasks;
   final List<Attachment> attachments;
   final int? remindBefore;
-  final String? claude;
 
   TaskDraft({
     required this.listId,
@@ -31,7 +30,6 @@ class TaskDraft {
     Iterable<Subtask> subtasks = const [],
     List<Attachment> attachments = const [],
     this.remindBefore,
-    this.claude,
   }) : notes = notes.trim(),
        subtasks = _cleanSteps(subtasks),
        attachments = List.of(attachments);
@@ -68,7 +66,6 @@ class TaskDraft {
     attachments: attachments,
     remindBefore: remindBefore,
     duration: _hasTime ? duration : null,
-    claude: claude,
     parentId: parentId,
   );
 
@@ -108,7 +105,6 @@ class TaskDraft {
           )
         : null;
     final style = kept(styleId, original.styleId, current.styleId);
-    final model = kept(claude, original.claude, current.claude);
     // Snoozes belong to the previous reminder and sort positions to the
     // previous day.
     final reminderMoved = dueMoved || remindBefore != original.remindBefore;
@@ -148,8 +144,6 @@ class TaskDraft {
       clearSortOrder: dayMoved,
       duration: length,
       clearDuration: length == null,
-      claude: model,
-      clearClaude: model == null,
     );
   }
 }
