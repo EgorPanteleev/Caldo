@@ -1153,6 +1153,107 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
 
+    for (final wide in [false, true]) {
+      testWidgets(
+        'message search opens the exact hit and keeps the query (wide $wide)',
+        (tester) async {
+          final s = S.forCode('en');
+          final chat = {
+            'id': 'match',
+            'agent': 'codex',
+            'mode': 'chat',
+            'state': 'ended',
+            'title': 'Groceries',
+            'updated_at': '2026-11-25T10:00:00Z',
+          };
+          final items = [
+            for (var i = 0; i < 80; i++)
+              ChatItem(
+                id: 'm$i',
+                seq: i,
+                kind: i.isEven ? 'user' : 'text',
+                body: {'text': i == 12 ? 'Remember Lemons' : 'Message $i'},
+              ),
+          ];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                final query = request.url.queryParameters;
+                return http.Response(
+                  jsonEncode(switch (request.url.pathSegments.last) {
+                    'chat_items' when query['body->>text'] != null => [
+                      {
+                        'id': 'm12',
+                        'seq': 12,
+                        'kind': 'user',
+                        'body': items[12].body,
+                        'chats': chat,
+                        'at': '2026-11-25T10:00:00Z',
+                      },
+                    ],
+                    'chats' => [chat],
+                    _ => [],
+                  }),
+                  200,
+                  request: request,
+                  headers: {'content-type': 'application/json'},
+                );
+              }),
+            ),
+          ))!;
+          final agents = Agents.instance
+            ..loaded = true
+            ..signedInForTest = true
+            ..chats = [Chat.fromJson(chat)]
+            ..talksForTest = (id) => TalkFeed.held(id, items);
+          addTearDown(() async {
+            agents
+              ..loaded = false
+              ..clientForTest = null
+              ..signedInForTest = null
+              ..talksForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+          await pump(tester, 'en', const AgentsScreen(), wide: wide);
+          agents.clientForTest = client;
+          await tester.tap(find.byTooltip(s.searchChats));
+          await tester.pumpAndSettle();
+          final field = find.widgetWithText(TextField, s.searchChats);
+          await tester.enterText(field, 'leMON');
+          await tester.pumpAndSettle();
+          expect(find.text(s.messageResults), findsOneWidget);
+          await tester.tap(
+            find.text('Remember Lemons', findRichText: true).first,
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<ChatScreen>(find.byType(ChatScreen)).paneRoot,
+            wide,
+          );
+          final target = find.byKey(const ValueKey('m12')).first;
+          expect(tester.getTopLeft(target).dy, inInclusiveRange(0, 250));
+          expect(find.byKey(const ValueKey('m79')), findsNothing);
+          if (!wide) {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+          }
+          expect(tester.widget<TextField>(field).controller!.text, 'leMON');
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(
+          wide ? TargetPlatform.linux : TargetPlatform.android,
+        ),
+      );
+    }
+
     testWidgets(
       'chat search includes folded matches and keeps project and selection scoped',
       (tester) async {

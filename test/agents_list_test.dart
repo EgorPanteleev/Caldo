@@ -224,6 +224,26 @@ void main() {
   });
 
   test(
+    'opening a message visits its older chat without paging the list',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      final search = agents.searchMessages('words', 'work', () {})!;
+      addTearDown(search.dispose);
+      expect(agents.chat('past009'), isNull);
+      final found = await agents.chatForMessage(search, 'past009');
+      expect(found?.id, 'past009');
+      expect(agents.chat('past009'), found);
+      expect(agents.chat('past010'), isNull);
+      await agents.load();
+      expect(agents.chat('past009'), isNotNull);
+      search.dispose();
+      expect(await agents.chatForMessage(search, 'past011'), isNull);
+    },
+  );
+
+  test(
     'the list prepares two live shells and shares their private channels',
     () async {
       latest = 2;

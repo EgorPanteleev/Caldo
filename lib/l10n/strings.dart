@@ -277,6 +277,8 @@ class S {
   // ---- Agents --------------------------------------------------------------
   String get agents => _word('agents');
   String get manageAgents => _word('manageAgents');
+  String get messageResults => _word('messageResults');
+  String get retryMessageSearch => _word('retryMessageSearch');
   String get searchChats => _word('searchChats');
   String get newChat => _word('newChat');
   String get offlineTask => _word('offlineTask');
