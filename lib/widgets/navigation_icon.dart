@@ -17,6 +17,7 @@ class NavigationIcon extends StatelessWidget {
     required this.selected,
     this.size = 22,
     this.animate = false,
+    this.sidebar = false,
     this.previewLook,
     this.builder,
   });
@@ -25,6 +26,7 @@ class NavigationIcon extends StatelessWidget {
   final bool selected;
   final double size;
   final bool animate;
+  final bool sidebar;
   final Look? previewLook;
 
   /// Builds the surrounding tab with the glyph's current colour.
@@ -36,17 +38,19 @@ class NavigationIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppTheme.of(context);
     final brightness = Theme.of(context).brightness;
-    (bool, Color?) appearance(Look look) => (
+    (bool, Color) appearance(Look look) => (
       look.fillSelectedTabIcons,
-      look.colourOf(Surface.selectedTabIcons, brightness),
+      sidebar
+          ? look.colourOf(Surface.selectedTabIcons, brightness) ?? palette.text
+          : look.colourIn(Surface.selectedTabIcons, palette, brightness),
     );
-    final (fills, customInk) = switch (previewLook) {
+    final (fills, activeInk) = switch (previewLook) {
       final look? => appearance(look),
-      null => context.select<SettingsProvider, (bool, Color?)>(
+      null => context.select<SettingsProvider, (bool, Color)>(
         (settings) => appearance(settings.look),
       ),
     };
-    final activeInk = customInk ?? palette.text;
+    final idleInk = sidebar ? palette.muted : palette.text;
     Widget glyph(bool filled, Color color) =>
         item.glyph?.call(filled, color) ??
         Icon(filled ? item.activeIcon : item.icon, color: color, size: size);
@@ -76,9 +80,9 @@ class NavigationIcon extends StatelessWidget {
 
     Widget tab(double fill) {
       final ink = switch (fill) {
-        0 => palette.muted,
+        0 => idleInk,
         1 => activeInk,
-        _ => Color.lerp(palette.muted, activeInk, fill)!,
+        _ => Color.lerp(idleInk, activeInk, fill)!,
       };
       final icon = SizedBox.square(
         dimension: size,

@@ -1893,10 +1893,7 @@ void main() {
     await tester.tap(find.text('Back to default'));
     await tester.pumpAndSettle();
     expect(sample().selected, isTrue);
-    expect(
-      sample().color,
-      AppTheme.of(tester.element(find.byType(TasksGlyph))).text,
-    );
+    expect(sample().color, const Color(0xFF35A7F6));
   });
 
   for (final (surface, sampleCount) in [
@@ -4237,8 +4234,49 @@ void main() {
         ),
       ),
     );
-    final decoration = (tabSurface.child as Container).decoration;
-    expect((decoration as BoxDecoration).border, isNull);
+    expect(tabSurface.rim, isNull);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('phone selection stays inset in each visible tab', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const HomeScreen(), size: narrow);
+    await tester.pumpAndSettle();
+    final bar = find.byKey(tabBarKey);
+    final selection = find.descendant(
+      of: bar,
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.selection,
+      ),
+    );
+    final phone = tester.getRect(find.byType(HomeScreen));
+    final pill = tester.getRect(bar);
+    expect(pill.width, closeTo(phone.width * 0.856, 0.01));
+    expect(pill.center.dx, closeTo(phone.center.dx, 0.01));
+    expect(
+      tester.getRect(find.byKey(barAddKey)).right,
+      closeTo(pill.right, 0.01),
+    );
+
+    void expectTab(int index, int count) {
+      final width = pill.width / count;
+      final tab = Rect.fromLTWH(pill.left + width * index, pill.top, width, 60);
+      expect(tester.getRect(selection), rectMoreOrLessEquals(tab.deflate(4.5)));
+    }
+
+    expectTab(0, 5);
+    final settings = tester.element(bar).read<SettingsProvider>();
+    await tester.runAsync(
+      () => settings.update(hiddenScreens: {AppScreen.vault}),
+    );
+    await tester.pumpAndSettle();
+    expectTab(0, 4);
+    // The part of the last tab beyond its highlight still takes taps.
+    await tester.tapAt(pill.centerRight - const Offset(2, 0));
+    await tester.pumpAndSettle();
+    expectTab(3, 4);
+    expect(find.byType(SettingsScreen), findsOneWidget);
     await drainDatabase(tester);
   });
 
@@ -4428,8 +4466,8 @@ void main() {
     final calendarLabel = inBar(find.text('Calendar'));
     Color? labelColour(Finder label) => tester.widget<Text>(label).style?.color;
 
-    expect(labelColour(tasksLabel), palette.text);
-    expect(labelColour(calendarLabel), palette.muted);
+    expect(labelColour(tasksLabel), const Color(0xFF35A7F6));
+    expect(labelColour(calendarLabel), palette.text);
 
     const colour = Color(0xFF64B5F6);
     await tester.runAsync(
@@ -4458,7 +4496,7 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    expect(labelColour(tasksLabel), palette.muted);
+    expect(labelColour(tasksLabel), palette.text);
     expect(labelColour(calendarLabel), colour);
     expect(tester.widget<CalendarGlyph>(calendar).color, colour);
     await drainDatabase(tester);
@@ -4832,7 +4870,7 @@ void main() {
     expect(field.bottom, greaterThanOrEqualTo(bar.bottom));
     // The plus is above the bar, not in its row.
     final plus = tester.getRect(find.byKey(barAddKey));
-    expect(bar.height, 62);
+    expect(bar.height, 60);
     expect(plus.size, const Size.square(56));
     expect(bar.top - plus.bottom, 14);
 
