@@ -553,27 +553,22 @@ void main() {
   });
 
   test('the tab bar selection is a surface of its own, on a pipeline too', () {
-    // As built, the grey it always was, whole, following the field.
     final p = AppPalette.dark;
-    expect(
-      Look.defaults.stockIn(Surface.selection, p, Brightness.dark),
-      Color.lerp(p.field, p.muted, 0.18),
-    );
-    const red = Color(0xFFCC2222);
+    final tint = const Color(0xFF2299EC).withValues(alpha: 0.1);
+    expect(Look.defaults.stockIn(Surface.selection, p, Brightness.dark), tint);
     expect(
       Look.defaults.stockIn(
-        Surface.selection,
-        p.copyWith(field: red),
-        Brightness.dark,
+        Surface.selectedTabIcons,
+        AppPalette.light,
+        Brightness.light,
       ),
-      Color.lerp(red, p.muted, 0.18),
+      const Color(0xFF0062AC),
     );
-    // A blur makes it a glass at the bar's 60%, its colour untouched.
     final glass = Look.defaults.withEffects(Surface.selection, [
       Effect(EffectKind.blur),
     ]);
     expect(glass.glassOf(Surface.selection), isTrue);
-    expect(glass.stockIn(Surface.selection, p, Brightness.dark).a, 0.6);
+    expect(glass.stockIn(Surface.selection, p, Brightness.dark), tint);
     expect(glass.colourOf(Surface.selection, Brightness.dark), isNull);
 
     // On the bar's pipeline it is drawn with the bar's run and colour,

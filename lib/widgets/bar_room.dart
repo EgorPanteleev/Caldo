@@ -41,18 +41,16 @@ class BarRoom extends InheritedWidget {
   });
 
   /// The bar's pill, and the room around it.
-  static const pill = 62.0;
+  static const pill = 60.0;
   static const plus = 56.0;
   static const plusGap = 10.0;
   static const above = 4.0;
   static const below = 8.0;
   static const side = 12.0;
 
-  /// The tabs stand further in than the field that takes their place:
-  /// measured off another app's bar the user pointed at, a pill about
-  /// nine tenths of the phone's width reads as a thing set on the screen,
-  /// where one 12 points from either edge read as a band across it.
-  static const tabsSide = 23.0;
+  /// Centre the tabs at the same fraction of the available phone width.
+  static const tabsWidth = 0.856;
+  static const selectionInset = 4.5;
 
   /// The rim round the tab bar, its plus, and the add field and its button
   /// ([AppPalette.rim], set on Surfaces' Outlines page).

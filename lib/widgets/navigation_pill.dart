@@ -83,14 +83,20 @@ class NavigationPill extends StatelessWidget {
                 // copy of the screen, not the shell's: it lies over the
                 // bar, and overlapping filters on one copy draw only one.
                 child: BackdropGroup(
-                  child: SurfaceBox(
-                    surface: vertical
-                        ? Surface.islandSelection
-                        : Surface.selection,
-                    radius: vertical
-                        ? Desk.sidebarRadius
-                        : BorderRadius.circular(BarRoom.pill / 2),
-                    child: const SizedBox.expand(),
+                  // Inset only the highlight. The full tab stays tappable.
+                  child: Padding(
+                    padding: vertical
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.all(BarRoom.selectionInset),
+                    child: SurfaceBox(
+                      surface: vertical
+                          ? Surface.islandSelection
+                          : Surface.selection,
+                      radius: vertical
+                          ? Desk.sidebarRadius
+                          : BorderRadius.circular(BarRoom.pill / 2),
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                 ),
               ),
@@ -103,6 +109,7 @@ class NavigationPill extends StatelessWidget {
                     key: ValueKey(item),
                     child: _Tab(
                       item: item,
+                      labelSize: (extent * 0.18).clamp(10.5, 12.5),
                       vertical: vertical,
                       selected: lit(page),
                       dot: overdue && late(page),
@@ -121,17 +128,6 @@ class NavigationPill extends StatelessWidget {
       return SizedBox(width: tile, height: tile * tabs.length, child: track);
     }
 
-    // Keep a seam of the bar's fill around the picked tab's pill.
-    const inset = 1.0;
-    final outline = BarRoom.tabOutline(p, Look.current);
-    final pill = Container(
-      padding: const EdgeInsets.all(inset),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(BarRoom.pill / 2),
-        border: outline == null ? null : Border.fromBorderSide(outline),
-      ),
-      child: track,
-    );
     // Solid as built; given a blur, it reads the shell's one copy of the
     // screen, as the plus and the screens' heads do.
     return sharingCopy(
@@ -141,7 +137,8 @@ class NavigationPill extends StatelessWidget {
         opaqueBackdrop: true,
         radius: BorderRadius.circular(BarRoom.pill / 2),
         colour: BarRoom.tint(p),
-        child: pill,
+        rim: BarRoom.tabOutline(p, Look.current),
+        child: track,
       ),
     );
   }
@@ -149,6 +146,7 @@ class NavigationPill extends StatelessWidget {
 
 class _Tab extends StatelessWidget {
   final ScreenItem item;
+  final double labelSize;
   final bool selected;
   final bool vertical;
 
@@ -159,6 +157,7 @@ class _Tab extends StatelessWidget {
 
   const _Tab({
     required this.item,
+    required this.labelSize,
     required this.selected,
     required this.vertical,
     required this.dot,
@@ -171,7 +170,8 @@ class _Tab extends StatelessWidget {
     final glyph = NavigationIcon(
       item: item,
       selected: selected,
-      size: 24,
+      size: vertical ? 24 : 26,
+      sidebar: vertical,
       animate: true,
       builder: (icon, color) {
         final marked = Stack(
@@ -198,18 +198,24 @@ class _Tab extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             marked,
-            const SizedBox(height: 3),
-            // Fit long names and large type in the space below the icon.
+            const SizedBox(height: 2),
+            // Keep the icons level even when a long name scales down.
             Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 11.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              child: SizedBox(
+                height:
+                    MediaQuery.textScalerOf(context).scale(labelSize) * 1.15,
+                width: double.infinity,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: labelSize,
+                      height: 1.15,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
@@ -240,7 +246,11 @@ class _Tab extends StatelessWidget {
                 onTap();
               },
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                // Leave room for the curve beside the ends of long labels.
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BarRoom.selectionInset + 5,
+                  vertical: BarRoom.selectionInset,
+                ),
                 child: glyph,
               ),
             ),

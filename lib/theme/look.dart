@@ -358,12 +358,13 @@ class Look {
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
   /// The islands and message bar use the shipped field colour as well.
-  /// The outline's unset colour follows the effective field and muted text,
-  /// and so does the picked tab's.
+  /// The outline's unset colour follows the effective field and muted text.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
     if (surface == Surface.outlines) return p.defaultRim;
-    if (surface == Surface.selection) {
-      return p.tabSelection.withValues(alpha: stockFillOf(surface));
+    if (surface == Surface.selectedTabIcons) {
+      return brightness == Brightness.dark
+          ? const Color(0xFF35A7F6)
+          : const Color(0xFF0062AC);
     }
     final from =
         surface.owns ||

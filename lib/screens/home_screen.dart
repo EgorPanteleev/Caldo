@@ -780,14 +780,17 @@ class _HomeScreenState extends State<HomeScreen>
               child: _WhileKeyboardDown(
                 child: ListenableBuilder(
                   listenable: Listenable.merge([?_foot, ?_foot?.selection]),
-                  builder: (context, _) => _TabBar(
-                    index: _index,
-                    tasksTab: _tasksTab(hidden),
-                    hidden: hidden,
-                    foot: _foot,
-                    onSelected: _select,
-                    onAdd: _add,
-                    onAddInFull: _addInFull,
+                  builder: (context, _) => FractionallySizedBox(
+                    widthFactor: BarRoom.tabsWidth,
+                    child: _TabBar(
+                      index: _index,
+                      tasksTab: _tasksTab(hidden),
+                      hidden: hidden,
+                      foot: _foot,
+                      onSelected: _select,
+                      onAdd: _add,
+                      onAddInFull: _addInFull,
+                    ),
                   ),
                 ),
               ),
@@ -969,10 +972,7 @@ class _TabBar extends StatelessWidget {
         // If the fading plus paints first, the bar can sample that layer.
         _bar(context),
         Padding(
-          padding: const EdgeInsets.only(
-            right: BarRoom.tabsSide,
-            bottom: BarRoom.plusGap,
-          ),
+          padding: const EdgeInsets.only(bottom: BarRoom.plusGap),
           child: IgnorePointer(
             ignoring: gone,
             child: AnimatedScale(
@@ -999,12 +999,7 @@ class _TabBar extends StatelessWidget {
 
   Widget _bar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        BarRoom.tabsSide,
-        BarRoom.above,
-        BarRoom.tabsSide,
-        BarRoom.below,
-      ),
+      padding: const EdgeInsets.only(top: BarRoom.above, bottom: BarRoom.below),
       // Undo under the selection, as in the field's place: a tick offered
       // back while cards are being picked out waits beneath the bar for
       // them.

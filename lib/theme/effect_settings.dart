@@ -49,13 +49,12 @@ enum Surface {
     solidFill: 1,
   ),
 
-  /// The pill behind the picked tab in the tab bar: the field's grey a
-  /// little toward the muted words ([AppPalette.tabSelection]), whole, as
-  /// built; at 60% over a blur, as the bar is, once one is set.
-  selection(SurfaceGroup.everywhere, fill: 0.6, solidFill: 1),
+  /// Let the bar show through the selected tab, including on glass.
+  selection(SurfaceGroup.everywhere, fixed: Color(0xFF2299EC), fill: 0.1),
 
-  /// The glyph on the picked tab or sidebar entry.
-  selectedTabIcons(SurfaceGroup.everywhere, palette: 'text', effects: false),
+  /// The picked phone tab's icon and label. A custom colour also applies
+  /// to the desktop sidebar.
+  selectedTabIcons(SurfaceGroup.everywhere, effects: false),
 
   /// A desktop's menu down the side, and its task form on the other.
   sidebar(SurfaceGroup.everywhere, palette: 'sidebar', owns: true),

@@ -371,17 +371,17 @@ class SurfacesPreview extends StatelessWidget {
             colour: bar,
             rim: tabOutline,
             // The first tab picked, on its pill, as the bar draws it.
-            Padding(
-              padding: EdgeInsets.all(1 + (tabOutline?.width ?? 0)),
-              child: Row(
-                children: [
-                  for (final (i, item) in [
-                    tasksItem,
-                    for (final screen in standaloneTabs)
-                      screenItems[screen.index],
-                    screenItems.last,
-                  ].indexed)
-                    Expanded(
+            Row(
+              children: [
+                for (final (i, item) in [
+                  tasksItem,
+                  for (final screen in standaloneTabs)
+                    screenItems[screen.index],
+                  screenItems.last,
+                ].indexed)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(BarRoom.selectionInset),
                       child: i == 0
                           ? _on(
                               Surface.selection,
@@ -402,8 +402,8 @@ class SurfacesPreview extends StatelessWidget {
                               ),
                             ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),

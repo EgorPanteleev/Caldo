@@ -393,13 +393,14 @@ void main() {
         of: navigation,
         matching: find.byType(CalendarGlyph),
       );
-      final muted = AppTheme.of(tester.element(navigation)).muted;
+      final palette = AppTheme.of(tester.element(navigation));
+      final idle = nav == tabBarKey ? palette.text : palette.muted;
       final taskIcon = tester.widget<TasksGlyph>(tasks);
       final calendarIcon = tester.widget<CalendarGlyph>(calendar);
       expect(taskIcon.selected, isFalse);
       expect(calendarIcon.selected, isFalse);
-      expect(taskIcon.color, calendarActive ? muted : colour);
-      expect(calendarIcon.color, calendarActive ? colour : muted);
+      expect(taskIcon.color, calendarActive ? idle : colour);
+      expect(calendarIcon.color, calendarActive ? colour : idle);
     }
 
     await openMenu(tester);
@@ -428,6 +429,23 @@ void main() {
     await drain(tester);
   });
 
+  void expectNavigationIcon(
+    WidgetTester tester,
+    Key key,
+    Finder glyph,
+    Color color,
+    bool selected,
+  ) {
+    final palette = AppTheme.of(tester.element(glyph));
+    if (key == tabBarKey) {
+      expect(tester.getSize(glyph), const Size.square(26));
+      expect(color, selected ? const Color(0xFF35A7F6) : palette.text);
+    } else {
+      expect(tester.getSize(glyph), const Size.square(24));
+      expect(color, selected ? palette.text : palette.muted);
+    }
+  }
+
   testWidgets('Tasks fills only the top card when selected', (tester) async {
     await pumpApp(tester, wide);
 
@@ -437,11 +455,12 @@ void main() {
     Future<void> expectCards(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(TasksGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), const Size.square(24));
-      final palette = AppTheme.of(tester.element(glyph));
-      expect(
+      expectNavigationIcon(
+        tester,
+        key,
+        glyph,
         tester.widget<TasksGlyph>(glyph).color,
-        selected ? palette.text : palette.muted,
+        selected,
       );
       final painter = tester
           .widget<CustomPaint>(
@@ -507,11 +526,12 @@ void main() {
     Future<void> expectCalendar(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(CalendarGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), const Size.square(24));
-      final palette = AppTheme.of(tester.element(glyph));
-      expect(
+      expectNavigationIcon(
+        tester,
+        key,
+        glyph,
         tester.widget<CalendarGlyph>(glyph).color,
-        selected ? palette.text : palette.muted,
+        selected,
       );
       final painter = tester
           .widget<CustomPaint>(
@@ -571,11 +591,12 @@ void main() {
 
     Future<void> expectPadlock(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(VaultGlyph));
-      expect(tester.getSize(glyph), const Size.square(24));
-      final palette = AppTheme.of(tester.element(glyph));
-      expect(
+      expectNavigationIcon(
+        tester,
+        key,
+        glyph,
         tester.widget<VaultGlyph>(glyph).color,
-        selected ? palette.text : palette.muted,
+        selected,
       );
       final painter = tester
           .widget<CustomPaint>(
@@ -644,11 +665,12 @@ void main() {
 
     Future<void> expectTerminal(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(AgentsGlyph));
-      expect(tester.getSize(glyph), const Size.square(24));
-      final palette = AppTheme.of(tester.element(glyph));
-      expect(
+      expectNavigationIcon(
+        tester,
+        key,
+        glyph,
         tester.widget<AgentsGlyph>(glyph).color,
-        selected ? palette.text : palette.muted,
+        selected,
       );
       final painter = tester
           .widget<CustomPaint>(
@@ -714,11 +736,12 @@ void main() {
       final gear = inNavigation(key, find.byType(SettingsGlyph));
       expect(gear, findsOneWidget);
       const size = Size.square(22);
-      expect(tester.getSize(gear), const Size.square(24));
-      final palette = AppTheme.of(tester.element(gear));
-      expect(
+      expectNavigationIcon(
+        tester,
+        key,
+        gear,
         tester.widget<SettingsGlyph>(gear).color,
-        selected ? palette.text : palette.muted,
+        selected,
       );
       final paint = tester.widget<CustomPaint>(
         find.descendant(of: gear, matching: find.byType(CustomPaint)),
