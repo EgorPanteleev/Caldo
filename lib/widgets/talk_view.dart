@@ -1854,7 +1854,7 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   final double? Function() placesAt;
   final double Function() historyExtent;
   final double? Function(ScrollPosition) toolScrollCorrection;
-  double? _toolOffset;
+  double? _toolMin;
 
   _TalkScrollPosition({
     required super.physics,
@@ -1894,27 +1894,23 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
       return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     }
     if (toolScrollCorrection(this) case final shift?) {
-      final target = pixels + shift;
-      // Holding a tool in place may leave room above a short chat when it
-      // opens, or below the last message when it closes after scrolling.
-      _toolOffset = target < minScrollExtent || target > maxScrollExtent
-          ? target
-          : null;
+      // Allow room above a short chat as a tool opens. As it folds, let
+      // the header move down once the last row reaches the foot.
+      final target = min(pixels + shift, maxScrollExtent);
+      _toolMin = target < minScrollExtent ? target : null;
       minScrollExtent = min(minScrollExtent, target);
-      maxScrollExtent = max(maxScrollExtent, target);
       if ((pixels - target).abs() > 0.01) {
         correctPixels(target);
         return false;
       }
       return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     }
-    if (_toolOffset case final offset?) {
+    if (_toolMin case final offset?) {
       // Retire that extra room once the reader scrolls back into the chat.
-      if (pixels >= minScrollExtent && pixels <= maxScrollExtent) {
-        _toolOffset = null;
+      if (pixels >= minScrollExtent) {
+        _toolMin = null;
       } else {
         minScrollExtent = min(minScrollExtent, offset);
-        maxScrollExtent = max(maxScrollExtent, offset);
       }
     }
     if (pixels < minScrollExtent - 0.01) {

@@ -2165,7 +2165,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     expect(prefs.getInt('chatSeen.c'), 8);
   });
 
-  testWidgets('a long tool run keeps its header in place when toggled', (
+  testWidgets('a long tool run folds without leaving a gap below', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -2243,16 +2243,14 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     expect(find.text('Command 0'), findsOneWidget);
     expect(find.text('Command 0').hitTestable(), findsNothing);
 
+    // Once the last reply reaches its usual position, the header must
+    // move down with the remaining rows instead of leaving a gap below.
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getTopLeft(reply).dy, closeTo(foldedReplyTop, 0.01));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(tester.getTopLeft(reply).dy, closeTo(foldedReplyTop, 0.01));
     expect(find.text('Command 0'), findsNothing);
-    final scroll = tester
-        .widget<CustomScrollView>(find.byType(CustomScrollView))
-        .controller!;
-    final heldFoot = scroll.position.maxScrollExtent;
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 220));
-    await tester.pumpAndSettle();
-    expect(scroll.position.maxScrollExtent, lessThan(heldFoot));
   });
 
   for (final reducedMotion in [false, true]) {
@@ -2321,6 +2319,12 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
         expect(find.text('Command 2').hitTestable(), findsOneWidget);
         expect(replyTop(), greaterThan(folded));
+        final scroll = tester
+            .widget<CustomScrollView>(find.byType(CustomScrollView))
+            .controller!;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+        expect(tester.getTopLeft(header).dy, lessThan(headerTop));
         await tester.tap(header);
         await tester.pump();
         if (!reducedMotion) await tester.pumpAndSettle();
