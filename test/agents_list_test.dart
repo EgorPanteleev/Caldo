@@ -507,6 +507,79 @@ void main() {
     expect(ready(), isTrue);
   }
 
+  test(
+    'a refresh started before a chat opens keeps its live feed usable',
+    () async {
+      latest = 2;
+      final agents = Agents.instance;
+      await agents.load();
+      asked.clear();
+      chatsHeld = Completer<void>();
+      final loading = agents.load();
+      await waitForList(() => chatQueries().isNotEmpty);
+      const id = 'past009';
+      agents.heard(
+        'chats',
+        _change(
+          PostgresChangeEvent.insert,
+          row: {..._chat(id), 'mode': 'chat'},
+        ),
+      );
+      final feed = agents.talk(id);
+      addTearDown(feed.dispose);
+      chatsHeld!.complete();
+      await loading;
+      expect(agents.chat(id)?.inChat, isTrue);
+
+      // The next refresh can verify the row outside the recent page.
+      withHistory = true;
+      historyFailed = true;
+      await agents.load();
+      expect(agents.chat(id)?.inChat, isTrue);
+      historyFailed = false;
+      await agents.load();
+      expect(agents.chat(id)?.state, ChatState.ended);
+      removedHistory.add(id);
+      await agents.load();
+      expect(agents.chat(id), isNull);
+    },
+  );
+
+  test('live changes win over delayed list and chat reads', () async {
+    latest = 2;
+    withHistory = true;
+    final agents = Agents.instance;
+    await agents.load();
+    final feed = agents.talk('new');
+    addTearDown(feed.dispose);
+    final terminal = agents.feed('new001', (_) {});
+    addTearDown(terminal.close);
+    asked.clear();
+    chatsHeld = Completer<void>();
+    final loading = agents.load();
+    final lookup = agents.readChat('past009');
+    await waitForList(() => chatQueries().length == 3);
+    agents.heard(
+      'chats',
+      _change(
+        PostgresChangeEvent.update,
+        row: {'id': 'new', 'title': 'Changed while loading'},
+      ),
+    );
+    for (final id in ['new001', 'past009']) {
+      agents.heard(
+        'chats',
+        _change(PostgresChangeEvent.delete, old: {'id': id}),
+      );
+    }
+    chatsHeld!.complete();
+    expect(await lookup, isNull);
+    await loading;
+    expect(agents.chat('new')?.name, 'Changed while loading');
+    expect(agents.chat('new001'), isNull);
+    expect(agents.chat('past009'), isNull);
+  });
+
   test('opening Agents during startup shows the server list first', () async {
     final cache = await openChatCache();
     final owner = chatCacheOwner(client)!;

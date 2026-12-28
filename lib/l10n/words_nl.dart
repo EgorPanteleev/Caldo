@@ -670,6 +670,8 @@ const Map<String, Object> nl = {
       "{name} is offline sinds {when}. Wat je hier stuurt, wacht tot de worker daar weer draait.",
   'chatAwaySent':
       "{name} is offline. Je bericht gaat naar de agent zodra de worker weer draait.",
+  'chatUnavailable': "Chat niet beschikbaar",
+  'chatRetryLoad': "Opnieuw proberen",
   'chatRetrySend': "Opnieuw verzenden",
   'chatUnconfirmed':
       "Bezorging niet bevestigd. Controleer wat er is aangekomen voordat je opnieuw verstuurt.",

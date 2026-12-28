@@ -225,6 +225,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.addListener(_saveDraft);
     _agents.addListener(_changed);
     _agents.watch();
+    if (_chat == null && _agents.signedIn) unawaited(_readChat());
     Push.looking(widget.chat);
     unawaited(_readLater());
     TerminalFont.read().then((size) {
@@ -312,6 +313,20 @@ class _ChatScreenState extends State<ChatScreen> {
     _termScroll.dispose();
     _termFocus.dispose();
     super.dispose();
+  }
+
+  bool _readingChat = false;
+
+  Future<void> _readChat() async {
+    if (_readingChat) return;
+    setState(() => _readingChat = true);
+    try {
+      await _agents.readChat(widget.chat);
+    } catch (_) {
+      // The list can still supply the row. Otherwise offer another try.
+    } finally {
+      if (mounted) setState(() => _readingChat = false);
+    }
   }
 
   Chat? _lastChat;
@@ -1768,11 +1783,11 @@ class _ChatScreenState extends State<ChatScreen> {
     // Not begun, and spoken to in messages: its first message stands as
     // said, with the field under it for more.
     final heldTalk = canEditFirst && talk != null;
-    final loading = chat == null && _agents.signedIn && !_agents.loaded;
+    final loading = _agents.signedIn && (_readingChat || !_agents.loaded);
     final talking = (asChat || heldTalk) && talk != null;
     final terminal =
-        !loading && !canEditFirst && !asChat && !(talks && chat.inChat);
-    final shell = terminal && live && chat?.agent == 'shell';
+        chat != null && !canEditFirst && !asChat && !(talks && chat.inChat);
+    final shell = terminal && live && chat.agent == 'shell';
     final direct = shell && !_draftingCommand;
     // Let messages and terminal output pass behind the floating controls.
     // Standalone notices and attachment previews need their own space.
@@ -1962,7 +1977,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
-    final selecting = _selected.isNotEmpty;
+    final selecting = chat != null && _selected.isNotEmpty;
     final runningTool =
         selecting && _selectedMessages.any((m) => m.run?.running == true);
     final taskDetails =
@@ -2142,8 +2157,21 @@ class _ChatScreenState extends State<ChatScreen> {
                         padding: EdgeInsets.only(
                           top: talking || terminal ? 0 : room,
                         ),
-                        child: loading
-                            ? const Center(child: CircularProgressIndicator())
+                        child: chat == null
+                            ? loading
+                                  ? const Center(
+                                      child: CircularProgressIndicator(),
+                                    )
+                                  : _Elsewhere(
+                                      icon: Icons.chat_bubble_outline_rounded,
+                                      text: _agents.signedIn
+                                          ? s.chatUnavailable
+                                          : s.agentsSignInHint,
+                                      action: _agents.signedIn
+                                          ? s.chatRetryLoad
+                                          : null,
+                                      onTap: _readChat,
+                                    )
                             // Not begun, and no feed to show it in: the task it was
                             // made as.
                             : canEditFirst && talk == null
@@ -2514,7 +2542,7 @@ class _ChatScreenState extends State<ChatScreen> {
       chat.agent;
 
   Widget _terminalView(
-    Chat? chat,
+    Chat chat,
     bool live,
     AppPalette p, {
     required bool direct,
@@ -2529,7 +2557,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ).clamp(0.0, box.deflate(gutter).maxHeight);
       final bottom = TalkOverlap.of(context);
       final height = box.maxHeight + bottom;
-      final writable = direct || onDesktop && live && chat?.agent != 'shell';
+      final writable = direct || onDesktop && live && chat.agent != 'shell';
       final view = TerminalView(
         _terminal,
         scrollController: _termScroll,
@@ -2540,9 +2568,7 @@ class _ChatScreenState extends State<ChatScreen> {
         // An ended chat's text is made small enough for the width it was
         // written at to fit; the view's size is only told to a live one.
         textStyle: TerminalFont.style(
-          live || chat == null
-              ? _font
-              : _fitted(box.maxWidth - gutter.horizontal, chat.cols),
+          live ? _font : _fitted(box.maxWidth - gutter.horizontal, chat.cols),
         ),
         padding: gutter,
         readOnly: !writable,
@@ -2587,11 +2613,13 @@ class _ChatScreenState extends State<ChatScreen> {
 /// The side of a chat not holding it: what is going on, and a button to
 /// bring the chat here.
 class _Elsewhere extends StatelessWidget {
+  final IconData icon;
   final String text;
   final String? action;
   final VoidCallback onTap;
 
   const _Elsewhere({
+    this.icon = Icons.terminal_rounded,
     required this.text,
     required this.action,
     required this.onTap,
@@ -2606,7 +2634,7 @@ class _Elsewhere extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.terminal_rounded, size: 36, color: p.faint),
+            Icon(icon, size: 36, color: p.faint),
             const SizedBox(height: 14),
             Text(
               text,
@@ -2968,13 +2996,15 @@ class _Head extends StatelessWidget {
               )
             else
               const Spacer(),
-            const SizedBox(width: 6),
-            Builder(
-              builder: (island) => ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: height),
-                child: surface(actions(island)),
+            if (picked != null || chat != null) ...[
+              const SizedBox(width: 6),
+              Builder(
+                builder: (island) => ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: height),
+                  child: surface(actions(island)),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

@@ -2042,6 +2042,78 @@ void main() {
       expect(find.textContaining('has been offline'), findsNothing);
     });
 
+    testWidgets(
+      'an unavailable chat retries by ID without showing a terminal',
+      (tester) async {
+        const id = 'outside-list';
+        var reads = 0;
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+            ),
+            httpClient: MockClient((request) async {
+              final url = request.url;
+              if (url.path == '/rest/v1/chats' &&
+                  url.queryParameters['id']?.contains(id) == true) {
+                if (++reads == 1) {
+                  return http.Response(
+                    '{"message":"Offline"}',
+                    400,
+                    request: request,
+                  );
+                }
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': id,
+                      'title': 'Recovered chat',
+                      'agent': 'claude',
+                      'mode': 'chat',
+                      'state': 'finished',
+                      'worker_id': 'worker',
+                      'updated_at': DateTime.now().toIso8601String(),
+                    },
+                  ]),
+                  200,
+                  request: request,
+                );
+              }
+              return http.Response('[]', 200, request: request);
+            }),
+          ),
+        ))!;
+        final agents = Agents.instance
+          ..clientForTest = client
+          ..talksForTest = ((id) => TalkFeed.held(id, const []))
+          ..chats = const [];
+        addTearDown(() async {
+          agents
+            ..clientForTest = null
+            ..talksForTest = null
+            ..chats = const [];
+          await client.dispose();
+        });
+
+        await pump(tester, 'en', const ChatScreen(chat: id));
+        expect(reads, 1);
+        expect(find.byType(TerminalView), findsNothing);
+        expect(find.text('Chat unavailable'), findsOneWidget);
+        expect(find.byTooltip('Back'), findsOneWidget);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        expect(reads, 2);
+        expect(find.byType(TalkView), findsOneWidget);
+        expect(find.byType(ChatComposer), findsOneWidget);
+        expect(find.text('Chat unavailable'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(client.realtime.disconnect);
+      },
+    );
+
     testWidgets('fetched history waits for the chat to finish sliding in', (
       tester,
     ) async {

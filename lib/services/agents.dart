@@ -1205,15 +1205,39 @@ class Agents extends ChangeNotifier {
 
   /// A message can belong to a chat outside every loaded list page.
   /// Only add that chat to the list when the reader chooses the result.
-  Future<Chat?> chatForMessage(ChatMessageSearch search, String id) async {
-    if (!ownsSearch(search) || _deleting.contains(id)) return null;
+  Future<Chat?> chatForMessage(ChatMessageSearch search, String id) =>
+      readChat(id, search: search);
+
+  final _chatLookups = <Object, String>{};
+
+  /// A notification or a task can also open a chat outside the list.
+  Future<Chat?> readChat(String id, {ChatMessageSearch? search}) async {
+    final client = _client;
+    final history = _history;
+    bool current() =>
+        identical(history, _history) &&
+        identical(client, _client) &&
+        !_deleting.contains(id) &&
+        (search == null || ownsSearch(search));
+    if (client == null || !current()) return null;
     final known = chat(id);
     if (known != null) return known;
-    final rows = await ChatListSource(search.client).readHistory([id]);
-    if (!ownsSearch(search) || _deleting.contains(id) || rows.isEmpty) {
-      return null;
+    if (!_isListClient(client)) return null;
+    final lookup = Object();
+    _chatLookups[lookup] = id;
+    late final List<ChatListRow> rows;
+    try {
+      rows = await ChatListSource(client).readHistory([id]);
+      if (!current() ||
+          !_isListClient(client) ||
+          !_chatLookups.containsKey(lookup)) {
+        return null;
+      }
+    } finally {
+      _chatLookups.remove(lookup);
     }
-    if (chat(id) case final current?) return current;
+    if (chat(id) case final newer?) return newer;
+    if (rows.isEmpty) return null;
     final row = rows.single;
     final found = _chatFromRow(row);
     _chatRows[id] = row;
@@ -1259,6 +1283,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _forgetChat(String id) {
+    _chatLookups.removeWhere((_, chat) => chat == id);
     _cancelWake(id);
     if (_prepared.remove(id) case final line?) _release(id, line);
     _lines[id]?.local.close();
@@ -1453,6 +1478,13 @@ class Agents extends ChangeNotifier {
     // Recheck one slice per refresh, rotating by insertion order.
     final checked = <String, ChatListRow?>{};
     ChatListRow? known(String id) => _chatRows[id] ?? _savedChats[id];
+    // Private feeds can outlive their page in the list. Check those rows by
+    // ID before treating their absence as a deletion.
+    Iterable<String> openChats() => _lines.keys.where((id) {
+      final line = _lines[id]!;
+      final prepared = identical(line, _prepared[id]) ? 1 : 0;
+      return line.holders > prepared && _chatRows.containsKey(id);
+    });
     Timer? fallback;
     Future<List<Map<String, dynamic>>?> readHistory() async {
       if (ChatHistoryCache.instance.enabled) {
@@ -1470,9 +1502,13 @@ class Agents extends ChangeNotifier {
           notifyListeners();
         });
       }
-      checked.addEntries(
-        _history.nextRefresh.map((id) => MapEntry(id, known(id))),
-      );
+      final ids = {
+        ...openChats().where((id) => !_unmade.containsKey(id)),
+        ..._history.nextRefresh,
+      };
+      for (final id in ids.take(ChatListHistory.pageSize)) {
+        checked[id] = known(id);
+      }
       if (checked.isEmpty) return null;
       try {
         return await listSource.readHistory(checked.keys.toList());
@@ -1492,40 +1528,45 @@ class Agents extends ChangeNotifier {
         readHistory(),
       ).wait;
       if (!current()) return;
-      if (history != null) {
-        final found = {for (final row in history) row['id'] as String: row};
-        for (final MapEntry(key: id, value: was) in checked.entries) {
-          if (forgotten.contains(id) ||
-              !identical(known(id), was) ||
-              _unmade.containsKey(id)) {
-            continue;
-          }
-          if (found[id] case final row?) {
-            _chatRows[id] = row;
-            _history.revisit(id);
-            if (_talking.containsKey(id)) _rememberChat(id);
-          } else {
-            _forgetChat(id);
-            _chatRows.remove(id);
-          }
+      final head = {
+        for (final row in [...rows.recent, ...rows.open])
+          if (!forgotten.contains(row['id'])) row['id'] as String: row,
+      };
+      final found = {
+        for (final row in history ?? const <ChatListRow>[])
+          row['id'] as String: row,
+      };
+      for (final MapEntry(key: id, value: was) in checked.entries) {
+        if (forgotten.contains(id)) continue;
+        // A live update since the reads began wins over both.
+        if (!identical(known(id), was) || _unmade.containsKey(id)) {
+          if (_chatRows[id] case final newer?) head[id] = newer;
+          continue;
+        }
+        if (history == null) continue;
+        if (head[id] ?? found[id] case final row?) {
+          _chatRows[id] = row;
+          _history.revisit(id);
+          if (_talking.containsKey(id)) _rememberChat(id);
+        } else {
+          _forgetChat(id);
+          _chatRows.remove(id);
         }
       }
       _history.advanceHead(rows.recent);
       // A chat begun here may not have reached the server when this read
-      // started. Older pages are kept alongside the refreshed head.
-      final kept = {
-        for (final id in {...begun, ..._unmade.keys, ..._history.visited})
-          id: ?_chatRows[id],
-      };
+      // started. Include feeds opened during the read, too.
+      for (final id in {
+        ...begun,
+        ..._unmade.keys,
+        ..._history.visited,
+        ...openChats(),
+      }) {
+        if (_chatRows[id] case final row?) head.putIfAbsent(id, () => row);
+      }
       _chatRows
         ..clear()
-        ..addAll({
-          for (final row in [...rows.recent, ...rows.open])
-            if (!forgotten.contains(row['id'])) row['id'] as String: row,
-        });
-      for (final MapEntry(:key, :value) in kept.entries) {
-        _chatRows.putIfAbsent(key, () => value);
-      }
+        ..addAll(head);
       // Keep unchecked older conversations available for offline use
       // until their turn in the bounded history refresh.
       _savedChats.removeWhere((id, _) => _chatRows.containsKey(id));
