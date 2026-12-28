@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/l10n/strings.dart';
@@ -8,6 +9,7 @@ import 'package:caldo/services/sealing.dart';
 import 'package:caldo/services/worker_pairing.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart' show SHA256Digest;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,4 +125,107 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
     },
   );
+  const channel = MethodChannel('caldo/workerBluetooth');
+  const code = '23456789ABCDEFGHJKLM';
+  const address = '01:23:45:67:89:AB';
+  final words = S.forCode('en');
+
+  Future<void> tap(WidgetTester tester, String label) async {
+    final target = find.text(label);
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openPairing(
+    WidgetTester tester,
+    Future<Object?> Function(MethodCall) handle,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, handle);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [S.delegate],
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: WorkerSetup(offer: (_) async => WorkerPairing(code)),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'private');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'choose a paired computer and confirm before sending just the code',
+    (tester) async {
+      final calls = <String>[];
+      await openPairing(tester, (call) async {
+        calls.add(call.method);
+        if (call.method == 'devices') return {address: 'Desk', 'other': 'Desk'};
+        expect(call.arguments, {'address': address, 'code': code});
+        return true;
+      });
+      expect(calls, isEmpty);
+      await tap(tester, words.workerBluetooth);
+      await tap(tester, address);
+      expect(calls, ['devices']);
+      await tap(tester, words.workerSendCode);
+      expect(calls, ['devices', 'send']);
+      expect(find.text(words.workerPaired), findsOneWidget);
+      expect(find.text('2345'), findsNothing);
+      await tester.pump(const Duration(minutes: 4));
+      expect(find.text(words.workerPaired), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'denied permission or lost confirmation leaves manual pairing available',
+    (tester) async {
+      var denied = true;
+      await openPairing(tester, (call) async {
+        if (denied) throw PlatformException(code: 'permission');
+        return call.method == 'devices' ? {address: 'Desk'} : false;
+      });
+      await tap(tester, words.workerBluetooth);
+      expect(find.text(words.workerBluetoothFailed), findsOneWidget);
+      expect(find.text('2345'), findsOneWidget);
+      denied = false;
+      await tap(tester, words.workerBluetooth);
+      await tap(tester, address);
+      await tap(tester, words.workerSendCode);
+      expect(find.text(words.workerBluetoothFailed), findsOneWidget);
+      expect(find.text('2345'), findsOneWidget);
+      await tester.pump(const Duration(minutes: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('2345'), findsNothing);
+    },
+  );
+
+  testWidgets('expiry closes pending Bluetooth send and ignores a late reply', (
+    tester,
+  ) async {
+    final pending = Completer<bool>();
+    var cancelled = false;
+    await openPairing(tester, (call) async {
+      if (call.method == 'devices') return {address: 'Desk'};
+      if (call.method == 'send') return pending.future;
+      cancelled = call.method == 'cancel';
+      return null;
+    });
+    await tap(tester, words.workerBluetooth);
+    await tap(tester, address);
+    await tap(tester, words.workerSendCode);
+    await tester.pump(const Duration(minutes: 3));
+    await tester.pumpAndSettle();
+    expect(cancelled, isTrue);
+    pending.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text(words.workerPaired), findsNothing);
+  });
 }

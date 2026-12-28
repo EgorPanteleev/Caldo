@@ -556,8 +556,16 @@ const Map<String, Object> tr = {
       "Caldo parolanızı burada doğrulayın. Kullanıcı adınızı ve tek kullanımlık kodu 3 dakika içinde Caldo Worker veya terminale girin. Yalnızca güvendiğiniz kendi bilgisayarınızı eşleştirin. Hesabınıza tam erişimi olacak.",
   'workerCode': "Eşleştirme kodu al",
   'workerStart': "Çalışanı başlatın",
+  'workerBluetoothHint':
+      "Kodu yazmadan aktarmak için cihazları Bluetooth ayarlarından eşleştirin. Caldo Worker’da adınızı girin, Pair via Bluetooth seçeneğine dokunun ve telefonunuzu seçin. Terminalde kodu boş bırakın.",
+  'workerBluetooth': "Bluetooth ile eşleştir",
+  'workerChooseComputer': "Güvendiğiniz bilgisayarınızı seçin",
+  'workerSendCode': "Kodu gönder",
+  'workerBluetoothFailed':
+      "Bluetooth’u, yakındaki cihazlar iznini ve çalışan ayarlarını kontrol edin. Yeniden deneyin veya kodu elle girin.",
+  'workerPaired': "Eşleştirildi. Kurulumu bilgisayarda tamamlayın.",
   'workerCheck':
-      "Settings → Save and start seçeneğini kullanın veya aşağıdaki komutları çalıştırın. Bilgisayarı yeni sohbette bulun. Çevrimiçi tutun.",
+      "Settings → Save and start seçeneğini seçin veya terminaldeki adımları tamamlayın. Yeni sohbette bilgisayarınızı bulun.",
   'workerPairFailed':
       "Eşleştirme başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",
   'noChats': "Henüz sohbet yok",

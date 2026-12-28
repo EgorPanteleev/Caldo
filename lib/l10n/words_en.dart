@@ -547,8 +547,16 @@ const Map<String, Object> en = {
       "Confirm your Caldo password here. Enter your username and one-time code in Caldo Worker or the terminal within 3 minutes. Only pair your own trusted computer. It gets full account access.",
   'workerCode': "Get pairing code",
   'workerStart': "Start the worker",
+  'workerBluetoothHint':
+      "To skip typing the code, pair the devices in Bluetooth settings. In Caldo Worker, enter your name, choose Pair via Bluetooth and select your phone. In the terminal, leave the code blank.",
+  'workerBluetooth': "Pair via Bluetooth",
+  'workerChooseComputer': "Choose your trusted computer",
+  'workerSendCode': "Send code",
+  'workerBluetoothFailed':
+      "Check Bluetooth, Nearby devices permission and worker setup. Try again or enter the code manually.",
+  'workerPaired': "Paired. Finish setup on your computer.",
   'workerCheck':
-      "Choose Settings → Save and start, or run the commands below. Look for your computer in New chat. Keep it online.",
+      "Choose Settings → Save and start or finish the terminal prompts. Check for your computer in New chat.",
   'workerPairFailed':
       "Pairing failed. Check your connection and server version.",
   'noChats': "No chats yet",

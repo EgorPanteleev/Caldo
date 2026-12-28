@@ -23,6 +23,10 @@
          do if it says so here — and the user still has to allow Caldo to
          install apps, once, in settings. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Optional worker setup uses an already paired computer. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <!-- The in-app update prompt shows progress for the system download. -->
     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
     <!-- Events from the phone's own calendars are shown beside the tasks,

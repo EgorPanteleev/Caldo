@@ -8,6 +8,7 @@ import '../l10n/strings.dart';
 import '../services/account.dart';
 import '../services/worker_pairing.dart';
 import '../theme/app_theme.dart';
+import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/screen_header.dart';
@@ -15,6 +16,8 @@ import '../widgets/screen_header.dart';
 void openWorkerSetup(BuildContext context) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => const WorkerSetup()));
+
+const _bluetooth = MethodChannel('caldo/workerBluetooth');
 
 class WorkerSetup extends StatefulWidget {
   const WorkerSetup({super.key, this.offer = WorkerPairing.offer});
@@ -29,6 +32,7 @@ class _WorkerSetupState extends State<WorkerSetup> {
   Timer? _timer;
   WorkerPairing? _invitation;
   bool _busy = false;
+  bool _paired = false;
   String? _error;
   DateTime? _expires;
 
@@ -50,6 +54,7 @@ class _WorkerSetupState extends State<WorkerSetup> {
     _timer?.cancel();
     _invitation?.cancel().ignore();
     _invitation = null;
+    _paired = false;
     _password.clear();
   }
 
@@ -144,13 +149,28 @@ class _WorkerSetupState extends State<WorkerSetup> {
                         ),
                         step(2, s.workerPair),
                         detail(s.workerTrust),
-                        const _Command('~/.local/bin/caldo-worker pair'),
+                        const _Command('~/.local/bin/caldo-worker setup'),
+                        if (!onDesktop && !_paired) ...[
+                          detail(s.workerBluetoothHint),
+                          if (_invitation == null)
+                            TextButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _bluetooth
+                                        .invokeMethod<void>('settings')
+                                        .ignore(),
+                              icon: const Icon(Icons.bluetooth),
+                              label: Text('Bluetooth · ${s.settings}'),
+                            ),
+                        ],
                         if (account.email.value case final email?)
                           Text(
                             '${Account.nameIn(email)}  ·  ${account.server.value}',
                           ),
                         const SizedBox(height: 12),
-                        if (_invitation case final invitation?) ...[
+                        if (_paired)
+                          Text(s.workerPaired, textAlign: TextAlign.center)
+                        else if (_invitation case final invitation?) ...[
                           Semantics(
                             liveRegion: true,
                             child: Wrap(
@@ -170,6 +190,19 @@ class _WorkerSetupState extends State<WorkerSetup> {
                               ],
                             ),
                           ),
+                          if (!onDesktop)
+                            _BluetoothSend(
+                              invitation: invitation,
+                              paired: () {
+                                if (identical(_invitation, invitation)) {
+                                  _timer?.cancel();
+                                  setState(() {
+                                    _invitation = null;
+                                    _paired = true;
+                                  });
+                                }
+                              },
+                            ),
                           TextButton(
                             onPressed: _reset,
                             child: Text('${s.cancel}  ·  $clock'),
@@ -198,9 +231,7 @@ class _WorkerSetupState extends State<WorkerSetup> {
                         ],
                         step(3, s.workerStart),
                         detail(s.workerCheck),
-                        const _Command(
-                          '~/.local/bin/caldo-worker start\n~/.local/bin/caldo-worker status',
-                        ),
+                        const _Command('~/.local/bin/caldo-worker status'),
                       ],
                     ),
                   ),
@@ -246,4 +277,121 @@ class _Command extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _BluetoothSend extends StatefulWidget {
+  const _BluetoothSend({required this.invitation, required this.paired});
+
+  final WorkerPairing invitation;
+  final VoidCallback paired;
+
+  @override
+  State<_BluetoothSend> createState() => _BluetoothSendState();
+}
+
+class _BluetoothSendState extends State<_BluetoothSend> {
+  Map<String, String> _computers = const {};
+  String? _selected;
+  bool _busy = false;
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    if (_busy) _bluetooth.invokeMethod<void>('cancel').ignore();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    final address = _selected;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      if (address == null) {
+        final devices = await _bluetooth.invokeMapMethod<String, String>(
+          'devices',
+        );
+        _computers = devices ?? const {};
+        _failed = _computers.isEmpty;
+      } else {
+        final paired = await _bluetooth.invokeMethod<bool>('send', {
+          'address': address,
+          'code': widget.invitation.code,
+        });
+        if (mounted && paired == true) {
+          widget.paired();
+        } else {
+          _failed = true;
+        }
+      }
+    } on PlatformException {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_computers.isNotEmpty) ...[
+          Text(s.workerChooseComputer),
+          for (final device in _computers.entries)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                device.value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(device.key),
+              selected: device.key == _selected,
+              trailing: Icon(
+                device.key == _selected
+                    ? Icons.check_circle
+                    : Icons.circle_outlined,
+              ),
+              onTap: _busy
+                  ? null
+                  : () => setState(() {
+                      _selected = device.key;
+                      _failed = false;
+                    }),
+            ),
+        ],
+        if (_failed) Text(s.workerBluetoothFailed),
+        FilledButton.icon(
+          onPressed: _busy || (_computers.isNotEmpty && _selected == null)
+              ? null
+              : _connect,
+          icon: const Icon(Icons.bluetooth),
+          label: Text(
+            _selected == null
+                ? s.workerBluetooth
+                : _busy
+                ? s.chatSending
+                : s.workerSendCode,
+          ),
+        ),
+        if (_failed || _computers.isNotEmpty)
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () {
+                    setState(() {
+                      _computers = const {};
+                      _selected = null;
+                      _failed = false;
+                    });
+                    _bluetooth.invokeMethod<void>('settings').ignore();
+                  },
+            child: Text('Bluetooth · ${s.settings}'),
+          ),
+      ],
+    );
+  }
 }
