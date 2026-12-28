@@ -410,10 +410,9 @@ void main() {
       setup.instructions = 'Latest instructions';
       setup.failNextRead = 'agent_projects';
       await setup.retryAfterHeartbeat(tester, batch: false);
-      expect(
-        setup.inserted.single['project']['instructions'],
-        'Latest instructions',
-      );
+      expect(setup.inserted.single.containsKey('project'), isFalse);
+      expect(setup.inserted.single['project_id'], 'p');
+      expect(setup.agents.project('p')!.instructions, 'Latest instructions');
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -453,7 +452,9 @@ void main() {
     setup.opening = 'Updated policy';
     await setup.finish(tester);
     final chat = setup.inserted.single;
-    expect(chat['project']['instructions'], 'Updated instructions');
+    expect(chat.containsKey('project'), isFalse);
+    expect(chat['project_id'], 'p');
+    expect(setup.agents.project('p')!.instructions, 'Updated instructions');
     expect(chat['prompt'], 'Updated policy');
     expect(chat['account'], 'a');
     await tester.pumpWidget(const SizedBox());

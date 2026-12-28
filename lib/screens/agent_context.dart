@@ -138,7 +138,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
     ),
   );
 
-  Future<void> _editProject(AgentProject project, {String? text}) async {
+  Future<void> _editProject(AgentProject project, {String? imported}) async {
     final s = S.of(context);
     // Begun from the latest words, an agent's edit of a moment ago too.
     await _agents.loadProjects();
@@ -147,7 +147,12 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
     await _edit(
       title: s.contextProject,
       where: s.contextProjectHint(_projectName(s, now)),
-      text: text ?? now.context,
+      text: imported == null
+          ? now.context
+          : [
+              if (now.context.trim().isNotEmpty) now.context.trim(),
+              imported,
+            ].join('\n\n'),
       save: (text) => _agents.setProjectInfo(now, text),
       measured: true,
     );
@@ -177,11 +182,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
         messenger.showSnackBar(SnackBar(content: Text(s.contextImportNone)));
         return;
       }
-      final text = [
-        if (project.context.trim().isNotEmpty) project.context.trim(),
-        ...taken,
-      ].join('\n\n');
-      await _editProject(project, text: text);
+      await _editProject(project, imported: taken.join('\n\n'));
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(

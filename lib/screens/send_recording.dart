@@ -45,7 +45,7 @@ Future<bool> sendRecording(
           c.id,
           c.name.isEmpty ? 'Chat' : c.name,
           icon: Icons.chat_bubble_outline_rounded,
-          detail: c.projectName,
+          detail: agents.project(c.projectId)?.name ?? c.projectName,
         ),
       const Option(
         elsewhere,
