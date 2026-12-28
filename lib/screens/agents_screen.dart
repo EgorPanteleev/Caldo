@@ -871,6 +871,7 @@ class AgentsScreenState extends State<AgentsScreen> {
         menu: !projectRail,
         add: _canStart && wide ? (label: s.newChat, onTap: _new) : null,
         actions: [
+          (Icons.search, s.searchChats, searchChats),
           if (_agents.workers.isNotEmpty)
             (
               AgentIcons.accounts,
@@ -879,7 +880,6 @@ class AgentsScreenState extends State<AgentsScreen> {
                 MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
               ),
             ),
-          (Icons.search, s.searchChats, searchChats),
         ],
         items: [
           (AgentIcons.projects, s.agentProjects, () => openProjects(context)),
