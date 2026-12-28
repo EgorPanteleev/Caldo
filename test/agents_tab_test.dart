@@ -6930,6 +6930,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    for (final reduced in [false, true]) {
+      testWidgets(
+        'Back while opening the editor with reduced motion $reduced',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reduced);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          await openBegun(tester, id: 'editor-back-$reduced', state: 'idle');
+          final s = S.forCode('en');
+          const draft = 'One\nTwo\nThree';
+          await tester.enterText(draftField, draft);
+          await tester.pump();
+          final compact = tester.getRect(draftField);
+          await tester.tap(find.byTooltip(s.chatExpandComposer));
+          await tester.pump();
+          final start = tester.getRect(draftField);
+          await tester.pump(const Duration(milliseconds: 60));
+          final beforeBack = tester.getRect(draftField);
+          if (reduced) {
+            expect(start, beforeBack);
+            expect(start.height, greaterThan(compact.height));
+          } else {
+            expect(beforeBack.height, greaterThan(start.height));
+          }
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          if (reduced) {
+            expect(tester.getRect(draftField), compact);
+          } else {
+            expect(tester.getRect(draftField), beforeBack);
+            await tester.pump(const Duration(milliseconds: 40));
+            expect(
+              tester.getSize(draftField).height,
+              inExclusiveRange(compact.height, beforeBack.height),
+            );
+          }
+          await tester.pumpAndSettle();
+          expect(tester.getRect(draftField), compact);
+          expect(draftOf(tester).text, draft);
+          expect(
+            tester.widget<TextField>(draftField).focusNode!.hasFocus,
+            isTrue,
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
     testWidgets('expands the message editor and keeps the same draft', (
       tester,
     ) async {
@@ -7014,11 +7064,16 @@ void main() {
       final compactHeight = tester.getSize(field).height;
       await tester.tap(expand);
       await tester.pump();
-      final startX = tester.getTopLeft(field).dx;
+      final opening = tester.getRect(field);
+      expect(opening.height, closeTo(compactHeight, 10));
       await tester.pump(const Duration(milliseconds: 60));
-      final midX = tester.getTopLeft(field).dx;
+      final midway = tester.getRect(field);
+      expect(find.text(title), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(midX, inExclusiveRange(tester.getTopLeft(field).dx, startX));
+      final full = tester.getRect(field);
+      expect(midway.left, inExclusiveRange(full.left, opening.left));
+      expect(midway.top, inExclusiveRange(full.top, opening.top));
+      expect(midway.height, inExclusiveRange(opening.height, full.height));
 
       expect(find.text(title), findsNothing);
       expect(input().expands, isTrue);
@@ -7043,8 +7098,20 @@ void main() {
       await tester.pump();
       expect(controller.text, editedDraft);
 
+      final openHeight = tester.getSize(field).height;
       await tester.tap(collapse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final closingHeight = tester.getSize(field).height;
+      expect(
+        tester.getBottomLeft(field).dy,
+        lessThanOrEqualTo(sendBottom - 240),
+      );
       await tester.pumpAndSettle();
+      expect(
+        closingHeight,
+        inExclusiveRange(tester.getSize(field).height, openHeight),
+      );
       expect(find.text(title), findsOneWidget);
       expect(input().expands, isFalse);
       expect(input().focusNode!.hasFocus, isTrue);
