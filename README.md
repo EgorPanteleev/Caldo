@@ -152,6 +152,16 @@ The migration chain includes the shared backend for earlier Caldo clients and Ch
 
 Apply `20270102025000_chat_item_page.sql` before updating Chagen to enable compact transcript reads. This adds a read-only RPC. Existing clients keep using `chat_items` directly.
 
+### Provider accounts on several workers
+
+Apply `20270102026000_agent_identities.sql` before enabling worker assignments. Upgrade both workers before sharing a Codex login. Each existing `agent_accounts` row gets a separate `agent_identities` row even when emails match. The login ID still selects a worker-local CLI folder and remains the value of `chats.account`. Profile names follow the identity, while sign-in state and usage stay on each login. Identity rows survive removal of their last worker.
+
+- `set_agent_account_worker` assigns an extra login for local sign-in by default. Removing a referenced login fails until its chats have been moved or removed. Sign out a main login through its worker.
+- `link_agent_account` explicitly links a ready login with a matching provider and normalized email. Signing out of a main CLI or switching its email detaches the main slot from the shared identity.
+- Passing a ready Codex login as `p_source` starts a five-minute transfer to a new signed-out login. Both workers must advertise transfer support and register distinct 32-byte public keys. Claude uses its own sign-in flow on each worker.
+
+The signed-in owner authorizes assignments and registers public keys. The database cannot authenticate a physical worker independently of this shared session. Workers keep private keys locally, authenticate the grant metadata with the ciphertext and verify the provider login before reporting it ready. Never put plaintext login material in an identity or envelope. Only `deliver_agent_account_transfer` can set the envelope, once. `take_agent_account_transfer` consumes it atomically. Both recheck ownership, login state, worker capabilities, pinned keys and expiry. Expired grants disappear from owner reads and are pruned on the owner's next transfer. Removing a binding or rotating a key cancels pending delivery. Revoking a grant cannot recall a login already imported by a worker.
+
 ### Cloud attachment retention
 
 Older connected Caldo clients track attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.
