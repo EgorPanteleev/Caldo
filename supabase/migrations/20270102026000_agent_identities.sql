@@ -21,9 +21,13 @@ create policy "own provider identities" on public.agent_identities to authentica
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- One independent identity per old login, even if two emails look alike.
+-- Leave any unverified details on the worker login until it reports ready.
 alter table public.agent_accounts add column identity_id uuid;
 insert into public.agent_identities (id, user_id, agent, name, email, plan, created_at)
-  select id, user_id, agent, name, email, plan, created_at from public.agent_accounts;
+  select id, user_id, agent, name,
+    case when state = 'ready' then email end,
+    case when state = 'ready' then plan end, created_at
+  from public.agent_accounts;
 update public.agent_accounts set identity_id = id;
 alter table public.agent_accounts
   alter column identity_id set not null,
@@ -188,13 +192,17 @@ create table public.agent_account_transfers (
   target_key text not null,
   expires_at timestamptz not null default (clock_timestamp() + interval '5 minutes'),
   envelope text,
+  delivered boolean generated always as (envelope is not null) stored,
   check (source_id <> target_id and source_key <> target_key)
 );
 create index agent_transfers_source on public.agent_account_transfers (source_id);
 create index agent_transfers_expiry on public.agent_account_transfers (user_id, expires_at);
 alter table public.agent_account_transfers enable row level security;
 revoke all on public.agent_account_transfers from public, anon, authenticated;
-grant select on public.agent_account_transfers to authenticated;
+-- Discovery must never return the ciphertext. Only take can release it.
+grant select (id, user_id, identity_id, source_id, target_id, source_key,
+              target_key, expires_at, delivered)
+  on public.agent_account_transfers to authenticated;
 create policy "own pending transfers" on public.agent_account_transfers for select to authenticated
   using (user_id = (select auth.uid()) and expires_at > now());
 

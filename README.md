@@ -60,6 +60,8 @@ caldo-room 3 deno test supabase/functions
 
 The Flutter compatibility fixture checks v2.31.1 task rows. SQL fixtures retain the earlier chat, task and transcript contracts under row-level security so older clients can keep using the shared backend. Keep the migration chain intact. Use separate smoke tests for installed older binaries and live Realtime delivery.
 
+To check the provider account upgrade, use a disposable local database migrated through `20270102025000`. Run `caldo-room 3 psql "$LOCAL_TEST_DATABASE_URL" -X -f supabase/fixtures/agent_identities_upgrade.sql`. The fixture seeds legacy logins, applies the real migration and rolls back the transaction.
+
 ### Android
 
 With the Android SDK and Java 17 configured, prepare the debug build and run the JVM suite. Stop Gradle even if tests fail.
@@ -155,6 +157,8 @@ Apply `20270102025000_chat_item_page.sql` before updating Chagen to enable compa
 ### Provider accounts on several workers
 
 Apply `20270102026000_agent_identities.sql` before enabling worker assignments. Upgrade both workers before sharing a Codex login. Each existing `agent_accounts` row gets a separate `agent_identities` row even when emails match. The login ID still selects a worker-local CLI folder and remains the value of `chats.account`. Profile names follow the identity, while sign-in state and usage stay on each login. Identity rows survive removal of their last worker.
+
+Only ready logins contribute email and plan during migration. The original login retains its fields in every state. For transfer discovery select `id,user_id,identity_id,source_id,target_id,source_key,target_key,expires_at,delivered`. The source sends when `delivered` is false. When true, the target can call `take_agent_account_transfer`. Direct reads of `envelope` and wildcard reads fail even for the owner.
 
 - `set_agent_account_worker` assigns an extra login for local sign-in by default. Removing a referenced login fails until its chats have been moved or removed. Sign out a main login through its worker.
 - `link_agent_account` explicitly links a ready login with a matching provider and normalized email. Signing out of a main CLI or switching its email detaches the main slot from the shared identity.
