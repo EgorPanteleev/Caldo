@@ -1,5 +1,5 @@
 begin;
-select plan(55);
+select plan(59);
 create function pg_temp.id(n int) returns uuid language sql immutable as $$
   select ('fb111111-1111-4111-8111-' || lpad(n::text, 12, '0'))::uuid
 $$;
@@ -61,7 +61,7 @@ select ok((select t.user_id=pg_temp.id(1) and t.source_id=pg_temp.id(30)
   and t.identity_id=f.shared and t.target_id=f.target
   and t.source_key=pg_temp.key(3) and t.target_key=pg_temp.key(4)
   and t.expires_at between clock_timestamp()+interval '4 minutes' and clock_timestamp()+interval '5 minutes'
-  and t.envelope is null
+  and not t.delivered
   from public.agent_account_transfers t join fixture f on t.id=f.transfer),
   'the five-minute grant pins owner, identity, login IDs and keys');
 select throws_ok('insert into public.agent_account_transfers default values',
@@ -81,7 +81,7 @@ select ok(not public.deliver_agent_account_transfer(pg_temp.transfer(4), payload
 set local request.jwt.claim.sub = 'fb111111-1111-4111-8111-000000000002';
 select is_empty('select * from public.agent_identities','no other identities');
 select is_empty('select * from public.agent_worker_keys','no other public keys');
-select is_empty('select * from public.agent_account_transfers','no other transfers');
+select is_empty('select id from public.agent_account_transfers','no other transfers');
 insert into public.workers(id,name,agents) values
   (pg_temp.id(19),'other','[{"id":"codex","accounts":true,"account_transfer":true}]');
 insert into public.agent_accounts(id,worker_id,agent,state,email) values
@@ -102,13 +102,19 @@ select ok(not public.deliver_agent_account_transfer((select transfer from fixtur
   'cannot deliver across users');
 set local request.jwt.claim.sub = 'fb111111-1111-4111-8111-000000000001';
 select ok(public.deliver_agent_account_transfer(pg_temp.transfer(4),pg_temp.key(1)),'delivery succeeds');
+select ok((select delivered from public.agent_account_transfers where id=pg_temp.transfer(4)),
+  'target discovers delivery without the envelope');
+select throws_ok('select envelope from public.agent_account_transfers where id=pg_temp.transfer(4)',
+  '42501',null,'owner cannot read ciphertext outside take');
+select throws_ok('select * from public.agent_account_transfers',
+  '42501',null,'wildcard discovery cannot expose ciphertext');
 select ok(not public.deliver_agent_account_transfer(pg_temp.transfer(4),pg_temp.key(2)),'no overwrite');
 set local request.jwt.claim.sub = 'fb111111-1111-4111-8111-000000000002';
 select is(public.take_agent_account_transfer((select transfer from fixture)),null::text,'no foreign claim');
 set local request.jwt.claim.sub = 'fb111111-1111-4111-8111-000000000001';
 select is(public.take_agent_account_transfer((select transfer from fixture)),pg_temp.key(1),'consume once');
 select is(public.take_agent_account_transfer((select transfer from fixture)),null::text,'no replay');
-select is_empty('select * from public.agent_account_transfers','consumed grant removed');
+select is_empty('select id from public.agent_account_transfers','consumed grant removed');
 update public.agent_accounts set state='ready',email='one@example.org' where id=(select target from fixture);
 select is((select state from public.agent_accounts where id=(select target from fixture)),
   'ready','worker can confirm verified sign-in');
@@ -127,6 +133,8 @@ select public.set_agent_account_worker((select shared from fixture),pg_temp.id(8
 select is(pg_temp.transfer(8),null::uuid,'removal revokes');
 update public.workers set agents='[]' where id=pg_temp.id(9);
 select is(public.take_agent_account_transfer(pg_temp.transfer(9)),null::text,'capability rechecked');
+select throws_ok('select envelope from public.agent_account_transfers where id=pg_temp.transfer(9)',
+  '42501',null,'owner cannot bypass capability loss by reading the envelope directly');
 reset role;
 update public.agent_account_transfers set expires_at = clock_timestamp() - interval '1 minute'
   where id in (select id from grants where n in (10,13));
@@ -141,11 +149,11 @@ insert into public.agent_worker_keys (worker_id,user_id,public_key)
   on conflict (worker_id) do update set public_key=excluded.public_key;
 select isnt(pg_temp.transfer(11),null::uuid,'same-key heartbeat preserves grants');
 update public.agent_accounts set state='signed_out' where id=pg_temp.id(30);
-select is_empty('select * from public.agent_account_transfers','source sign-out revokes all');
+select is_empty('select id from public.agent_account_transfers','source sign-out revokes all');
 select is(public.take_agent_account_transfer((select id from grants where n=11)),null::text,
   'cannot claim a revoked grant');
 set local role anon;
-select throws_ok('select * from public.agent_account_transfers','42501',null,'no anonymous listing');
+select throws_ok('select id from public.agent_account_transfers','42501',null,'no anonymous listing');
 select throws_ok('select public.take_agent_account_transfer(null)','42501',null,'no anonymous claim');
 select throws_ok('select public.deliver_agent_account_transfer(null,null)','42501',null,'no anonymous delivery');
 select throws_ok('select public.set_agent_account_worker(null,null,true)','42501',null,'no anonymous grant');
