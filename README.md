@@ -166,6 +166,10 @@ Only ready logins contribute email and plan during migration. The original login
 
 The signed-in owner authorizes assignments and registers public keys. The database cannot authenticate a physical worker independently of this shared session. Workers keep private keys locally, authenticate the grant metadata with the ciphertext and verify the provider login before reporting it ready. Never put plaintext login material in an identity or envelope. Only `deliver_agent_account_transfer` can set the envelope, once. `take_agent_account_transfer` consumes it atomically. Both recheck ownership, login state, worker capabilities, pinned keys and expiry. Expired grants disappear from owner reads and are pruned on the owner's next transfer. Removing a binding or rotating a key cancels pending delivery. Revoking a grant cannot recall a login already imported by a worker.
 
+### Agent-created subchats
+
+Apply `20270102027000_start_agent_subchat.sql` before updating either worker. The `start_agent_subchat` RPC locks the parent and selected roles while checking permissions and creating the child. Existing clients can continue creating chats in the app.
+
 ### Cloud attachment retention
 
 Older connected Caldo clients track attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.
