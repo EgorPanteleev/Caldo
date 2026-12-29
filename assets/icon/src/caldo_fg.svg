@@ -1,12 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- The page is the whole icon: the background layer is the sheet's
-       colour, so whatever shape the launcher cuts out is the page, and this
-       layer is its red header and the three rings in it. The rings keep to
-       where a round mask still leaves the header whole. -->
-  <rect width="1024" height="355" fill="#E04545"/>
-  <g fill="#1F2B4A">
-    <rect x="312" y="228" width="47" height="102" rx="13"/>
-    <rect x="489" y="228" width="47" height="102" rx="13"/>
-    <rect x="666" y="228" width="47" height="102" rx="13"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-47.5 -47.5 351 351">
+  <!-- The launcher cuts the page from the middle 72dp. Keep both rings
+       inside the circle and let ic_launcher_page show below the horizon. -->
+  <defs>
+    <clipPath id="sky">
+      <path d="M-48 -48 V89 L0 104 Q100 136 256 94 L304 81 V-48 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#sky)">
+    <rect x="-48" y="-48" width="352" height="184" fill="#7775A4"/>
+    <circle cx="128" cy="116" r="37" fill="#FFCA90"/>
+  </g>
+  <g fill="#464369">
+    <rect x="70" y="36" width="20" height="36" rx="10"/>
+    <rect x="166" y="36" width="20" height="36" rx="10"/>
   </g>
 </svg>
