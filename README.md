@@ -20,8 +20,9 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 ## Architecture
 
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
-- `Account.available` keeps Caldo disconnected from Supabase on Android and Linux. Saved addresses, sessions and old build settings cannot start a connection. Upgrading preserves local data and account preferences. Android cancels periodic sync on launch and acknowledges previously queued jobs without connecting. Widget actions and time-zone changes still run locally.
-- The sync protocol, adapters and database metadata remain for compatibility tests. There is no sign-in, account management or **Copy from backup** into a remote account in the app. GitHub update checks and Firebase release announcements are independent of account sync.
+- **Settings → Account** uses Supabase Auth for password sign-in, joining by invite, session renewal and sign-out. The foreground engine restores the saved login after startup or Linux trial acceptance. A saved server override still selects the authentication endpoint.
+- `Account.syncEnabled` keeps tasks, Vault records and attachments local even after sign-in. Caldo leaves the sync server unbound, skips Realtime and keeps account copies and shared account deletion unavailable. Android cancels periodic sync and acknowledges queued jobs without connecting. Widget actions and time-zone changes still run locally.
+- Sync adapters and database metadata remain for compatibility tests. GitHub update checks and Firebase release announcements are independent of authentication.
 - Task models, civil dates and the sync protocol live in this repository. Caldo builds with public packages. The original task and sync contracts came from the parent of commit `be33b626` in this repository.
 - Chats, terminals and worker setup have moved to Chagen. Caldo no longer creates assignments, dispatches tasks or handles chat pushes. Android still handles release announcements. Chagen maintains the chat push Edge Function.
 - Upgrading retains local chat caches, drafts and pending messages on disk. Caldo protects queued attachments during cleanup and leaves messages unsent. These local files stay outside task backups. No automatic transfer to Chagen takes place. An old Agents start screen falls back to the first visible screen.
@@ -120,7 +121,7 @@ caldo-room 3 python3 -B -m unittest discover -s tool/releases -p '*_test.py'
 
 ## Linux updater
 
-The in-app updater verifies the SHA-256 digest published in the official GitHub release asset metadata before extracting the Linux archive. Python 3 and a filesystem that supports Linux atomic directory exchange are needed for self-update. The launcher can recover an interrupted update on the next launch. Caldo keeps the previous bundle and a SQLite snapshot until the candidate opens SQLite and acknowledges its first rendered frame. A failed trial restores both before opening the previous version. Attachment cleanup and automatic backups start after the durable startup confirmation.
+The in-app updater verifies the SHA-256 digest published in the official GitHub release asset metadata before extracting the Linux archive. Python 3 and a filesystem that supports Linux atomic directory exchange are needed for self-update. The launcher can recover an interrupted update on the next launch. Caldo keeps the previous bundle and a SQLite snapshot until the candidate opens SQLite and acknowledges its first rendered frame. A failed trial restores both before opening the previous version. Login restoration, attachment cleanup and automatic backups start after the durable startup confirmation.
 
 Keep the existing `Caldo-linux-x64.tar.gz` asset name and `caldo/` archive root for the first compatible release. The public `caldo` launcher now runs `caldo-bin`. An earlier installed updater can accept this bundle using its existing install path. Rollback and digest verification apply to subsequent updates initiated by the compatible build. Release assets without SHA-256 metadata or the recovery launcher open the official release page for manual download. The SHA-256 metadata binds the download to the asset published on GitHub through the release publisher.
 
@@ -130,7 +131,7 @@ The Linux updater fixtures use temporary bundles and databases.
 caldo-room 3 python3 -B linux/caldo_update_test.py -v
 ```
 
-With a built Linux bundle, Xvfb, and D-Bus, run the real startup regression. It verifies that both rejected and accepted trials keep pending edits and attachments local without contacting a saved loopback sync server.
+With a built Linux bundle, Xvfb, and D-Bus, run the real startup regression. It verifies that both rejected and accepted trials keep pending edits and attachments local without contacting the loopback server while the saved login is still valid.
 
 ```sh
 caldo-room 4 dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x64/release/bundle

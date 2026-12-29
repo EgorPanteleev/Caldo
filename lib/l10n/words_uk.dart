@@ -314,10 +314,12 @@ const Map<String, Object> uk = {
   'wasDue.day': "Термін минув: {day}",
   'wasDue.dayAt': "Термін минув: {day} о {time}",
 
-  'pageSync': "Синхронізація",
+  'pageAccount': "Обліковий запис",
+  'localAccountNote':
+      "Після входу завдання, вкладення й сейф залишаться на цьому пристрої.",
   'syncOff': "Вхід не виконано",
   'syncSignIn': "Увійти",
-  'syncSignInHint': "Ваші завдання на всіх пристроях",
+  'syncSignInHint': "Введіть ім’я користувача й пароль Caldo",
   'syncUnreachable': "Не вдалося зв'язатися із сервером",
   'syncName': "Ім'я користувача",
   'syncPassword': "Пароль",

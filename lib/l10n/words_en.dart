@@ -295,10 +295,12 @@ const Map<String, Object> en = {
   'wasDue.day': "Was due {day}",
   'wasDue.dayAt': "Was due {day} at {time}",
 
-  'pageSync': "Sync",
+  'pageAccount': "Account",
+  'localAccountNote':
+      "Signing in keeps your tasks, attachments and Vault on this device.",
   'syncOff': "Not signed in",
   'syncSignIn': "Sign in",
-  'syncSignInHint': "Keep your tasks on every device",
+  'syncSignInHint': "Use your Caldo username and password",
   'syncUnreachable': "Could not reach the server",
   'syncName': "Username",
   'syncPassword': "Password",

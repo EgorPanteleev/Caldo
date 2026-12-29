@@ -312,10 +312,12 @@ const Map<String, Object> be = {
   'wasDue.day': "Тэрмін мінуў: {day}",
   'wasDue.dayAt': "Тэрмін мінуў: {day} у {time}",
 
-  'pageSync': "Сінхранізацыя",
+  'pageAccount': "Уліковы запіс",
+  'localAccountNote':
+      "Пасля ўваходу задачы, укладанні і сейф застануцца на гэтай прыладзе.",
   'syncOff': "Уваход не выкананы",
   'syncSignIn': "Увайсці",
-  'syncSignInHint': "Вашы задачы на ўсіх прыладах",
+  'syncSignInHint': "Увядзіце імя карыстальніка і пароль Caldo",
   'syncUnreachable': "Не ўдалося звязацца з серверам",
   'syncName': "Імя карыстальніка",
   'syncPassword': "Пароль",

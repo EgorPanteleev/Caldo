@@ -107,8 +107,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _changed() => setState(() {});
 
-  bool get _showSync => Account.available || Sync.instance.server != null;
-
   /// The pages, the settings first and the sync and backup last — on the
   /// list they are a panel of their own, being the things there that are
   /// not settings.
@@ -154,16 +152,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       value: settings.reminders ? s.remindOn : s.remindOff,
       rows: _reminders,
     ),
-    if (_showSync)
-      (
-        icon: Icons.sync_rounded,
-        title: (s) => s.pageSync,
-        value: switch (Account.instance.email.value) {
-          final login? => Account.nameIn(login),
-          null => s.syncOff,
-        },
-        rows: _sync,
-      ),
+    (
+      icon: Icons.person_outline_rounded,
+      title: (s) => s.pageAccount,
+      value: switch (Account.instance.email.value) {
+        final login? => Account.nameIn(login),
+        null => s.syncOff,
+      },
+      rows: _sync,
+    ),
     (
       icon: Icons.backup_outlined,
       title: (s) => s.pageBackup,
@@ -241,14 +238,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           children: [
             _Group(children: [for (var i = 0; i < 6; i++) row(i)]),
-            _Group(children: [row(6), if (_showSync) row(7)]),
+            _Group(children: [row(6), row(7)]),
             if (Account.instance.admin.value)
               _Group(children: [row(entries.length - 1)]),
             ValueListenableBuilder<Update?>(
               valueListenable: Updates.instance.available,
               builder: (context, update, _) => _Group(
                 label: s.sectionAbout,
-                footnote: Account.instance.email.value == null
+                footnote:
+                    !Account.syncEnabled || Account.instance.email.value == null
                     ? s.about
                     : s.aboutSynced,
                 children: [
@@ -804,6 +802,7 @@ class _SyncRows extends StatelessWidget {
         final s = S.of(context);
         final email = account.email.value;
         final server = account.server.value;
+        final connected = sync.server != null;
         final last = sync.lastSynced.value;
         final error = sync.error.value;
         final confirmOwner = error is SyncAccountMismatch && error.legacyOwner;
@@ -822,7 +821,7 @@ class _SyncRows extends StatelessWidget {
         return Column(
           children: [
             _Group(
-              footnote: s.syncNote,
+              footnote: connected ? s.syncNote : s.localAccountNote,
               children: [
                 if (email == null) ...[
                   SettingsRow(
@@ -846,17 +845,18 @@ class _SyncRows extends StatelessWidget {
                   SettingsRow(
                     icon: Icons.person_outline_rounded,
                     title: Account.nameIn(email),
-                    value: status,
+                    value: connected ? status : null,
                     warn: error != null && !syncing,
                   ),
-                  SettingsRow(
-                    icon: Icons.sync_rounded,
-                    title: s.syncNow,
-                    onTap: confirmOwner
-                        ? () => _confirmSyncOwner(context)
-                        : () => sync.run(retryRejected: true),
-                  ),
-                  if (account.admin.value)
+                  if (connected)
+                    SettingsRow(
+                      icon: Icons.sync_rounded,
+                      title: s.syncNow,
+                      onTap: confirmOwner
+                          ? () => _confirmSyncOwner(context)
+                          : () => sync.run(retryRejected: true),
+                    ),
+                  if (connected && account.admin.value)
                     SettingsRow(
                       icon: Icons.person_add_alt_outlined,
                       title: s.syncMakeInvite,
@@ -885,12 +885,13 @@ class _SyncRows extends StatelessWidget {
                     value: s.syncSignOutHint,
                     onTap: account.signOut,
                   ),
-                  SettingsRow(
-                    icon: Icons.delete_outline,
-                    title: s.syncDelete,
-                    danger: true,
-                    onTap: () => _deleteAccount(context),
-                  ),
+                  if (connected)
+                    SettingsRow(
+                      icon: Icons.delete_outline,
+                      title: s.syncDelete,
+                      danger: true,
+                      onTap: () => _deleteAccount(context),
+                    ),
                 ],
               ),
           ],
@@ -1014,7 +1015,7 @@ List<Widget> _backup(BuildContext context, SettingsProvider settings, S s) => [
         value: s.backupSaveHint,
         onTap: () => _saveBackup(context),
       ),
-      if (Account.available)
+      if (Account.syncEnabled)
         SettingsRow(
           icon: Icons.copy_all_outlined,
           title: s.backupImport,

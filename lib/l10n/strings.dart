@@ -456,7 +456,8 @@ class S {
   String get about => _word('about');
   String get aboutSynced => _word('aboutSynced');
   String version(String version) => _fill('version', {'version': version});
-  String get pageSync => _word('pageSync');
+  String get pageAccount => _word('pageAccount');
+  String get localAccountNote => _word('localAccountNote');
   String get syncOff => _word('syncOff');
   String get syncSignIn => _word('syncSignIn');
   String get syncSignInHint => _word('syncSignInHint');
