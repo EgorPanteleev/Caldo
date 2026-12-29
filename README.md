@@ -1,6 +1,6 @@
 # Caldo
 
-Caldo is a local-first calendar and task app for Android and Linux. It has a schedule, board, completion log, calendar and encrypted vault. Tasks are organized into groups. Sync is optional.
+Caldo is a local-first calendar and task app for Android and Linux. It has a schedule, board, completion log, calendar and encrypted vault. Tasks are organized into groups. Caldo keeps its data on this device. Use file backups to transfer it to another device.
 
 ## Development setup
 
@@ -20,11 +20,12 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 ## Architecture
 
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
-- `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
+- `Account.available` keeps Caldo disconnected from Supabase on Android and Linux. Saved addresses, sessions and old build settings cannot start a connection. Upgrading preserves local data and account preferences. Android cancels periodic sync on launch and acknowledges previously queued jobs without connecting. Widget actions and time-zone changes still run locally.
+- The sync protocol, adapters and database metadata remain for compatibility tests. There is no sign-in, account management or **Copy from backup** into a remote account in the app. GitHub update checks and Firebase release announcements are independent of account sync.
 - Task models, civil dates and the sync protocol live in this repository. Caldo builds with public packages. The original task and sync contracts came from the parent of commit `be33b626` in this repository.
 - Chats, terminals and worker setup have moved to Chagen. Caldo no longer creates assignments, dispatches tasks or handles chat pushes. Android still handles release announcements. Chagen maintains the chat push Edge Function.
 - Upgrading retains local chat caches, drafts and pending messages on disk. Caldo protects queued attachments during cleanup and leaves messages unsent. These local files stay outside task backups. No automatic transfer to Chagen takes place. An old Agents start screen falls back to the first visible screen.
-- Both apps use the same account. **Deleting it removes server data for Caldo and Chagen.** Local tasks stay on the device. Existing assignments still round-trip through task sync for older clients.
+- Chagen and older Caldo builds can still use the shared backend. **Deleting a shared account there removes server data for both apps.** Upgrading Caldo leaves the server data untouched.
 - `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
 
 ## Verification
@@ -97,8 +98,6 @@ Device checks, live release notifications and release packaging require separate
 
 Automatic backups continue to write JSON with attachment details. Restore accepts those copies and older JSON backups. Restoring a bundle preserves existing file copies and gives incoming files new identities if their paths conflict.
 
-**Copy from backup** adds groups and tasks to the signed-in account after showing its login, server and the copy scope. First sync the destination account on an installation that belongs to it. Then the copy can be made offline while signed in. Copied rows and bundled attachments within the sync size limit receive new identities. Vault data, completion history, special days, agent assignments and settings stay out of the copy. A completed copy of the same content is recorded locally so retrying it does not duplicate tasks. Restoring a snapshot that removes the copy lets you copy the backup again.
-
 ## Update announcements
 
 Publishing a stable GitHub release runs **Announce release**. The workflow retains the current Android and Linux offers in Firebase Realtime Database and sends Android a push when its available versions change. Caldo listens while visible and receives the latest announcement on reconnect. The publisher keeps the latest release for each asset even when newer releases ship for other platforms. Each push carries the catalog revision so Android can distinguish a delayed catalog from a later withdrawal. Installers download the APK and Linux archive from GitHub.
@@ -131,10 +130,10 @@ The Linux updater fixtures use temporary bundles and databases.
 caldo-room 3 python3 -B linux/caldo_update_test.py -v
 ```
 
-With a built Linux bundle, Xvfb, and D-Bus, run the real startup regression. It checks both the rejected and accepted paths with a loopback sync server and temporary application profiles.
+With a built Linux bundle, Xvfb, and D-Bus, run the real startup regression. It verifies that both rejected and accepted trials keep pending edits and attachments local without contacting a saved loopback sync server.
 
 ```sh
-dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x64/release/bundle
+caldo-room 4 dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x64/release/bundle
 ```
 
 ## Rolling out shared contracts

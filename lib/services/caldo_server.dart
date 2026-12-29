@@ -1,19 +1,9 @@
 /// Where Caldo's sync server is and how an account is named there.
 abstract final class CaldoServer {
-  /// Caldo's project on Supabase's cloud, unless a device is pointed
-  /// elsewhere in Settings — a local Supabase on this PC, which the emulator
-  /// and the desktop reach at different addresses.
-  static const url = String.fromEnvironment(
-    'CALDO_SYNC_URL',
-    defaultValue: 'https://eqgczddzmvmczwcgbenr.supabase.co',
-  );
-
-  /// The server's public key: it only says which project a request is for,
-  /// and every row is guarded by who is signed in, not by this.
-  static const _key = String.fromEnvironment(
-    'CALDO_SYNC_KEY',
-    defaultValue: 'sb_publishable_UifMTJoD6l7uP40ZtL8aAA_2zk9ot27',
-  );
+  // Shipped builds have no sync server. A saved address or session from
+  // an earlier installation must never enable one.
+  static const url = String.fromEnvironment('CALDO_SYNC_URL');
+  static const _key = String.fromEnvironment('CALDO_SYNC_KEY');
 
   /// The key every local Supabase is started with, for any other address.
   static const _localKey =

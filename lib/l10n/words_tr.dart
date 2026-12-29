@@ -434,7 +434,7 @@ const Map<String, Object> tr = {
   'vaultLooking': "Diğer cihazlarınızda bir kasa aranıyor…",
   'vaultSetUpTitle': "Sırlarınızı burada saklayın",
   'vaultSetUpNote':
-      "Parolalar, kodlar ve notlar kaydedilmeden ya da eşitlenmeden önce bu cihazda bir ana parolayla şifrelenir. O olmadan, eşitleme sunucusu dahil kimse onları okuyamaz. Unutursanız geri alınamazlar.",
+      "Parolalar, kodlar ve notlar bu cihazda ana parolanızla şifrelenir. Ana parolanızı unutursanız bunları kurtaramazsınız.",
   'vaultMasterPassword': "Ana parola",
   'vaultRepeatPassword': "Parolayı tekrarlayın",
   'vaultFingerSwitch': "Parmak iziyle aç",
@@ -454,7 +454,7 @@ const Map<String, Object> tr = {
   'vaultForgot': "Ana parolayı mı unuttunuz?",
   'vaultForgotQuestion': "Kasa silinsin mi?",
   'vaultForgotWarning':
-      "Ana parola olmadan kasadaki hiçbir şeyi kimse açamaz. Silmek burada ve eşitlenen cihazlarınızdaki her sırrı kaldırır, böylece yeniden başlayabilirsiniz. Bu geri alınamaz.",
+      "Ana parola olmadan kasayı kimse açamaz. Kasayı silerseniz bu cihazdaki tüm sırlar kalıcı olarak silinir.",
   'vaultDelete': "Kasayı sil",
   'vaultNew': "Yeni sır",
   'vaultSettings': "Kasa ayarları",
@@ -505,7 +505,7 @@ const Map<String, Object> tr = {
   'vaultMinutes': ["{n} dakika sonra"],
   'vaultChangePassword': "Ana parolayı değiştir",
   'vaultChangeNote':
-      "Sırlar olduğu gibi kalır. Diğer cihazlarınız yeni parolayı bir sonraki eşitlemede alır.",
+      "Sırlarınız olduğu gibi kalır. Yeni parola yalnızca bu cihazda geçerlidir.",
   'vaultCurrentPassword': "Geçerli parola",
   'vaultNewPassword': "Yeni parola",
   'vaultPasswordChanged': "Ana parola değiştirildi",

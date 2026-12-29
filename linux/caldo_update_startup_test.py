@@ -64,42 +64,10 @@ class SyncFixture(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def do_GET(self):
-        self.server.requests.append((self.path, None))
-        if self.path.startswith("/storage/v1/object/info/"):
-            self.reply(404, {"message": "Legacy gateway has no metadata route"})
-        else:
-            self.reply(200, USER if self.path == "/auth/v1/user" else [])
-
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        storage_prefix = "/storage/v1/object/"
-        if self.path == f"{storage_prefix}list/attachments":
-            self.server.requests.append((self.path, json.loads(body)))
-            self.reply(200, [])
-            return
-        if self.path.startswith(storage_prefix):
-            self.server.requests.append((self.path, None))
-            self.reply(200, {"Key": self.path.removeprefix(storage_prefix)})
-            return
-        value = json.loads(body) if body else {}
-        self.server.requests.append((self.path, value))
-        if self.path.endswith("/sync_push_task_edits"):
-            self.reply(404, {"code": "PGRST202", "message": "Use the legacy RPC"})
-        elif self.path.endswith("/sync_push"):
-            self.reply(200, 1)
-        elif self.path.endswith("/is_admin"):
-            self.reply(200, False)
-        else:
-            self.reply(200, [])
-
-    def reply(self, status, value):
-        body = json.dumps(value).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    def handle_one_request(self):
+        # Record even an unfinished auth, storage or Realtime request.
+        self.server.requests.append(self.client_address)
+        super().handle_one_request()
 
 
 def seed_profile(root, bundle, env, address):
@@ -201,37 +169,19 @@ def trial(root, bundle, env, server, *, reject):
     if reject:
         assert frame.exists(), "The real runner never reached first frame"
         assert prior.read_text() == "#!/bin/sh\nexit 0\n", "Old bundle was not restored"
-        with sqlite3.connect(data / "caldo.db") as db:
-            assert db.execute("SELECT title, dirty FROM tasks").fetchall() == [("Pending fixture", 1)]
-        paths = [path.split("?", 1)[0] for path, _ in server.requests]
-        assert not paths, f"The rejected trial contacted sync: {paths}"
         assert orphan.read_text() == "unreferenced", "The rejected trial swept attachments"
         assert not list((root / "backups").iterdir()), "The rejected trial wrote a backup"
         print("Rejected real first frame: pending edit, attachments and backups preserved.")
     else:
         assert not archive.exists(), "The real update did not commit"
-        wait_until(lambda: any(
-            path.endswith("/sync_push")
-            and any(row.get("data", {}).get("title") == "Pending fixture" for row in body["rows"])
-            for path, body in server.requests
-        ))
-        key = FILE.split("/")[0]
-        wait_until(lambda: any(
-            path == f"/storage/v1/object/info/attachments/{USER['id']}/{key}"
-            for path, _ in server.requests
-        ))
-        wait_until(lambda: any(
-            path == "/storage/v1/object/list/attachments"
-            and body["prefix"] == USER["id"] and body["search"] == key and body["limit"] == 2
-            for path, body in server.requests
-        ))
-        wait_until(lambda: any(
-            path == f"/storage/v1/object/attachments/{USER['id']}/{key}"
-            for path, _ in server.requests
-        ))
         wait_until(lambda: not orphan.exists())
         wait_until(lambda: any((root / "backups").iterdir()))
-        print("Accepted real first frame: pending edit and attachment sent, obsolete attachment swept, backup saved.")
+        # Give a mistakenly restored session time to start its first round.
+        time.sleep(1.5)
+        print("Accepted real first frame: edit kept local, obsolete attachment swept, backup saved.")
+    with sqlite3.connect(data / "caldo.db") as db:
+        assert db.execute("SELECT title, dirty FROM tasks").fetchall() == [("Pending fixture", 1)]
+    assert not server.requests, f"The {mode} trial contacted sync: {server.requests}"
 
 
 def run(bundle):

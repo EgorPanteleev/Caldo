@@ -34,7 +34,9 @@ class Account {
   Account._();
   static final instance = Account._();
 
-  static const _builtServer = CaldoServer.url;
+  /// Keep both Flutter engines local, including builds with old server
+  /// defines and installations with an existing session.
+  static bool get available => false;
 
   /// The address Auth knows the name [name] by.
   static String loginOf(String name) => CaldoServer.loginOf(name);
@@ -99,9 +101,6 @@ class Account {
   bool _quiet = false;
 
   Future<void> enable({Future<bool> Function()? refreshDates}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final address = prefs.getString(_serverKey) ?? _builtServer;
-    server.value = address.isEmpty ? null : address;
     if (!onDesktop) {
       _daily.setMethodCallHandler((call) async {
         if (call.method == 'retire') {
@@ -113,12 +112,22 @@ class Account {
           return await refreshDates?.call();
         }
         if (call.method != 'sync') return null;
+        if (!available) return true;
         if (_retiring || await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
         return _reachedServer && !Sync.instance.attachmentWorkPending;
       });
     }
+    if (!available) {
+      // Cancel the previous version's periodic work. The same channel
+      // still handles local time-zone changes and engine retirement.
+      await _book(false);
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final address = prefs.getString(_serverKey) ?? CaldoServer.url;
+    server.value = address.isEmpty ? null : address;
     // A cold WorkManager engine may already be saving a rotated session.
     // Wait for it before reading that session, without delaying the UI.
     unawaited(_opening = _open(prefs));
@@ -136,7 +145,7 @@ class Account {
     if (_retiring) return false;
     await prefs.reload();
     if (_retiring) return false;
-    final address = prefs.getString(_serverKey) ?? _builtServer;
+    final address = prefs.getString(_serverKey) ?? CaldoServer.url;
     if (address.isEmpty) return true;
     final stored = prefs.getString(_sessionKey);
     _connect(address);
@@ -147,6 +156,7 @@ class Account {
 
   Future<T> _change<T>(Future<T> Function() action) {
     final next = _changes.then((_) async {
+      if (!available) throw StateError('Account sync is disabled');
       if (_retiring || await _opening == false) {
         throw StateError('Sync engine is detached');
       }
@@ -161,12 +171,14 @@ class Account {
   /// round, and lets go of it all again — no channel, no timer, and no
   /// session left in memory to be renewed here behind the app's back.
   Future<({bool reached, bool changed})> syncOnce() async {
+    // A job queued before the upgrade may run before the first launch.
+    if (!available) return (reached: true, changed: false);
     final prefs = await SharedPreferences.getInstance();
     // This engine may have been started long ago for the widget, and the
     // session renewed by the app since: an old refresh token used again
     // ends the session everywhere.
     await prefs.reload();
-    final address = prefs.getString(_serverKey) ?? _builtServer;
+    final address = prefs.getString(_serverKey) ?? CaldoServer.url;
     final stored = prefs.getString(_sessionKey);
     if (address.isEmpty || stored == null) {
       return (reached: true, changed: false);
@@ -213,6 +225,7 @@ class Account {
   }
 
   void _connect(String address) {
+    if (!available) throw StateError('Account sync is disabled');
     late final _AccountClient client;
     client = _AccountClient(address, (session) => _persist(client, session));
     _client = client;

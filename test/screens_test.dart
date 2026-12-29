@@ -158,6 +158,19 @@ void main() {
     () => Future<void>.delayed(const Duration(milliseconds: 80)),
   );
 
+  testWidgets('local settings offer file backups without account actions', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.scrollUntilVisible(find.text('Backup'), 100);
+    expect(find.text('Sync'), findsNothing);
+    await tester.tap(find.text('Backup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save a backup'), findsOneWidget);
+    expect(find.text(S.current.backupRestore), findsOneWidget);
+    expect(find.text('Copy from backup'), findsNothing);
+  });
+
   testWidgets('sync asks before binding a legacy owner to the current server', (
     tester,
   ) async {

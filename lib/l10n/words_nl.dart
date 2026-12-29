@@ -442,7 +442,7 @@ const Map<String, Object> nl = {
   'vaultLooking': "Zoeken naar een kluis op je andere apparaten…",
   'vaultSetUpTitle': "Bewaar je geheimen hier",
   'vaultSetUpNote':
-      "Wachtwoorden, codes en notities worden op dit apparaat versleuteld met een hoofdwachtwoord voordat ze worden opgeslagen of gesynchroniseerd. Niemand kan ze zonder lezen, ook de synchronisatieserver niet. Vergeet je het, dan zijn ze niet terug te halen.",
+      "Wachtwoorden, codes en notities worden op dit apparaat versleuteld met je hoofdwachtwoord. Vergeet je het, dan zijn ze niet terug te halen.",
   'vaultMasterPassword': "Hoofdwachtwoord",
   'vaultRepeatPassword': "Herhaal het wachtwoord",
   'vaultFingerSwitch': "Ontgrendelen met vingerafdruk",
@@ -462,7 +462,7 @@ const Map<String, Object> nl = {
   'vaultForgot': "Hoofdwachtwoord vergeten?",
   'vaultForgotQuestion': "Kluis verwijderen?",
   'vaultForgotWarning':
-      "Zonder het hoofdwachtwoord kan niemand iets in de kluis openen. Verwijderen wist elk geheim, hier en op je gesynchroniseerde apparaten, zodat je opnieuw kunt beginnen. Dit kan niet ongedaan worden gemaakt.",
+      "Zonder het hoofdwachtwoord kan niemand de kluis openen. Als je de kluis verwijdert, worden alle geheimen op dit apparaat voorgoed gewist.",
   'vaultDelete': "Kluis verwijderen",
   'vaultNew': "Nieuw geheim",
   'vaultSettings': "Kluisinstellingen",
@@ -518,7 +518,7 @@ const Map<String, Object> nl = {
   'vaultMinutes': ["Na {n} minuut", "Na {n} minuten"],
   'vaultChangePassword': "Hoofdwachtwoord wijzigen",
   'vaultChangeNote':
-      "Alle geheimen blijven zoals ze zijn. Je andere apparaten nemen het nieuwe wachtwoord over bij de volgende synchronisatie.",
+      "Je geheimen blijven ongewijzigd. Het nieuwe wachtwoord geldt alleen op dit apparaat.",
   'vaultCurrentPassword': "Huidig wachtwoord",
   'vaultNewPassword': "Nieuw wachtwoord",
   'vaultPasswordChanged': "Hoofdwachtwoord gewijzigd",
