@@ -158,11 +158,41 @@ void main() {
     () => Future<void>.delayed(const Duration(milliseconds: 80)),
   );
 
+  testWidgets('Account offers sign-in without offering to sync local data', (
+    tester,
+  ) async {
+    final account = Account.instance;
+    addTearDown(() {
+      account.email.value = null;
+      account.server.value = null;
+    });
+    account.server.value = 'https://test.invalid';
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.scrollUntilVisible(find.text('Account').hitTestable(), 100);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text(S.current.localAccountNote), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Username'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    account.email.value = 'user@caldo.invalid';
+    await tester.pumpAndSettle();
+    expect(find.text('user'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
+    expect(find.text('Sync now'), findsNothing);
+    expect(find.text('Delete account'), findsNothing);
+  });
+
   testWidgets('local settings offer file backups without account actions', (
     tester,
   ) async {
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
-    await tester.scrollUntilVisible(find.text('Backup'), 100);
+    await tester.scrollUntilVisible(find.text('Backup').hitTestable(), 100);
+    await tester.pumpAndSettle();
     expect(find.text('Sync'), findsNothing);
     await tester.tap(find.text('Backup'));
     await tester.pumpAndSettle();
@@ -190,9 +220,9 @@ void main() {
       await sync.run();
     });
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Sync'));
+    await tester.ensureVisible(find.text('Account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sync'));
+    await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
     expect(find.text('Confirm sync account'), findsOneWidget);
 

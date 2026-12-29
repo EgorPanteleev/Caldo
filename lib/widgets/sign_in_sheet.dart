@@ -19,7 +19,7 @@ Future<bool?> showJoinSheet(BuildContext context, {String? invite}) =>
       child: _AccountSheet(joining: true, invite: invite),
     );
 
-/// Sets the address of the server this device syncs with.
+/// Sets the address of the server this device signs in to.
 Future<void> showServerSheet(BuildContext context) =>
     showAppSheet<void>(context, child: const _ServerSheet());
 

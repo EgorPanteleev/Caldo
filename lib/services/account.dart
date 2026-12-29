@@ -20,7 +20,7 @@ import 'sync.dart';
 
 typedef BackupDestination = ({String login, String server, String owner});
 
-/// Signing in, and the server a signed-in device syncs with.
+/// Supabase authentication for the current device.
 ///
 /// The login is a name and a password, and an account is made only with an
 /// invite (`supabase/migrations/…_invites.sql`). Codes sent by email were
@@ -34,9 +34,9 @@ class Account {
   Account._();
   static final instance = Account._();
 
-  /// Keep both Flutter engines local, including builds with old server
-  /// defines and installations with an existing session.
-  static bool get available => false;
+  /// Signing in identifies the user. It never gives either engine a
+  /// server for local rows, files or Realtime subscriptions.
+  static bool get syncEnabled => false;
 
   /// The address Auth knows the name [name] by.
   static String loginOf(String name) => CaldoServer.loginOf(name);
@@ -112,18 +112,17 @@ class Account {
           return await refreshDates?.call();
         }
         if (call.method != 'sync') return null;
-        if (!available) return true;
+        if (!syncEnabled) return true;
         if (_retiring || await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
         return _reachedServer && !Sync.instance.attachmentWorkPending;
       });
     }
-    if (!available) {
+    if (!syncEnabled) {
       // Cancel the previous version's periodic work. The same channel
       // still handles local time-zone changes and engine retirement.
       await _book(false);
-      return;
     }
     final prefs = await SharedPreferences.getInstance();
     final address = prefs.getString(_serverKey) ?? CaldoServer.url;
@@ -149,14 +148,23 @@ class Account {
     if (address.isEmpty) return true;
     final stored = prefs.getString(_sessionKey);
     _connect(address);
-    unawaited(_book(stored != null));
-    if (stored != null) unawaited(Sync.instance.run());
+    if (syncEnabled) {
+      unawaited(_book(stored != null));
+      if (stored != null) unawaited(Sync.instance.run());
+    } else if (stored != null) {
+      // Without a sync round, restore Auth directly. The token timer
+      // retries expired sessions after an offline launch.
+      try {
+        await _restore(_client!);
+      } catch (error) {
+        debugPrint('Could not restore Caldo login: ${error.runtimeType}');
+      }
+    }
     return true;
   }
 
   Future<T> _change<T>(Future<T> Function() action) {
     final next = _changes.then((_) async {
-      if (!available) throw StateError('Account sync is disabled');
       if (_retiring || await _opening == false) {
         throw StateError('Sync engine is detached');
       }
@@ -172,7 +180,7 @@ class Account {
   /// session left in memory to be renewed here behind the app's back.
   Future<({bool reached, bool changed})> syncOnce() async {
     // A job queued before the upgrade may run before the first launch.
-    if (!available) return (reached: true, changed: false);
+    if (!syncEnabled) return (reached: true, changed: false);
     final prefs = await SharedPreferences.getInstance();
     // This engine may have been started long ago for the widget, and the
     // session renewed by the app since: an old refresh token used again
@@ -225,11 +233,11 @@ class Account {
   }
 
   void _connect(String address) {
-    if (!available) throw StateError('Account sync is disabled');
     late final _AccountClient client;
     client = _AccountClient(address, (session) => _persist(client, session));
     _client = client;
     server.value = address;
+    if (!syncEnabled) return;
     Sync.instance.bind(
       SupabaseSyncServer(client, address, () async {
         await _restore(client);
@@ -285,7 +293,7 @@ class Account {
       await _book(false);
       return;
     }
-    if (_quiet) return;
+    if (!syncEnabled || _quiet) return;
     // The custom access-token callback supplies future Realtime joins.
     // Send the new token to channels that are already joined as well.
     final live = client!;
@@ -371,7 +379,7 @@ class Account {
       password: password,
     );
     await client.token.save();
-    await Sync.instance.run();
+    if (syncEnabled) await Sync.instance.run();
   });
 
   /// Makes an account with [invite] and signs in to it.
@@ -385,7 +393,7 @@ class Account {
           data: {'invite': inviteIn(invite)},
         );
         if (client.auth.currentSession != null) await client.token.save();
-        await Sync.instance.run();
+        if (syncEnabled) await Sync.instance.run();
       });
 
   Future<void> _readyForLogin() async {
@@ -397,8 +405,10 @@ class Account {
   }
 
   /// A link that makes one account; only an admin's is honoured.
-  Future<String> makeInvite() async =>
-      linkTo(await _client!.rpc('make_invite') as String);
+  Future<String> makeInvite() async {
+    if (!syncEnabled) throw StateError('Account sync is disabled');
+    return linkTo(await _client!.rpc('make_invite') as String);
+  }
 
   /// Signs out while keeping the installation's data and sync ownership.
   Future<void> signOut() => _change(() async {
@@ -473,6 +483,7 @@ class Account {
 
   /// Deletes this account's server copy. The device keeps its own data.
   Future<void> deleteAccount() => _change(() async {
+    if (!syncEnabled) throw StateError('Account sync is disabled');
     final client = _client!;
     final id = client.auth.currentUser!.id;
     final address = server.value!;

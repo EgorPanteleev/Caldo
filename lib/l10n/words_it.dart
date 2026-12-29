@@ -313,10 +313,12 @@ const Map<String, Object> it = {
   'wasDue.day': "Scadeva {day}",
   'wasDue.dayAt': "Scadeva {day} alle {time}",
 
-  'pageSync': "Sincronizzazione",
+  'pageAccount': "Account",
+  'localAccountNote':
+      "Dopo l’accesso, le attività, gli allegati e la cassaforte restano su questo dispositivo.",
   'syncOff': "Accesso non effettuato",
   'syncSignIn': "Accedi",
-  'syncSignInHint': "Le tue attività su ogni dispositivo",
+  'syncSignInHint': "Usa il nome utente e la password di Caldo",
   'syncUnreachable': "Server non raggiungibile",
   'syncName': "Nome utente",
   'syncPassword': "Password",

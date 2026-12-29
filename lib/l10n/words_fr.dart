@@ -313,10 +313,13 @@ const Map<String, Object> fr = {
   'wasDue.day': "Prévue {day}",
   'wasDue.dayAt': "Prévue {day} à {time}",
 
-  'pageSync': "Synchronisation",
+  'pageAccount': "Compte",
+  'localAccountNote':
+      "Après la connexion, vos tâches, pièces jointes et votre coffre restent sur cet appareil.",
   'syncOff': "Non connecté",
   'syncSignIn': "Se connecter",
-  'syncSignInHint': "Vos tâches sur tous vos appareils",
+  'syncSignInHint':
+      "Utilisez votre nom d’utilisateur et votre mot de passe Caldo",
   'syncUnreachable': "Serveur injoignable",
   'syncName': "Nom d'utilisateur",
   'syncPassword': "Mot de passe",

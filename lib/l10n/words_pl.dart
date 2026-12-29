@@ -327,10 +327,12 @@ const Map<String, Object> pl = {
   'wasDue.day': "Termin minął: {day}",
   'wasDue.dayAt': "Termin minął: {day} o {time}",
 
-  'pageSync': "Synchronizacja",
+  'pageAccount': "Konto",
+  'localAccountNote':
+      "Po zalogowaniu zadania, załączniki i sejf pozostają na tym urządzeniu.",
   'syncOff': "Nie zalogowano",
   'syncSignIn': "Zaloguj się",
-  'syncSignInHint': "Twoje zadania na każdym urządzeniu",
+  'syncSignInHint': "Podaj nazwę użytkownika i hasło do Caldo",
   'syncUnreachable': "Nie udało się połączyć z serwerem",
   'syncName': "Nazwa użytkownika",
   'syncPassword': "Hasło",

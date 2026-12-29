@@ -313,10 +313,12 @@ const Map<String, Object> de = {
   'wasDue.day': "War fällig {day}",
   'wasDue.dayAt': "War fällig {day} um {time}",
 
-  'pageSync': "Synchronisierung",
+  'pageAccount': "Konto",
+  'localAccountNote':
+      "Deine Aufgaben, Anhänge und der Tresor bleiben auch nach der Anmeldung auf diesem Gerät.",
   'syncOff': "Nicht angemeldet",
   'syncSignIn': "Anmelden",
-  'syncSignInHint': "Deine Aufgaben auf jedem Gerät",
+  'syncSignInHint': "Mit Caldo-Benutzernamen und Passwort anmelden",
   'syncUnreachable': "Server nicht erreichbar",
   'syncName': "Benutzername",
   'syncPassword': "Passwort",

@@ -303,10 +303,12 @@ const Map<String, Object> kk = {
   'wasDue.day': "Мерзімі өтті: {day}",
   'wasDue.dayAt': "Мерзімі өтті: {day}, {time}",
 
-  'pageSync': "Синхрондау",
+  'pageAccount': "Тіркелгі",
+  'localAccountNote':
+      "Жүйеге кіргеннен кейін тапсырмалар, тіркемелер және сейф осы құрылғыда қалады.",
   'syncOff': "Кірілмеген",
   'syncSignIn': "Кіру",
-  'syncSignInHint': "Тапсырмаларыңыз барлық құрылғыда",
+  'syncSignInHint': "Caldo пайдаланушы аты мен құпиясөзін енгізіңіз",
   'syncUnreachable': "Сервермен байланыс болмады",
   'syncName': "Пайдаланушы аты",
   'syncPassword': "Құпиясөз",

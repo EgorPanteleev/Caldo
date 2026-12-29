@@ -312,10 +312,12 @@ const Map<String, Object> nl = {
   'wasDue.day': "Was {day}",
   'wasDue.dayAt': "Was {day} om {time}",
 
-  'pageSync': "Synchronisatie",
+  'pageAccount': "Account",
+  'localAccountNote':
+      "Je taken, bijlagen en kluis blijven na het aanmelden op dit apparaat.",
   'syncOff': "Niet ingelogd",
   'syncSignIn': "Inloggen",
-  'syncSignInHint': "Je taken op elk apparaat",
+  'syncSignInHint': "Gebruik je gebruikersnaam en wachtwoord voor Caldo",
   'syncUnreachable': "Server niet bereikbaar",
   'syncName': "Gebruikersnaam",
   'syncPassword': "Wachtwoord",

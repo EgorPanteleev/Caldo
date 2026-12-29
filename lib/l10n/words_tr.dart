@@ -305,10 +305,12 @@ const Map<String, Object> tr = {
   'wasDue.day': "Günü geçti: {day}",
   'wasDue.dayAt': "Saati geçti: {day}, {time}",
 
-  'pageSync': "Eşitleme",
+  'pageAccount': "Hesap",
+  'localAccountNote':
+      "Oturum açtığınızda görevleriniz, ekleriniz ve kasanız bu cihazda kalır.",
   'syncOff': "Oturum açılmadı",
   'syncSignIn': "Oturum aç",
-  'syncSignInHint': "Görevlerin tüm cihazlarında",
+  'syncSignInHint': "Caldo kullanıcı adınızı ve parolanızı girin",
   'syncUnreachable': "Sunucuya ulaşılamadı",
   'syncName': "Kullanıcı adı",
   'syncPassword': "Şifre",
