@@ -107,6 +107,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _changed() => setState(() {});
 
+  bool get _showSync => Account.available || Sync.instance.server != null;
+
   /// The pages, the settings first and the sync and backup last — on the
   /// list they are a panel of their own, being the things there that are
   /// not settings.
@@ -152,15 +154,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       value: settings.reminders ? s.remindOn : s.remindOff,
       rows: _reminders,
     ),
-    (
-      icon: Icons.sync_rounded,
-      title: (s) => s.pageSync,
-      value: switch (Account.instance.email.value) {
-        final login? => Account.nameIn(login),
-        null => s.syncOff,
-      },
-      rows: _sync,
-    ),
+    if (_showSync)
+      (
+        icon: Icons.sync_rounded,
+        title: (s) => s.pageSync,
+        value: switch (Account.instance.email.value) {
+          final login? => Account.nameIn(login),
+          null => s.syncOff,
+        },
+        rows: _sync,
+      ),
     (
       icon: Icons.backup_outlined,
       title: (s) => s.pageBackup,
@@ -238,8 +241,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           children: [
             _Group(children: [for (var i = 0; i < 6; i++) row(i)]),
-            _Group(children: [row(6), row(7)]),
-            if (entries.length > 8) _Group(children: [row(8)]),
+            _Group(children: [row(6), if (_showSync) row(7)]),
+            if (Account.instance.admin.value)
+              _Group(children: [row(entries.length - 1)]),
             ValueListenableBuilder<Update?>(
               valueListenable: Updates.instance.available,
               builder: (context, update, _) => _Group(
@@ -1010,11 +1014,12 @@ List<Widget> _backup(BuildContext context, SettingsProvider settings, S s) => [
         value: s.backupSaveHint,
         onTap: () => _saveBackup(context),
       ),
-      SettingsRow(
-        icon: Icons.copy_all_outlined,
-        title: s.backupImport,
-        onTap: () => _importBackup(context),
-      ),
+      if (Account.available)
+        SettingsRow(
+          icon: Icons.copy_all_outlined,
+          title: s.backupImport,
+          onTap: () => _importBackup(context),
+        ),
       SettingsRow(
         icon: Icons.settings_backup_restore_rounded,
         title: s.backupRestore,

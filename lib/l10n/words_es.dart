@@ -441,7 +441,7 @@ const Map<String, Object> es = {
   'vaultLooking': "Buscando una caja fuerte en tus otros dispositivos…",
   'vaultSetUpTitle': "Guarda aquí tus secretos",
   'vaultSetUpNote':
-      "Las contraseñas, códigos y notas se cifran en este dispositivo con una contraseña maestra antes de guardarse o sincronizarse. Nadie puede leerlos sin ella, ni siquiera el servidor de sincronización. Si la olvidas, no se pueden recuperar.",
+      "Las contraseñas, los códigos y las notas se cifran en este dispositivo con tu contraseña maestra. Si la olvidas, no podrás recuperarlos.",
   'vaultMasterPassword': "Contraseña maestra",
   'vaultRepeatPassword': "Repite la contraseña",
   'vaultFingerSwitch': "Desbloquear con huella",
@@ -461,7 +461,7 @@ const Map<String, Object> es = {
   'vaultForgot': "¿Olvidaste la contraseña maestra?",
   'vaultForgotQuestion': "¿Eliminar la caja fuerte?",
   'vaultForgotWarning':
-      "Sin la contraseña maestra nadie puede abrir nada de la caja fuerte. Eliminarla borra todos los secretos, aquí y en tus dispositivos sincronizados, para que puedas empezar de nuevo. No se puede deshacer.",
+      "Sin la contraseña maestra nadie puede abrir la caja fuerte. Eliminarla borra para siempre todos los secretos de este dispositivo.",
   'vaultDelete': "Eliminar caja fuerte",
   'vaultNew': "Nuevo secreto",
   'vaultSettings': "Ajustes de la caja fuerte",
@@ -517,7 +517,7 @@ const Map<String, Object> es = {
   'vaultMinutes': ["Tras {n} minuto", "Tras {n} minutos"],
   'vaultChangePassword': "Cambiar contraseña maestra",
   'vaultChangeNote':
-      "Los secretos quedan como están. Tus otros dispositivos toman la nueva contraseña en la próxima sincronización.",
+      "Tus secretos no cambian. La nueva contraseña solo se aplica en este dispositivo.",
   'vaultCurrentPassword': "Contraseña actual",
   'vaultNewPassword': "Contraseña nueva",
   'vaultPasswordChanged': "Contraseña maestra cambiada",

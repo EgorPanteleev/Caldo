@@ -442,7 +442,7 @@ const Map<String, Object> it = {
   'vaultLooking': "Cerco una cassaforte sugli altri tuoi dispositivi…",
   'vaultSetUpTitle': "Tieni qui i tuoi segreti",
   'vaultSetUpNote':
-      "Password, codici e note vengono cifrati su questo dispositivo con una password principale prima di essere salvati o sincronizzati. Nessuno può leggerli senza di essa, nemmeno il server di sincronizzazione. Se la dimentichi, non si possono recuperare.",
+      "Password, codici e note vengono cifrati su questo dispositivo con la password principale. Se la dimentichi, non potrai recuperarli.",
   'vaultMasterPassword': "Password principale",
   'vaultRepeatPassword': "Ripeti la password",
   'vaultFingerSwitch': "Sblocca con l'impronta",
@@ -462,7 +462,7 @@ const Map<String, Object> it = {
   'vaultForgot': "Hai dimenticato la password principale?",
   'vaultForgotQuestion': "Eliminare la cassaforte?",
   'vaultForgotWarning':
-      "Senza la password principale nessuno può aprire niente nella cassaforte. Eliminarla cancella ogni segreto, qui e sui dispositivi sincronizzati, così puoi ricominciare. Non si può annullare.",
+      "Senza la password principale nessuno può aprire la cassaforte. Se la elimini, tutti i segreti su questo dispositivo verranno cancellati definitivamente.",
   'vaultDelete': "Elimina cassaforte",
   'vaultNew': "Nuovo segreto",
   'vaultSettings': "Impostazioni della cassaforte",
@@ -518,7 +518,7 @@ const Map<String, Object> it = {
   'vaultMinutes': ["Dopo {n} minuto", "Dopo {n} minuti"],
   'vaultChangePassword': "Cambia password principale",
   'vaultChangeNote':
-      "I segreti restano come sono. Gli altri dispositivi prendono la nuova password alla prossima sincronizzazione.",
+      "I segreti restano invariati. La nuova password vale solo su questo dispositivo.",
   'vaultCurrentPassword': "Password attuale",
   'vaultNewPassword': "Nuova password",
   'vaultPasswordChanged': "Password principale cambiata",

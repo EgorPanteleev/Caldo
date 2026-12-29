@@ -462,7 +462,7 @@ const Map<String, Object> pl = {
   'vaultLooking': "Szukam sejfu na twoich innych urządzeniach…",
   'vaultSetUpTitle': "Trzymaj tu swoje sekrety",
   'vaultSetUpNote':
-      "Hasła, kody i notatki są szyfrowane na tym urządzeniu hasłem głównym, zanim zostaną zapisane lub zsynchronizowane. Nikt nie odczyta ich bez niego, nawet serwer synchronizacji. Jeśli je zapomnisz, nie da się ich odzyskać.",
+      "Hasła, kody i notatki są szyfrowane na tym urządzeniu hasłem głównym. Jeśli je zapomnisz, nie da się ich odzyskać.",
   'vaultMasterPassword': "Hasło główne",
   'vaultRepeatPassword': "Powtórz hasło",
   'vaultFingerSwitch': "Odblokowuj odciskiem palca",
@@ -481,7 +481,7 @@ const Map<String, Object> pl = {
   'vaultForgot': "Nie pamiętasz hasła głównego?",
   'vaultForgotQuestion': "Usunąć sejf?",
   'vaultForgotWarning':
-      "Bez hasła głównego nikt nie otworzy niczego w sejfie. Usunięcie skasuje każdy sekret, tutaj i na zsynchronizowanych urządzeniach, aby można było zacząć od nowa. Tego nie da się cofnąć.",
+      "Bez hasła głównego nikt nie otworzy sejfu. Usunięcie sejfu trwale skasuje wszystkie sekrety na tym urządzeniu.",
   'vaultDelete': "Usuń sejf",
   'vaultNew': "Nowy sekret",
   'vaultSettings': "Ustawienia sejfu",
@@ -538,7 +538,7 @@ const Map<String, Object> pl = {
   'vaultMinutes': ["Po {n} minucie", "Po {n} minutach", "Po {n} minutach"],
   'vaultChangePassword': "Zmień hasło główne",
   'vaultChangeNote':
-      "Sekrety zostają bez zmian. Inne urządzenia przejmą nowe hasło przy następnej synchronizacji.",
+      "Sekrety pozostają bez zmian. Nowe hasło obowiązuje tylko na tym urządzeniu.",
   'vaultCurrentPassword': "Obecne hasło",
   'vaultNewPassword': "Nowe hasło",
   'vaultPasswordChanged': "Hasło główne zmienione",

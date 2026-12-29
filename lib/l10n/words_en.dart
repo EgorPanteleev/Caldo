@@ -423,7 +423,7 @@ const Map<String, Object> en = {
   'vaultLooking': "Looking for a vault on your other devices…",
   'vaultSetUpTitle': "Keep your secrets here",
   'vaultSetUpNote':
-      "Passwords, codes and notes are sealed on this device with a master password before they are saved or synced. No one can read them without it, the sync server included. If you forget it, they cannot be recovered.",
+      "Passwords, codes and notes are encrypted on this device with your master password. If you forget it, they cannot be recovered.",
   'vaultMasterPassword': "Master password",
   'vaultRepeatPassword': "Repeat the password",
   'vaultFingerSwitch': "Unlock with fingerprint",
@@ -443,7 +443,7 @@ const Map<String, Object> en = {
   'vaultForgot': "Forgot the master password?",
   'vaultForgotQuestion': "Delete the vault?",
   'vaultForgotWarning':
-      "Without the master password nothing in the vault can be opened, by anyone. Deleting it removes every secret, here and on your synced devices, so you can start again. This cannot be undone.",
+      "Without the master password, no one can open the vault. Deleting it permanently removes all secrets from this device.",
   'vaultDelete': "Delete vault",
   'vaultNew': "New secret",
   'vaultSettings': "Vault settings",
@@ -498,7 +498,7 @@ const Map<String, Object> en = {
   'vaultMinutes': ["{n} minute", "{n} minutes"],
   'vaultChangePassword': "Change master password",
   'vaultChangeNote':
-      "Every secret stays as it is. Your other devices take the new password at their next sync.",
+      "Your secrets stay the same. The new password applies only on this device.",
   'vaultCurrentPassword': "Current password",
   'vaultNewPassword': "New password",
   'vaultPasswordChanged': "Master password changed",

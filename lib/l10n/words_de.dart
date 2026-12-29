@@ -446,7 +446,7 @@ const Map<String, Object> de = {
   'vaultLooking': "Suche nach einem Tresor auf deinen anderen Geräten…",
   'vaultSetUpTitle': "Bewahre deine Geheimnisse hier auf",
   'vaultSetUpNote':
-      "Passwörter, Codes und Notizen werden auf diesem Gerät mit einem Master-Passwort verschlüsselt, bevor sie gespeichert oder synchronisiert werden. Ohne es kann sie niemand lesen, auch nicht der Sync-Server. Wenn du es vergisst, lassen sie sich nicht wiederherstellen.",
+      "Passwörter, Codes und Notizen werden auf diesem Gerät mit deinem Master-Passwort verschlüsselt. Wenn du es vergisst, lassen sie sich nicht wiederherstellen.",
   'vaultMasterPassword': "Master-Passwort",
   'vaultRepeatPassword': "Passwort wiederholen",
   'vaultFingerSwitch': "Mit Fingerabdruck entsperren",
@@ -466,7 +466,7 @@ const Map<String, Object> de = {
   'vaultForgot': "Master-Passwort vergessen?",
   'vaultForgotQuestion': "Tresor löschen?",
   'vaultForgotWarning':
-      "Ohne das Master-Passwort kann niemand etwas im Tresor öffnen. Löschen entfernt jedes Geheimnis, hier und auf deinen synchronisierten Geräten, damit du neu anfangen kannst. Das lässt sich nicht rückgängig machen.",
+      "Ohne das Master-Passwort kann niemand den Tresor öffnen. Beim Löschen werden alle Geheimnisse auf diesem Gerät unwiderruflich entfernt.",
   'vaultDelete': "Tresor löschen",
   'vaultNew': "Neues Geheimnis",
   'vaultSettings': "Tresor-Einstellungen",
@@ -522,7 +522,7 @@ const Map<String, Object> de = {
   'vaultMinutes': ["Nach {n} Minute", "Nach {n} Minuten"],
   'vaultChangePassword': "Master-Passwort ändern",
   'vaultChangeNote':
-      "Alle Geheimnisse bleiben, wie sie sind. Deine anderen Geräte übernehmen das neue Passwort beim nächsten Sync.",
+      "Alle Geheimnisse bleiben unverändert. Das neue Passwort gilt nur auf diesem Gerät.",
   'vaultCurrentPassword': "Aktuelles Passwort",
   'vaultNewPassword': "Neues Passwort",
   'vaultPasswordChanged': "Master-Passwort geändert",

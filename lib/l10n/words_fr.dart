@@ -442,7 +442,7 @@ const Map<String, Object> fr = {
   'vaultLooking': "Recherche d'un coffre sur vos autres appareils…",
   'vaultSetUpTitle': "Gardez vos secrets ici",
   'vaultSetUpNote':
-      "Les mots de passe, codes et notes sont chiffrés sur cet appareil avec un mot de passe maître avant d'être enregistrés ou synchronisés. Personne ne peut les lire sans lui, pas même le serveur de synchronisation. Si vous l'oubliez, ils sont irrécupérables.",
+      "Les mots de passe, codes et notes sont chiffrés sur cet appareil avec votre mot de passe maître. Si vous l’oubliez, ils sont irrécupérables.",
   'vaultMasterPassword': "Mot de passe maître",
   'vaultRepeatPassword': "Répétez le mot de passe",
   'vaultFingerSwitch': "Déverrouiller par empreinte",
@@ -462,7 +462,7 @@ const Map<String, Object> fr = {
   'vaultForgot': "Mot de passe maître oublié ?",
   'vaultForgotQuestion': "Supprimer le coffre ?",
   'vaultForgotWarning':
-      "Sans le mot de passe maître, personne ne peut ouvrir quoi que ce soit dans le coffre. Le supprimer efface tous les secrets, ici et sur vos appareils synchronisés, pour repartir de zéro. C'est irréversible.",
+      "Sans le mot de passe maître, personne ne peut ouvrir le coffre. Sa suppression efface définitivement tous les secrets de cet appareil.",
   'vaultDelete': "Supprimer le coffre",
   'vaultNew': "Nouveau secret",
   'vaultSettings': "Réglages du coffre",
@@ -518,7 +518,7 @@ const Map<String, Object> fr = {
   'vaultMinutes': ["Après {n} minute", "Après {n} minutes"],
   'vaultChangePassword': "Changer le mot de passe maître",
   'vaultChangeNote':
-      "Les secrets restent tels quels. Vos autres appareils prennent le nouveau mot de passe à la prochaine synchronisation.",
+      "Vos secrets restent inchangés. Le nouveau mot de passe ne s’applique qu’à cet appareil.",
   'vaultCurrentPassword': "Mot de passe actuel",
   'vaultNewPassword': "Nouveau mot de passe",
   'vaultPasswordChanged': "Mot de passe maître changé",
