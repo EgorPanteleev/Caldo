@@ -31,12 +31,19 @@ void main() {
 
     final info = await updates.invokeMapMethod<String, Object?>('info');
     expect(info, containsPair('dir', '$cache/updates'));
-    expect(await updates.invokeMethod<bool>('takeUpdateAction'), isFalse);
+    expect(
+      await updates.invokeMapMethod<String, String>('takeUpdateAction'),
+      isNull,
+    );
     expect(await widget.invokeMethod<Object?>('take'), isNull);
     expect(await reminders.invokeMethod<bool>('covered'), isFalse);
     expect(await reminders.invokeMethod<bool>('canFullScreen'), isA<bool>());
     expect(await sync.invokeMethod<bool>('foregroundReady'), isTrue);
-    expect(await push.invokeMethod<Object?>('looking', null), isNull);
+    // Caldo no longer handles chat visibility.
+    await expectLater(
+      push.invokeMethod<void>('looking'),
+      throwsA(isA<MissingPluginException>()),
+    );
     expect(await carry.invokeMethod<Object?>('disarm'), isNull);
 
     final insets = await ime.receiveBroadcastStream().first.timeout(
