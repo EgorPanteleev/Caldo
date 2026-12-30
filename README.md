@@ -156,7 +156,7 @@ Apply `20270102025000_chat_item_page.sql` before updating Chagen to enable compa
 
 ### Provider accounts on several workers
 
-Apply `20270102026000_agent_identities.sql` before enabling worker assignments. Upgrade both workers before sharing a Codex login. Each existing `agent_accounts` row gets a separate `agent_identities` row even when emails match. The login ID still selects a worker-local CLI folder and remains the value of `chats.account`. Profile names follow the identity, while sign-in state and usage stay on each login. Identity rows survive removal of their last worker.
+Apply `20270102026000_agent_identities.sql` before enabling worker assignments. Upgrade both workers before sharing a Codex login. Each existing `agent_accounts` row gets a separate `agent_identities` row even when emails match. The login ID still selects a worker-local CLI folder and remains the value of `chats.account`. Profile names follow the identity, while sign-in state and usage stay on each login. Identity rows survive removal of their last worker. Apply `20270102028000_remove_agent_identity.sql` to let owners explicitly remove unassigned identities. The login foreign key blocks deletion while any worker still uses the identity.
 
 Only ready logins contribute email and plan during migration. The original login retains its fields in every state. For transfer discovery select `id,user_id,identity_id,source_id,target_id,source_key,target_key,expires_at,delivered`. The source sends when `delivered` is false. When true, the target can call `take_agent_account_transfer`. Direct reads of `envelope` and wildcard reads fail even for the owner.
 

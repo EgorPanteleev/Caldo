@@ -1,5 +1,5 @@
 begin;
-select plan(42);
+select plan(46);
 create function pg_temp.id(n int) returns uuid language sql immutable as $$
   select ('fa111111-1111-4111-8111-' || lpad(n::text, 12, '0'))::uuid
 $$;
@@ -136,6 +136,18 @@ select is((select email from public.agent_identities where id=pg_temp.identity_o
 delete from public.workers where id=pg_temp.id(4);
 select is((select account from public.chats where id=pg_temp.id(20)),
   null::uuid,'legacy removal of a worker can still cascade');
+select throws_ok($$delete from public.agent_identities where id=(select shared from fixture)$$,
+  '23503',null,'an assigned identity cannot be removed');
+set local request.jwt.claim.sub = 'fa111111-1111-4111-8111-000000000002';
+delete from public.agent_identities where id=(select extra from fixture);
+set local request.jwt.claim.sub = 'fa111111-1111-4111-8111-000000000001';
+select ok(exists(select 1 from public.agent_identities where id=(select extra from fixture)),
+  'another owner cannot remove an unassigned identity');
+delete from public.agent_identities where id=(select extra from fixture);
+select ok(not exists(select 1 from public.agent_identities where id=(select extra from fixture)),
+  'the owner can remove an unassigned identity');
+select ok(not has_table_privilege('anon','public.agent_identities','DELETE'),
+  'anonymous clients cannot delete identities');
 reset role;
 delete from auth.users where id=pg_temp.id(1);
 select is((select count(*) from public.agent_identities where user_id=pg_temp.id(1)),
