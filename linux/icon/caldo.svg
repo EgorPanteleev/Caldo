@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- One outline keeps the white page from peeking around the header corners. -->
+  <!-- One outline keeps the page from peeking around the header corners. -->
   <defs>
     <linearGradient id="page" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="720">
       <stop offset="0.5" stop-color="#F39B74"/>
-      <stop offset="0.5" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#E2E2E2"/>
     </linearGradient>
   </defs>
   <g transform="translate(-256 -256) scale(1.5)">
