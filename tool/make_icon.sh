@@ -1,5 +1,5 @@
 #!/bin/sh
-# Draw the checked-in Dusk launcher icons. Run from the repository root
+# Draw the checked-in launcher icons. Run from the repository root
 # after editing assets/icon/src. Needs rsvg-convert.
 set -e
 SRC=assets/icon/src

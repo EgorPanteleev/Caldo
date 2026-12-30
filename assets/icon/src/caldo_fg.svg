@@ -1,17 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-47.5 -47.5 351 351">
-  <!-- The launcher cuts the page from the middle 72dp. Keep both rings
-       inside the circle and let ic_launcher_page show below the horizon. -->
-  <defs>
-    <clipPath id="sky">
-      <path d="M-48 -48 V89 L0 104 Q100 136 256 94 L304 81 V-48 Z"/>
-    </clipPath>
-  </defs>
-  <g clip-path="url(#sky)">
-    <rect x="-48" y="-48" width="352" height="184" fill="#7775A4"/>
-    <circle cx="128" cy="116" r="37" fill="#FFCA90"/>
-  </g>
-  <g fill="#464369">
-    <rect x="70" y="36" width="20" height="36" rx="10"/>
-    <rect x="166" y="36" width="20" height="36" rx="10"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lower the tabs into the band so a round launcher mask keeps both. -->
+  <rect width="1024" height="360" fill="#D97661"/>
+  <g fill="#673C38">
+    <rect x="342" y="236" width="42" height="94" rx="12"/>
+    <rect x="640" y="236" width="42" height="94" rx="12"/>
   </g>
 </svg>

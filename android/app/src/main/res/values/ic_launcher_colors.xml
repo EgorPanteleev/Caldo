@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The page's own colour, under the whole adaptive icon. -->
-    <color name="ic_launcher_page">#E3DCF8</color>
+    <color name="ic_launcher_page">#F7E5CB</color>
 </resources>

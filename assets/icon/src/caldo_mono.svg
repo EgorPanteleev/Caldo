@@ -1,18 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-92 -92 440 440">
-  <!-- Both themed icons keep the page inside the round mask. Cut the
-       setting sun and the horizon out together so they survive tinting. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-88 -88 1200 1200">
+  <!-- Leave gaps around the tabs and below the band so they survive tinting. -->
   <defs>
     <mask id="cut">
-      <rect width="256" height="256" fill="white"/>
-      <rect x="62" y="0" width="36" height="68" rx="18"/>
-      <rect x="158" y="0" width="36" height="68" rx="18"/>
-      <path d="M91 107 A37 37 0 0 1 165 107 Z"/>
-      <path d="M0 96 Q100 126 256 86" fill="none" stroke="black" stroke-width="12"/>
+      <rect width="1024" height="1024" fill="white"/>
+      <rect x="322" y="163" width="82" height="134" rx="32"/>
+      <rect x="620" y="163" width="82" height="134" rx="32"/>
+      <rect x="214" y="360" width="596" height="28"/>
     </mask>
   </defs>
   <g fill="white">
-    <rect x="14" y="24" width="228" height="211" rx="52" mask="url(#cut)"/>
-    <rect x="70" y="7" width="20" height="53" rx="10"/>
-    <rect x="166" y="7" width="20" height="53" rx="10"/>
+    <rect x="214" y="240" width="596" height="539" rx="100" mask="url(#cut)"/>
+    <rect x="342" y="183" width="42" height="94" rx="12"/>
+    <rect x="640" y="183" width="42" height="94" rx="12"/>
   </g>
 </svg>
