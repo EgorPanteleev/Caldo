@@ -145,6 +145,7 @@ const Map<String, Object> be = {
   'presetsNone':
       "Прэсэт захоўвае тэму, акцэнт і ўсе паверхні — вярнуцца да іх можна адным дотыкам.",
   'presetsBuiltIn': "Убудаваныя",
+  'presetWhite': "Белая",
   'lookSampleTask': "Паліць кветкі",
   'lookSampleNext': "Патэлефанаваць стаматолагу",
   'lookSampleDone': "Купіць хлеб",

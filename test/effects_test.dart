@@ -185,34 +185,62 @@ void main() {
     );
   });
 
-  test('Dark is solid and its previous Frost pipeline remains available', () {
-    final originals = LookPreset.builtIn.take(2);
-    expect(originals.map((p) => (p.name, p.themeMode, p.accent.id)), [
+  test('built-ins follow Chagen’s order, themes and accents', () {
+    final presets = LookPreset.builtIn;
+    expect(presets.map((p) => (p.name, p.themeMode, p.accent.id)), [
       ('Dark', ThemeMode.dark, 'violet'),
-      ('Light', ThemeMode.light, 'violet'),
+      ('White', ThemeMode.light, 'violet'),
+      ('Graphite', ThemeMode.dark, 'slate'),
+      ('Midnight Glass', ThemeMode.dark, 'blue'),
+      ('Daylight Glass', ThemeMode.light, 'blue'),
+      ('Ember Glass', ThemeMode.dark, 'slate'),
+      ('Nightfall Glass', ThemeMode.dark, 'slate'),
     ]);
-    for (final surface in Surface.withEffects) {
-      expect(
-        originals.first.look.effectsOf(surface),
-        isEmpty,
-        reason: '$surface',
-      );
-    }
-    expect(LookPreset.builtIn, contains(LookPreset.darkFrost));
-    for (final preset in [LookPreset.darkFrost, originals.last]) {
-      final brightness = preset.themeMode == ThemeMode.light
-          ? Brightness.light
-          : Brightness.dark;
-      for (final surface in LookPreset.floating) {
-        expect(preset.look.glassOf(surface), isTrue, reason: '$surface');
-        // Let through, or the blur under it would not be seen.
-        final colour = preset.look.colourOf(surface, brightness)!;
-        expect(colour.a, inInclusiveRange(0.5, 0.9), reason: '$surface');
+    for (final preset in presets.take(3)) {
+      expect(preset.look.pipelines, isEmpty);
+      for (final surface in Surface.withEffects) {
+        expect(
+          preset.look.effectsOf(surface),
+          isEmpty,
+          reason: '${preset.name} $surface',
+        );
       }
-      expect(preset.look.glassOf(Surface.field), isFalse);
-      expect(preset.look.glassOf(Surface.cards), isFalse);
     }
+    final dark = presets.first.look;
+    expect(
+      dark.colourOf(Surface.selection, Brightness.dark),
+      const Color(0xFF414145),
+    );
+    expect(
+      dark.colourOf(Surface.selectedTabIcons, Brightness.dark),
+      Colors.white,
+    );
+    final white = AppTheme.paletteFor(Brightness.light, presets[1].look);
+    expect(white.bg, Colors.white);
+    expect(white.panel, const Color(0xFFF5F5F7));
+    final graphite = presets[2];
+    expect(graphite.accent.color, const Color(0xFFA6B7C7));
+    expect(
+      graphite.look.colourOf(Surface.ground, Brightness.dark),
+      const Color(0xFF1E1F22),
+    );
+    expect(graphite.look.fillSelectedTabIcons, isTrue);
   });
+
+  for (final (name, ground, panel, selection) in [
+    ('Ember Glass', 0xC4151312, 0xD125211F, 0xFFCCD8EA),
+    ('Nightfall Glass', 0xC4171C22, 0xD120272E, 0xFF879FC8),
+  ]) {
+    test('$name uses its own ground, panel and selection colours', () {
+      final look = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
+      expect(look.colourOf(Surface.ground, Brightness.dark), Color(ground));
+      expect(look.colourOf(Surface.panel, Brightness.dark), Color(panel));
+      expect(
+        look.pipelineOf(Surface.selection)!.baseOf(Brightness.dark),
+        Color(selection),
+      );
+    });
+  }
 
   test('Midnight Glass ships the supplied preset under its own name', () {
     final supplied = LookPreset.fromText(
@@ -273,11 +301,27 @@ void main() {
           .look;
       final daylight = presets.singleWhere((p) => p.name == 'Daylight Glass');
       expect(daylight.themeMode, ThemeMode.light);
-      for (final surface in Surface.values) {
+      for (final glass in presets.where((p) => p.name.endsWith(' Glass'))) {
+        for (final surface in Surface.values) {
+          expect(
+            glass.look.pipelineOf(surface)?.id,
+            midnight.pipelineOf(surface)?.id,
+            reason: '${glass.name} ${surface.name}',
+          );
+        }
+        for (final pipeline in midnight.pipelines) {
+          expect(
+            glass.look.pipelineById(pipeline.id)!.matchesPreset(pipeline),
+            isTrue,
+          );
+        }
         expect(
-          daylight.look.pipelineOf(surface)?.id,
-          midnight.pipelineOf(surface)?.id,
-          reason: surface.name,
+          EffectComposition.liquidGlass(
+            glass.look.pipelines
+                .singleWhere((p) => p.name == 'Liquid glass')
+                .effects,
+          ),
+          isTrue,
         );
       }
       expect(
@@ -286,25 +330,6 @@ void main() {
             .computeLuminance(),
         greaterThan(0.75),
       );
-      expect(
-        EffectComposition.liquidGlass(
-          daylight.look.pipelines
-              .singleWhere((p) => p.name == 'Liquid glass')
-              .effects,
-        ),
-        isTrue,
-      );
-
-      final forest = presets.singleWhere((p) => p.name == 'Forest');
-      expect(forest.accent.id, 'green');
-      expect(forest.look.glassOf(Surface.bar), isTrue);
-      final cocoa = presets.singleWhere((p) => p.name == 'Cocoa');
-      expect(cocoa.accent.id, 'amber');
-      expect(cocoa.look.glassOf(Surface.bar), isFalse);
-      expect(cocoa.look.effectsOf(Surface.panel).single.kind, EffectKind.noise);
-      final graphite = presets.singleWhere((p) => p.name == 'Graphite').look;
-      expect(graphite.effectsOf(Surface.ground), isEmpty);
-      expect(graphite.fillSelectedTabIcons, isFalse);
     },
   );
 
@@ -386,7 +411,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":12}');
+    expect(Look.defaults.toStorage(), '{"v":13}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -400,7 +425,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":12}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":13}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -451,7 +476,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":12}',
+      '{"v":13}',
     );
     // Only those that are coloured are read.
     expect(

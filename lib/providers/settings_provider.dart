@@ -425,6 +425,10 @@ class SettingsProvider extends ChangeNotifier {
         )) {
       return;
     }
+    if (_accent.id != base.accent.id) {
+      _accent = base.accent;
+      await SettingsPreferences.accent.write(prefs, _accent.id);
+    }
     _look = Look.current = base.look;
     await SettingsPreferences.saveLook(prefs, _look);
   }

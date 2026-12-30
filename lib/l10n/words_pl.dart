@@ -148,6 +148,7 @@ const Map<String, Object> pl = {
   'presetsNone':
       "Preset zachowuje motyw, akcent i każdą powierzchnię – wrócisz do nich jednym dotknięciem.",
   'presetsBuiltIn': "Wbudowane",
+  'presetWhite': "Biały",
   'lookSampleTask': "Podlać kwiaty",
   'lookSampleNext': "Zadzwonić do dentysty",
   'lookSampleDone': "Kupić chleb",

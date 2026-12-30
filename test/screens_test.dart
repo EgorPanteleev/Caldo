@@ -1649,23 +1649,25 @@ void main() {
     await tester.tap(find.text('Presets'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Indigo'), findsNothing);
-    expect(find.text('Midnight Glass'), findsOneWidget);
-    expect(find.text('Daylight Glass'), findsOneWidget);
-    final rose = find.text('Rose Paper');
-    await tester.ensureVisible(rose);
+    for (final preset in LookPreset.builtIn) {
+      expect(find.text(preset.name), findsOneWidget);
+    }
+    expect(find.text('Light'), findsNothing);
+    expect(find.text('Dark Frost'), findsNothing);
+    final nightfall = find.text('Nightfall Glass');
+    await tester.ensureVisible(nightfall);
     await tester.pumpAndSettle();
-    expect(rose.hitTestable(), findsOneWidget);
-    await tester.tap(rose);
+    expect(nightfall.hitTestable(), findsOneWidget);
+    await tester.tap(nightfall);
     await tester.pumpAndSettle();
 
     final settings = Provider.of<SettingsProvider>(
-      tester.element(rose),
+      tester.element(nightfall),
       listen: false,
     );
-    expect(settings.presetInForce?.name, 'Rose Paper');
-    expect(settings.themeMode, ThemeMode.light);
-    expect(settings.accent.id, 'pink');
+    expect(settings.presetInForce?.name, 'Nightfall Glass');
+    expect(settings.themeMode, ThemeMode.dark);
+    expect(settings.accent.id, 'slate');
     expect(settings.presets, isEmpty);
     expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
   });
