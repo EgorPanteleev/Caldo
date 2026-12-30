@@ -2,13 +2,13 @@
   <!-- One outline keeps the page from peeking around the header corners. -->
   <defs>
     <linearGradient id="page" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="720">
-      <stop offset="0.5" stop-color="#F39B74"/>
+      <stop offset="0.5" stop-color="#69A18E"/>
       <stop offset="0.5" stop-color="#E2E2E2"/>
     </linearGradient>
   </defs>
   <g transform="translate(-256 -256) scale(1.5)">
     <rect x="214" y="240" width="596" height="539" rx="100" fill="url(#page)"/>
-    <g fill="#96513E">
+    <g fill="#2E534A">
       <rect x="342" y="183" width="42" height="94" rx="12"/>
       <rect x="640" y="183" width="42" height="94" rx="12"/>
     </g>
