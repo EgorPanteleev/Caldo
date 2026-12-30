@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+/// Line width in the navigation icons' 22 × 22 coordinate space.
+const navigationStrokeWidth = 1.45;
+const _halfStroke = navigationStrokeWidth / 2;
+
 /// The two-line Calendar page shared by the tab and sidebar.
 class CalendarGlyph extends StatelessWidget {
   final bool selected;
@@ -20,26 +24,39 @@ class _CalendarPainter extends CustomPainter {
 
   const _CalendarPainter(this.selected, this.color);
 
+  static const _pageBounds = Rect.fromLTRB(2.75, 3.65, 19.25, 20.15);
+  static final _inside = _pageBounds.deflate(navigationStrokeWidth);
   static final _page = Path.combine(
     PathOperation.union,
+    Path()..addRRect(RRect.fromRectXY(_pageBounds, 1.85, 1.85)),
     Path()
-      ..addRRect(const RRect.fromLTRBXY(2.75, 3.65, 19.25, 20.15, 1.85, 1.85)),
-    Path()
-      ..addRect(const Rect.fromLTRB(5.5, 1.85, 7.35, 4.5))
-      ..addRect(const Rect.fromLTRB(14.65, 1.85, 16.5, 4.5)),
+      ..addRect(const Rect.fromLTWH(5.7, 1.85, navigationStrokeWidth, 2.65))
+      ..addRect(const Rect.fromLTWH(14.85, 1.85, navigationStrokeWidth, 2.65)),
   );
-  static const _longLine = RRect.fromLTRBXY(7, 11.15, 15, 12.65, 0.55, 0.55);
-  static const _shortLine = RRect.fromLTRBXY(7, 14.8, 12.4, 16.3, 0.55, 0.55);
+
+  static RRect _line(double x, double y, double width) => RRect.fromRectXY(
+    Rect.fromLTWH(x, y - _halfStroke, width, navigationStrokeWidth),
+    0.55,
+    0.55,
+  );
+
+  static final _longLine = _line(7, 11.9, 8);
+  static final _shortLine = _line(7, 15.55, 5.4);
+  static final _divider = Rect.fromCenter(
+    center: const Offset(11, 8.25),
+    width: _inside.width,
+    height: navigationStrokeWidth,
+  );
   static final _outline = Path.from(_page)
     ..fillType = PathFillType.evenOdd
-    ..addRect(const Rect.fromLTRB(4.6, 5.5, 17.4, 7.35))
-    ..addRect(const Rect.fromLTRB(4.6, 9.15, 17.4, 18.3))
+    ..addRect(Rect.fromPoints(_inside.topLeft, _divider.topRight))
+    ..addRect(Rect.fromPoints(_divider.bottomLeft, _inside.bottomRight))
     ..addRRect(_longLine)
     ..addRRect(_shortLine);
   // The cutouts reveal the selected surface, including its glass effects.
   static final _filled = Path.from(_page)
     ..fillType = PathFillType.evenOdd
-    ..addRRect(const RRect.fromLTRBXY(4.95, 5.9, 17.05, 7.1, 0.5, 0.5))
+    ..addRRect(_line(4.95, 6.5, 12.1))
     ..addRRect(_longLine)
     ..addRRect(_shortLine);
 
@@ -81,9 +98,8 @@ class _VaultPainter extends CustomPainter {
 
   const _VaultPainter(this.selected, this.color);
 
-  static const _weight = 1.55;
   static const _body = RRect.fromLTRBXY(3.65, 8.5, 18.35, 19.9, 3.35, 3.35);
-  static final _inside = _body.deflate(_weight);
+  static final _inside = _body.deflate(navigationStrokeWidth);
   static const _shackleCorner = Radius.circular(2.9);
   static final _shackle = Path()
     ..moveTo(7.075, 9.2)
@@ -94,7 +110,16 @@ class _VaultPainter extends CustomPainter {
     ..lineTo(14.925, 9.2);
   static final _keyhole = Path()
     ..addOval(Rect.fromCircle(center: const Offset(11, 13.32), radius: 1.32))
-    ..addRRect(const RRect.fromLTRBXY(10.27, 13.25, 11.73, 16.9, 0.73, 0.73));
+    ..addRRect(
+      const RRect.fromLTRBXY(
+        11 - _halfStroke,
+        13.25,
+        11 + _halfStroke,
+        16.9,
+        _halfStroke,
+        _halfStroke,
+      ),
+    );
   // Let the selection surface show through the keyhole, including on glass.
   static final _filled = Path.combine(
     PathOperation.difference,
@@ -117,7 +142,7 @@ class _VaultPainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = _weight,
+        ..strokeWidth = navigationStrokeWidth,
     );
     if (selected) {
       canvas.drawPath(_filled, ink);
@@ -177,7 +202,7 @@ class _TasksPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.55
+      ..strokeWidth = navigationStrokeWidth
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.save();

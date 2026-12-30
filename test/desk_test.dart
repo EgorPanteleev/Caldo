@@ -412,6 +412,16 @@ void main() {
     }
   }
 
+  // Sum coverage across a horizontal stroke, including antialiased edges.
+  void expectStrokeWidth(ByteData pixels, int scale, {required int top}) {
+    var coverage = 0;
+    for (var y = top * scale; y < (top + 3) * scale; y++) {
+      final index = y * 22 * scale + 11 * scale;
+      coverage += pixels.getUint8(index * 4 + 3);
+    }
+    expect(coverage / (255 * scale), closeTo(navigationStrokeWidth, 0.08));
+  }
+
   testWidgets('Tasks fills only the top card when selected', (tester) async {
     await pumpApp(tester, wide);
 
@@ -447,6 +457,7 @@ void main() {
         int alpha(double x, double y) => bytes.getUint8(
           ((y * ratio).round() * width + (x * ratio).round()) * 4 + 3,
         );
+        expectStrokeWidth(bytes, ratio, top: 16);
         return (
           outline: alpha(11, 4.5),
           face: alpha(11, 9),
@@ -518,6 +529,7 @@ void main() {
         int alpha(int x, int y) =>
             bytes.getUint8(((y * ratio) * width + x * ratio) * 4 + 3);
 
+        if (!selected) expectStrokeWidth(bytes, ratio, top: 3);
         expect(alpha(6, 3), 255);
         expect(alpha(11, 6), 0);
         final page = selected ? 255 : 0;
@@ -585,8 +597,9 @@ void main() {
         int alpha(double x, double y) => bytes.getUint8(
           ((y * ratio).round() * size + (x * ratio).round()) * 4 + 3,
         );
+        expectStrokeWidth(bytes, ratio, top: 1);
         // The crest extends beyond the old dome, but the shoulder curves in.
-        expect(alpha(9, 2.25), 255);
+        expect(alpha(9, 2.5), 255);
         expect(alpha(7, 3), 0);
         return (
           shackle: alpha(11, 3),
@@ -660,6 +673,7 @@ void main() {
           return pixels.getUint8(index * 4 + 3);
         }
 
+        if (!selected) expectStrokeWidth(pixels, scale, top: 1);
         expect(alphaAt(11, 6), selected ? 255 : 0);
         expect(alphaAt(11, 11), 0);
         // The cutout follows the middle of the unselected ring's stroke.
