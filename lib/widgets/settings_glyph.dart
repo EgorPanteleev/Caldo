@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'navigation_glyphs.dart';
+
 /// The rounded, six-tooth Settings gear.
 class SettingsGlyph extends StatelessWidget {
   final bool selected;
@@ -22,10 +24,9 @@ class _SettingsPainter extends CustomPainter {
 
   const _SettingsPainter(this.selected, this.color);
 
-  static const _strokeWidth = 1.45;
   static const _tip = 8.48;
   // Match the outline's outer edge while keeping the center open.
-  static const _filledScale = 1 + _strokeWidth / (2 * _tip);
+  static const _filledScale = 1 + navigationStrokeWidth / (2 * _tip);
 
   static final _centerRing = Rect.fromCircle(center: Offset.zero, radius: 3.15);
   static final _contour = _gearPath();
@@ -72,7 +73,7 @@ class _SettingsPainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = selected ? PaintingStyle.fill : PaintingStyle.stroke
-        ..strokeWidth = _strokeWidth
+        ..strokeWidth = navigationStrokeWidth
         ..strokeJoin = StrokeJoin.round,
     );
     canvas.restore();
