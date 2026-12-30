@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <!-- Lower the tabs into the band so a round launcher mask keeps both. -->
-  <rect width="1024" height="360" fill="#D97661"/>
-  <g fill="#673C38">
+  <rect width="1024" height="360" fill="#F39B74"/>
+  <g fill="#96513E">
     <rect x="342" y="236" width="42" height="94" rx="12"/>
     <rect x="640" y="236" width="42" height="94" rx="12"/>
   </g>
