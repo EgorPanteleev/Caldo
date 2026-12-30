@@ -39,72 +39,68 @@ class LookPreset {
       // use their opaque stock fills without a blur.
       look: const Look(
         showTabBarOutline: false,
-        colours: {'dark.islands': 0x8C2C2C31},
+        colours: {
+          'dark.selection': 0xFF414145,
+          'dark.selectedTabIcons': 0xFFFFFFFF,
+          'dark.islands': 0x8C2C2C31,
+        },
       ),
     ),
     LookPreset(
-      name: 'Light',
+      name: 'White',
       themeMode: ThemeMode.light,
       accent: AppAccent.byId('violet'),
-      look: _frosted,
+      look: const Look(
+        showTabBarOutline: false,
+        colours: {'light.ground': 0xFFFFFFFF, 'light.panel': 0xFFF5F5F7},
+      ),
     ),
-    ..._builtInCollection,
-    darkFrost,
+    _graphitePreset,
+    ..._glassPresets,
   ]);
 
   /// Whether it is one the app comes with ([builtIn]).
   bool get isBuiltIn => builtIn.contains(this);
 
-  /// What floats over the screen, the surfaces on a built-in preset's
-  /// glass. The fields are left out: a blur on them is never a glass.
-  static const floating = [
-    Surface.head,
-    Surface.bar,
-    Surface.islands,
-    Surface.actionBars,
-    Surface.menus,
-    Surface.popups,
-  ];
-
-  /// The original Dark remains available with its Frost pipeline.
+  /// The pre-v12 Dark look for upgrades and scrolling tests.
   static final darkFrost = LookPreset(
     name: 'Dark Frost',
     themeMode: ThemeMode.dark,
     accent: AppAccent.byId('violet'),
-    look: _frosted,
-  );
-
-  /// Dark Frost's and Light's: a plain blur on a pipeline without a colour of its
-  /// own, so each surface is laid in its own grey, let through enough to
-  /// see what passes under — the menus and popups least, as words stand
-  /// on them. The grey of a surface that lays its own over the palette
-  /// (the menus') is the palette's own, so nothing else reading it moves.
-  static final _frosted = Look(
-    showTabBarOutline: false,
-    pipelines: [
-      Pipeline(
-        id: 1,
-        name: 'Frost',
-        effects: [
-          Effect(EffectKind.blur, const {'radius': 24.0}),
-        ],
-      ),
-    ],
-    uses: {for (final surface in floating) surface: 1},
-    colours: const {
-      'dark.head': 0xB8111112,
-      'dark.bar': 0xAD26262A,
-      'dark.islands': 0x8C2C2C31,
-      'dark.actionBars': 0xCC2C2C31,
-      'dark.menus': 0xD626262A,
-      'dark.popups': 0xDB18181A,
-      'light.head': 0xBFF7F7F8,
-      'light.bar': 0xB8FFFFFF,
-      'light.islands': 0x99E6E6EB,
-      'light.actionBars': 0xD1E6E6EB,
-      'light.menus': 0xDBF1F1F3,
-      'light.popups': 0xE0F7F7F8,
-    },
+    look: Look(
+      showTabBarOutline: false,
+      pipelines: [
+        Pipeline(
+          id: 1,
+          name: 'Frost',
+          effects: [
+            Effect(EffectKind.blur, const {'radius': 24.0}),
+          ],
+        ),
+      ],
+      uses: const {
+        Surface.head: 1,
+        Surface.bar: 1,
+        Surface.islands: 1,
+        Surface.actionBars: 1,
+        Surface.menus: 1,
+        Surface.popups: 1,
+      },
+      colours: const {
+        'dark.head': 0xB8111112,
+        'dark.bar': 0xAD26262A,
+        'dark.islands': 0x8C2C2C31,
+        'dark.actionBars': 0xCC2C2C31,
+        'dark.menus': 0xD626262A,
+        'dark.popups': 0xDB18181A,
+        'light.head': 0xBFF7F7F8,
+        'light.bar': 0xB8FFFFFF,
+        'light.islands': 0x99E6E6EB,
+        'light.actionBars': 0xD1E6E6EB,
+        'light.menus': 0xDBF1F1F3,
+        'light.popups': 0xE0F7F7F8,
+      },
+    ),
   );
 
   /// Whether the app is drawn as this preset has it.

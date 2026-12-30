@@ -145,6 +145,7 @@ const Map<String, Object> nl = {
   'presetsNone':
       "Een voorinstelling bewaart het thema, het accent en elk vlak, terug met één tik.",
   'presetsBuiltIn': "Ingebouwd",
+  'presetWhite': "Wit",
   'lookSampleTask': "Planten water geven",
   'lookSampleNext': "Tandarts bellen",
   'lookSampleDone': "Brood kopen",

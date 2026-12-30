@@ -143,6 +143,7 @@ const Map<String, Object> tr = {
   'presetsNone':
       "Hazır ayar temayı, vurgu rengini ve her yüzeyi saklar; bir dokunuşla geri dönersiniz.",
   'presetsBuiltIn': "Yerleşik",
+  'presetWhite': "Beyaz",
   'lookSampleTask': "Çiçekleri sula",
   'lookSampleNext': "Dişçiyi ara",
   'lookSampleDone': "Ekmek al",

@@ -112,27 +112,36 @@ void main() {
   ) async {
     final settings = await openAppearance(tester);
     final dark = tile('Dark');
-    final light = tile('Light');
+    final white = tile('White');
     final midnight = tile('Midnight Glass');
     expect(dark.hitTestable(), findsOneWidget);
-    expect(light.hitTestable(), findsOneWidget);
+    expect(white.hitTestable(), findsOneWidget);
     expect(midnight.hitTestable(), findsOneWidget);
     expect(tile('Indigo'), findsNothing);
-    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(midnight).dy);
+    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(white).dy);
+    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(tile('Graphite')).dy);
+    expect(
+      tester.getTopLeft(midnight).dy,
+      greaterThan(tester.getTopLeft(dark).dy),
+    );
+    for (final name in ['Daylight Glass', 'Ember Glass', 'Nightfall Glass']) {
+      expect(tile(name).hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(midnight).dy, tester.getTopLeft(tile(name)).dy);
+    }
     expect(
       tester.getBottomLeft(dark).dy,
       lessThan(tester.getTopLeft(find.text('Theme')).dy),
     );
     expect(tester.widget<Semantics>(dark).properties.selected, isFalse);
 
-    await tester.tap(light);
+    await tester.tap(white);
     await tester.pumpAndSettle();
     expect(
       settings.presetInForce,
-      LookPreset.builtIn.singleWhere((preset) => preset.name == 'Light'),
+      LookPreset.builtIn.singleWhere((preset) => preset.name == 'White'),
     );
-    expect(tester.widget<Semantics>(light).properties.selected, isTrue);
-    expect(Theme.of(tester.element(light)).brightness, Brightness.light);
+    expect(tester.widget<Semantics>(white).properties.selected, isTrue);
+    expect(Theme.of(tester.element(white)).brightness, Brightness.light);
     expect(find.text('Appearance'), findsNWidgets(2));
     expect(find.text('Surfaces'), findsOneWidget);
   }, variant: linux);
@@ -142,9 +151,6 @@ void main() {
   ) async {
     final settings = await openAppearance(tester);
     final daylight = tile('Daylight Glass');
-    expect(tile('Midnight Glass').hitTestable(), findsOneWidget);
-    expect(tile('Forest').hitTestable(), findsOneWidget);
-    expect(tile('Cocoa').hitTestable(), findsOneWidget);
     await tester.tap(daylight);
     await tester.pumpAndSettle();
 

@@ -7,6 +7,7 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/settings/settings_migrations.dart';
 import 'package:caldo/settings/settings_preferences.dart';
 import 'package:caldo/settings/settings_restore_journal.dart';
+import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effect_settings.dart' show Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
@@ -64,10 +65,12 @@ void main() {
     'saved and built-in presets with the same name keep separate bases',
     () async {
       addTearDown(() => Look.current = Look.defaults);
-      final forest = LookPreset.builtIn.singleWhere((p) => p.name == 'Forest');
+      final ember = LookPreset.builtIn.singleWhere(
+        (p) => p.name == 'Ember Glass',
+      );
       final saved = LookPreset.builtIn
           .singleWhere((p) => p.name == 'Midnight Glass')
-          .named(forest.name);
+          .named(ember.name);
       SharedPreferences.setMockInitialValues({
         'look_presets': LookPreset.toStorage([saved]),
         'look_preset_base': saved.name,
@@ -88,28 +91,28 @@ void main() {
       expect(settings.presetInForce, same(settings.presets.single));
       expect(settings.baseLook, saved.look);
 
-      await settings.applyPreset(forest);
-      expect(settings.presetInForce, same(forest));
-      expect(settings.baseLook, forest.look);
-      await settings.update(look: forest.look.copyWith(corners: 21));
+      await settings.applyPreset(ember);
+      expect(settings.presetInForce, same(ember));
+      expect(settings.baseLook, ember.look);
+      await settings.update(look: ember.look.copyWith(corners: 21));
 
       final reopened = await reopen();
-      expect(reopened.basePreset, same(forest));
+      expect(reopened.basePreset, same(ember));
       expect(reopened.presetInForce, isNull);
       expect(reopened.presets.single.look, saved.look);
       final backup = await SettingsProvider.exported();
 
-      await reopened.renamePreset(reopened.presets.single, 'My Forest');
-      expect(reopened.basePreset, same(forest));
+      await reopened.renamePreset(reopened.presets.single, 'My Ember');
+      expect(reopened.basePreset, same(ember));
       await reopened.deletePreset(reopened.presets.single);
-      expect(reopened.basePreset, same(forest));
+      expect(reopened.basePreset, same(ember));
 
       SharedPreferences.setMockInitialValues({});
       final restored = await reopen();
       await restored.restore(SettingsProvider.checkBackupSettings(backup));
-      expect(restored.basePreset, same(forest));
+      expect(restored.basePreset, same(ember));
       await restored.update(look: restored.look.resetTo(restored.baseLook));
-      expect(restored.presetInForce, same(forest));
+      expect(restored.presetInForce, same(ember));
 
       await restored.applyPreset(restored.presets.single);
       final reopenedSaved = await reopen();
@@ -144,8 +147,8 @@ void main() {
     }
   });
 
-  String previousLook(Look look) =>
-      jsonEncode({...jsonDecode(look.toStorage()) as Map, 'v': 11});
+  String previousLook(Look look, int version) =>
+      jsonEncode({...jsonDecode(look.toStorage()) as Map, 'v': version});
 
   test('only untouched built-in Dark drops Frost on upgrade', () async {
     addTearDown(() => Look.current = Look.defaults);
@@ -174,7 +177,7 @@ void main() {
         'look_preset_base_selection': [source, 'Dark'],
         'theme_mode': 'dark',
         'accent_id': old.accent.id,
-        'app_look': previousLook(before),
+        'app_look': previousLook(before, 11),
       });
       final settings = SettingsProvider();
       addTearDown(settings.dispose);
@@ -183,9 +186,77 @@ void main() {
       expect(settings.presets.single.look, old.look);
       final prefs = await SharedPreferences.getInstance();
       expect(SettingsPreferences.appearance(prefs).look, after);
-      await settings.applyPreset(LookPreset.darkFrost);
+    }
+  });
+
+  test(
+    'only unchanged built-in Dark and Graphite follow the new palettes',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      const oldDark = Look(
+        showTabBarOutline: false,
+        colours: {'dark.islands': 0x8C2C2C31},
+      );
+      for (final (name, old) in [
+        ('Dark', oldDark),
+        ('Graphite', SettingsMigrations.graphiteV12),
+      ]) {
+        final current = LookPreset.builtIn.singleWhere((p) => p.name == name);
+        final saved = LookPreset(
+          name: name,
+          themeMode: ThemeMode.dark,
+          accent: AppAccent.byId('violet'),
+          look: old,
+        );
+        for (final (source, version, accent, look, upgrade) in [
+          ('built-in', 12, 'violet', old, true),
+          ('built-in', 12, 'violet', old.copyWith(corners: 23), false),
+          ('built-in', 12, 'teal', old, false),
+          ('built-in', 13, 'violet', old, false),
+          ('saved', 12, 'violet', old, false),
+        ]) {
+          SharedPreferences.setMockInitialValues({
+            'look_presets': LookPreset.toStorage([saved]),
+            'look_preset_base_selection': [source, name],
+            'theme_mode': 'dark',
+            'accent_id': accent,
+            'app_look': previousLook(look, version),
+          });
+          final settings = SettingsProvider();
+          addTearDown(settings.dispose);
+          await settings.load();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          final stored = SettingsPreferences.appearance(prefs);
+          expect(stored.look, upgrade ? current.look : look);
+          expect(stored.accent.id, upgrade ? current.accent.id : accent);
+          expect(stored.presets.single.look, old);
+          expect(settings.look, stored.look);
+          expect(settings.accent.id, stored.accent.id);
+          expect(settings.presetInForce == current, upgrade);
+        }
+      }
+    },
+  );
+
+  test('a retired preset keeps its appearance and any saved copy', () async {
+    addTearDown(() => Look.current = Look.defaults);
+    final frost = LookPreset.darkFrost;
+    final saved = frost.named('My Frost');
+    for (final keepCopy in [false, true]) {
+      SharedPreferences.setMockInitialValues({
+        'look_preset_base_selection': ['built-in', frost.name],
+        'theme_mode': frost.themeMode.name,
+        'accent_id': frost.accent.id,
+        'app_look': previousLook(frost.look, 12),
+        if (keepCopy) 'look_presets': LookPreset.toStorage([saved]),
+      });
+      final settings = SettingsProvider();
+      addTearDown(settings.dispose);
       await settings.load();
-      expect(settings.presetInForce, same(LookPreset.darkFrost));
+      expect(settings.look, frost.look);
+      expect(settings.presetInForce?.name, keepCopy ? saved.name : null);
+      expect(settings.presets.map((p) => p.name), [if (keepCopy) saved.name]);
     }
   });
 

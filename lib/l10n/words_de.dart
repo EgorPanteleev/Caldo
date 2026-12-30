@@ -145,6 +145,7 @@ const Map<String, Object> de = {
   'presetsNone':
       "Eine Vorlage hält Design, Akzent und jede Fläche fest – mit einem Tippen wieder da.",
   'presetsBuiltIn': "Mitgeliefert",
+  'presetWhite': "Weiß",
   'lookSampleTask': "Blumen gießen",
   'lookSampleNext': "Zahnarzt anrufen",
   'lookSampleDone': "Brot kaufen",

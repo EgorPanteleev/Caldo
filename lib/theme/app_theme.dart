@@ -276,6 +276,13 @@ class AppAccent {
       soft: Color(0xFFE87FAA),
       gradientEnd: Color(0xFFB43A6D),
     ),
+    AppAccent(
+      id: 'slate',
+      label: 'Slate',
+      color: Color(0xFFA6B7C7),
+      soft: Color(0xFFC1CEDA),
+      gradientEnd: Color(0xFF657789),
+    ),
   ];
 
   static AppAccent byId(String? id) =>

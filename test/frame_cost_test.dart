@@ -326,14 +326,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final name in ['Dark Frost', 'Midnight Glass']) {
+  for (final LookPreset(:name, :look) in [
+    LookPreset.darkFrost,
+    LookPreset.builtIn.singleWhere((p) => p.name == 'Midnight Glass'),
+  ]) {
     testWidgets('$name reuses the scrolling day under Schedule and Calendar', (
       tester,
     ) async {
       final profile = GlassProfile();
       GlassProfile.current = profile;
       addTearDown(() => GlassProfile.current = null);
-      Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
+      Look.current = look;
       await pumpHome(tester, busyDay: true);
       Future<void> checkDay(Finder list, {required bool calendar}) async {
         final position = tester

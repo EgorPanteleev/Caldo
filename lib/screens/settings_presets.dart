@@ -37,7 +37,7 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
   Widget row(LookPreset preset) => SettingsRow(
     leading: _PresetMark(preset.accent),
     title: _presetName(preset, s),
-    value: _themeNames(s)[preset.themeMode],
+    value: preset.isBuiltIn ? null : _themeNames(s)[preset.themeMode],
     onTap: () => apply(preset),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
@@ -142,18 +142,23 @@ class _PresetGallery extends StatelessWidget {
           LayoutBuilder(
             builder: (context, box) {
               const gap = 8.0;
-              final minimum = more == null ? 84.0 : 132.0;
-              final columns = ((box.maxWidth + gap) / (minimum + gap))
-                  .floor()
-                  .clamp(1, 3);
-              final width = (box.maxWidth - gap * (columns - 1)) / columns;
+              final minimum = more == null ? 124.0 : 132.0;
+              final capacity = ((box.maxWidth + gap) / (minimum + gap)).floor();
+              // When built-ins wrap, keep the three plain looks above the glass.
+              int columns(int index) {
+                if (more != null) return capacity.clamp(1, 3);
+                if (capacity >= presets.length) return presets.length;
+                if (index < 3) return capacity.clamp(1, 3);
+                return capacity >= 4 ? 4 : capacity.clamp(1, 2);
+              }
+
               return Wrap(
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  for (final preset in presets)
+                  for (final (index, preset) in presets.indexed)
                     SizedBox(
-                      width: width,
+                      width: (box.maxWidth + gap) / columns(index) - gap,
                       child: _PresetTile(
                         preset: preset,
                         name: _presetName(preset, s),
@@ -405,12 +410,12 @@ Future<void> _pastePresets(
   }
 }
 
-/// The original built-in names have localized labels.
+/// Localize Dark and White only in the built-in list.
 String _presetName(LookPreset preset, S s) => !preset.isBuiltIn
     ? preset.name
     : switch (preset.name) {
         'Dark' => s.themeDark,
-        'Light' => s.themeLight,
+        'White' => s.presetWhite,
         _ => preset.name,
       };
 

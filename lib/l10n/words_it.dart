@@ -146,6 +146,7 @@ const Map<String, Object> it = {
   'presetsNone':
       "Una preimpostazione conserva il tema, l’accento e ogni superficie, da ritrovare con un tocco.",
   'presetsBuiltIn': "Incluse",
+  'presetWhite': "Bianco",
   'lookSampleTask': "Innaffiare le piante",
   'lookSampleNext': "Chiamare il dentista",
   'lookSampleDone': "Comprare il pane",

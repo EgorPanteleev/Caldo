@@ -86,6 +86,7 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
+  /// Version 13 protects later edits that recreate the old Dark or Graphite.
   /// Version 12 distinguishes new colour picks from the original built-in
   /// reply circles. At 11 tab islands began to share one style.
   /// At 10 the chat list and open chats got their own island surfaces.
@@ -102,7 +103,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 12;
+  static const _version = 13;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
