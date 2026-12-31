@@ -176,6 +176,8 @@ Apply `20270102029000_delete_agent_subchat.sql` before updating workers for subc
 
 Apply `20270102030000_chat_live_queued_edits.sql` before enabling edits to messages awaiting delivery in active chats. `edit_live_queued_message` updates the inbox and automatic title together. Existing clients keep using `edit_queued_message` before Start.
 
+Apply `20270102031000_chat_message_search.sql` for Chagen’s indexed message search. Allow a maintenance window for the initial index builds on `chat_items` because they block writes. Existing clients can keep reading the table directly.
+
 ### Cloud attachment retention
 
 Older connected Caldo clients track attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.
