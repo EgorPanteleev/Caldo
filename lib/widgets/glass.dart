@@ -317,6 +317,7 @@ class GlassTop extends StatefulWidget {
   final Widget? head;
   final Widget body;
   final double _minHeadHeight;
+  final bool frosted;
 
   /// A backdrop spanning the status inset and floating controls.
   final Widget? underlay;
@@ -336,14 +337,20 @@ class GlassTop extends StatefulWidget {
     this.fade,
     this.below,
     this.underlay,
-  }) : _minHeadHeight = 0;
+  }) : _minHeadHeight = 0,
+       frosted = false;
 
-  /// A 60-point minimum below the status bar with a sharp lower edge.
-  const GlassTop.tall({super.key, required this.head, required this.body})
-    : fade = 0,
-      below = null,
-      underlay = null,
-      _minHeadHeight = 60;
+  /// A 60-point minimum below the status bar. A frosted head fades
+  /// from above the title to clear by the first unobstructed row.
+  const GlassTop.tall({
+    super.key,
+    required this.head,
+    required this.body,
+    this.frosted = false,
+  }) : fade = frosted ? 56 : 0,
+       below = null,
+       underlay = null,
+       _minHeadHeight = 60;
 
   /// How much of the ground is laid over what passes under as built, so
   /// the title reads over it: all of it, or 65% over a blur
@@ -455,7 +462,11 @@ class _GlassTopState extends State<GlassTop> {
                 valueListenable: _strength,
                 builder: (context, strength, _) => strength == 0
                     ? const SizedBox.expand()
-                    : _Glass(fade: fade, strength: strength),
+                    : _Glass(
+                        fade: fade,
+                        strength: strength,
+                        frosted: widget.frosted,
+                      ),
               ),
             ),
           // Taps on the head stay there rather than reaching a card blurred
@@ -561,17 +572,32 @@ class _UnderHead extends BoxConstraints {
 class _Glass extends StatelessWidget {
   final double? fade;
   final double strength;
+  final bool frosted;
 
-  const _Glass({this.fade, required this.strength});
+  const _Glass({this.fade, required this.strength, required this.frosted});
+
+  static final _frost = [
+    Effect(EffectKind.blur, const {'radius': 10.0}),
+  ];
 
   /// Where the bands hand over to the smooth part.
   static const _light = 2.0;
 
   @override
   Widget build(BuildContext context) {
+    // A custom head pipeline still takes precedence over the local frost.
     final p = AppTheme.of(context);
-    if (!Look.current.glassOf(Surface.head)) return _solid(context);
-    final set = Look.current.effectsOf(Surface.head);
+    final useFrost = frosted && !Look.current.effectsSet(Surface.head);
+    final drawn = SurfaceBox.drawnOf(
+      context,
+      Surface.head,
+      effects: useFrost ? _frost : null,
+      colour: useFrost
+          ? p.bg.withValues(alpha: Surface.head.fillAs(glass: true))
+          : null,
+    );
+    if (!drawn.glass) return _solid(context, drawn);
+    final set = drawn.effects;
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) {
@@ -581,11 +607,7 @@ class _Glass extends StatelessWidget {
           final stops = [0.0, height > 0 ? full / height : 0.0, 1.0];
           // The colour is laid over the rest and faded out with it: in the
           // bands it would end in a line.
-          final colour = Look.current.colourIn(
-            Surface.head,
-            p,
-            Theme.of(context).brightness,
-          );
+          final colour = drawn.colour;
           final fill = colour.withValues(alpha: colour.a * strength);
           Widget layers(Placing? at, List<Effect> effects, EffectTile? tile) {
             return Stack(
@@ -652,8 +674,7 @@ class _Glass extends StatelessWidget {
   /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
   /// a gradient of it; effects that can't be drawn from a tile
   /// ([EffectComposition.tiled]), by a mask.
-  Widget _solid(BuildContext context) {
-    final drawn = SurfaceBox.drawnOf(context, Surface.head);
+  Widget _solid(BuildContext context, SurfaceDrawn drawn) {
     if (drawn.effects.isEmpty) {
       return IgnorePointer(
         child: LayoutBuilder(

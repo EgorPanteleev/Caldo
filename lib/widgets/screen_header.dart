@@ -18,6 +18,7 @@ class ScreenHeader extends StatelessWidget {
   final String title;
   final int? count;
   final bool showBack;
+  final bool centerTitle;
 
   /// Opens app navigation on a wide screen. Task views include it by default.
   final bool menu;
@@ -31,6 +32,7 @@ class ScreenHeader extends StatelessWidget {
     required this.title,
     this.count,
     this.showBack = false,
+    this.centerTitle = false,
     this.menu = false,
     this.actions = const [],
     this.view,
@@ -43,6 +45,26 @@ class ScreenHeader extends StatelessWidget {
     final button = !showBack && (menu || view != null)
         ? DeskMenu.buttonOf(context)
         : null;
+    if (centerTitle &&
+        button == null &&
+        !showBack &&
+        actions.isEmpty &&
+        count == null &&
+        view == null) {
+      return Center(
+        heightFactor: 1,
+        child: Text(
+          title,
+          key: screenTitleKey,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontSize: 18,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      );
+    }
     final start = button == null ? 20.0 : DeskMenu.inset;
     return Padding(
       padding: EdgeInsets.fromLTRB(showBack ? 4 : start, 12, 12, 8),

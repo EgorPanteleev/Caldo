@@ -701,7 +701,7 @@ void main() {
   ) async {
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
     final check = find.text('Check for updates');
-    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.drag(find.byType(Scrollable), const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(check.hitTestable(), findsOneWidget);
     await tester.tap(check);
@@ -735,7 +735,7 @@ void main() {
       // Scrolled into reach, but not up under the title the rows pass
       // under, where `ensureVisible` would put it.
       while (find.text(page).hitTestable().evaluate().isEmpty) {
-        await tester.drag(find.byType(ListView), const Offset(0, -100));
+        await tester.drag(find.byType(Scrollable), const Offset(0, -100));
         await tester.pumpAndSettle();
       }
       await tester.tap(find.text(page));
@@ -4612,7 +4612,9 @@ void main() {
         final scroll = find.descendant(
           of: page,
           matching: find.byType(
-            screen == AppScreen.vault ? SingleChildScrollView : ListView,
+            screen == AppScreen.vault
+                ? SingleChildScrollView
+                : CustomScrollView,
           ),
         );
         expect(tester.getRect(scroll).bottom, bottom);
