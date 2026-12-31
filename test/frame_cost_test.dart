@@ -161,7 +161,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  testWidgets('no tab blurs or draws aside as built', (tester) async {
+  testWidgets('only the scrolled Settings header blurs by default', (tester) async {
     await pumpHome(tester);
     final costs = <String, List<_Cost>>{};
     costs['Schedule'] = await scrolled(tester);
@@ -175,7 +175,23 @@ void main() {
     await open(tester, 'Vault');
     costs['Vault'] = await scrolled(tester);
     await open(tester, 'Settings');
-    costs['Settings'] = await scrolled(tester);
+    final list = Scrollable.of(tester.element(find.text('Screens'))).position;
+    expect(_costOf(tester).backdrops, isEmpty);
+    final settings = await scrolled(tester);
+    // Rows stay under the title after the gesture ends. The full blur,
+    // four bands and the fading edge must share a single backdrop.
+    for (final frame in settings) {
+      expect(frame.backdrops, hasLength(inInclusiveRange(1, 6)));
+      final keys = {for (final layer in frame.backdrops) layer.backdropKey};
+      expect(keys, hasLength(1));
+      expect(keys.single, isNotNull);
+    }
+    expect(settings.last.offscreen, isEmpty);
+    list.jumpTo(list.minScrollExtent);
+    await tester.pumpAndSettle();
+    expect(_costOf(tester).backdrops, isEmpty);
+    expect(_costOf(tester).offscreen, isEmpty);
+
     for (final MapEntry(key: tab, value: [moving, still]) in costs.entries) {
       expect(moving.backdrops, isEmpty, reason: tab);
       expect(still.backdrops, isEmpty, reason: tab);
