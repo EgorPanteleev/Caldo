@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import '../utils/platform.dart';
 import 'desk.dart';
 import 'settings_blur.dart';
 import 'surface_box.dart';
@@ -306,9 +307,9 @@ class HeadRoom extends InheritedWidget {
   bool updateShouldNotify(HeadRoom old) => height != old.height;
 }
 
-/// A screen whose top is clear at rest and picks up its surface as content
-/// scrolls beneath it. The surface can blur and dim what passes underneath,
-/// with the blur thinning out towards the head's foot.
+/// A screen whose top picks up its surface as content scrolls beneath it.
+/// A frosted head keeps its gradient fixed even at rest so short drags
+/// don't change the tint or blur above the title.
 ///
 /// The body is laid out the full height and given the head's height as
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
@@ -373,16 +374,6 @@ class _GlassTopState extends State<GlassTop> {
   BuildContext? _list;
   var _pending = false;
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.frosted) {
-      SettingsBlur.load().then((_) {
-        if (mounted && _strength.value > 0) setState(() {});
-      });
-    }
-  }
-
   void _readScroll() {
     _pending = false;
     if (!mounted) return;
@@ -405,7 +396,8 @@ class _GlassTopState extends State<GlassTop> {
   }
 
   bool _onScroll(ScrollMetrics metrics, int depth, BuildContext? source) {
-    if (widget.head == null ||
+    if (widget.frosted ||
+        widget.head == null ||
         depth != 0 ||
         metrics.axisDirection != AxisDirection.down) {
       return false;
@@ -469,16 +461,18 @@ class _GlassTopState extends State<GlassTop> {
           if (head != null)
             LayoutId(
               id: _Part.glass,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _strength,
-                builder: (context, strength, _) => strength == 0
-                    ? const SizedBox.expand()
-                    : _Glass(
-                        fade: fade,
-                        strength: strength,
-                        frosted: widget.frosted,
-                      ),
-              ),
+              child: widget.frosted
+                  ? _Glass.pinned(fade: fade)
+                  : ValueListenableBuilder<double>(
+                      valueListenable: _strength,
+                      builder: (context, strength, _) => strength == 0
+                          ? const SizedBox.expand()
+                          : _Glass(
+                              fade: fade,
+                              strength: strength,
+                              frosted: false,
+                            ),
+                    ),
             ),
           // Taps on the head stay there rather than reaching a card blurred
           // under it.
@@ -570,6 +564,44 @@ class _UnderHead extends BoxConstraints {
   int get hashCode => Object.hash(super.hashCode, head);
 }
 
+/// Keep the white photo controls legible independently of the app palette.
+class PhotoHeader extends StatelessWidget {
+  const PhotoHeader({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onDesktop) {
+      return DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x99000000), Color(0x00000000)],
+          ),
+        ),
+        child: child,
+      );
+    }
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _Glass.pinned(
+            fade: 56,
+            surface: (
+              colour: const Color(0x99000000),
+              glass: true,
+              effects: _Glass._frost,
+            ),
+          ),
+        ),
+        Padding(padding: const EdgeInsets.only(bottom: 20), child: child),
+      ],
+    );
+  }
+}
+
 /// The glass itself: a full blur down to [fade] above its foot (or
 /// [GlassTop.leadOf]), then thinning to none at it — in a few bands while it is strong,
 /// then smoothly ([FadingBlur]) while it is light enough for steps to show
@@ -585,7 +617,21 @@ class _Glass extends StatelessWidget {
   final double strength;
   final bool frosted;
 
-  const _Glass({this.fade, required this.strength, required this.frosted});
+  final SurfaceDrawn? surface;
+
+  const _Glass({
+    this.fade,
+    required this.strength,
+    required this.frosted,
+    this.surface,
+  });
+
+  static Widget pinned({required double? fade, SurfaceDrawn? surface}) =>
+      FutureBuilder<void>(
+        future: SettingsBlur.load(),
+        builder: (_, _) =>
+            _Glass(fade: fade, strength: 1, frosted: true, surface: surface),
+      );
 
   static final _frost = [
     Effect(EffectKind.blur, const {'radius': 10.0}),
@@ -594,12 +640,11 @@ class _Glass extends StatelessWidget {
   /// Where the bands hand over to the smooth part.
   static const _light = 2.0;
 
-  @override
-  Widget build(BuildContext context) {
+  SurfaceDrawn _headOf(BuildContext context) {
     // A custom head pipeline still takes precedence over the local frost.
     final p = AppTheme.of(context);
     final useFrost = frosted && !Look.current.effectsSet(Surface.head);
-    final drawn = SurfaceBox.drawnOf(
+    return SurfaceBox.drawnOf(
       context,
       Surface.head,
       effects: useFrost ? _frost : null,
@@ -607,6 +652,11 @@ class _Glass extends StatelessWidget {
           ? p.bg.withValues(alpha: Surface.head.fillAs(glass: true))
           : null,
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final drawn = surface ?? _headOf(context);
     if (!drawn.glass) return _solid(context, drawn);
     final set = drawn.effects;
     return IgnorePointer(
@@ -620,6 +670,11 @@ class _Glass extends StatelessWidget {
           // bands it would end in a line.
           final colour = drawn.colour;
           final fill = colour.withValues(alpha: colour.a * strength);
+          if (frosted && lead > 0) {
+            final smooth = SettingsBlur.fromEffects(set, lead, fill);
+            if (smooth != null) return sharingCopy(context, smooth);
+          }
+
           Widget layers(Placing? at, List<Effect> effects, EffectTile? tile) {
             return Stack(
               children: [
@@ -776,8 +831,6 @@ class _Glass extends StatelessWidget {
       effects = [for (final effect in effects) effect.atStrength(strength)];
     }
     if (frosted && lead > 0) {
-      final smooth = SettingsBlur.fromEffects(effects, lead);
-      if (smooth != null) return [Positioned.fill(child: smooth)];
       // Without shader filters, keep a plain header within the six
       // native filters available for the whole fade.
       if (EffectComposition.plainBlur(effects)) {

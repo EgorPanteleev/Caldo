@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 import '../theme/effects.dart';
 import 'control_motion.dart';
+import 'glass.dart';
 import 'photo_viewer.dart';
 import 'surface_box.dart';
 
@@ -411,18 +412,11 @@ class _PhotosState extends State<_Photos> {
             left: 0,
             right: 0,
             top: 0,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x99000000), Color(0x00000000)],
-                ),
-              ),
+            child: PhotoHeader(
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 20),
+                  padding: EdgeInsets.fromLTRB(4, 4, 4, onDesktop ? 20 : 0),
                   child: Row(
                     children: [
                       IconButton(

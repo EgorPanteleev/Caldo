@@ -161,7 +161,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  testWidgets('only the scrolled Settings header blurs by default', (tester) async {
+  testWidgets('only the Settings header blurs by default', (tester) async {
     await pumpHome(tester);
     final costs = <String, List<_Cost>>{};
     costs['Schedule'] = await scrolled(tester);
@@ -176,21 +176,21 @@ void main() {
     costs['Vault'] = await scrolled(tester);
     await open(tester, 'Settings');
     final list = Scrollable.of(tester.element(find.text('Screens'))).position;
-    expect(_costOf(tester).backdrops, isEmpty);
+    final resting = _costOf(tester);
     final settings = await scrolled(tester);
-    // Rows stay under the title after the gesture ends. The full blur,
-    // four bands and the fading edge must share a single backdrop.
-    for (final frame in settings) {
+    list.jumpTo(list.minScrollExtent);
+    await tester.pumpAndSettle();
+    final returned = _costOf(tester);
+    // The pinned gradient shares a single backdrop, even on the fallback.
+    for (final frame in [resting, ...settings, returned]) {
       expect(frame.backdrops, hasLength(inInclusiveRange(1, 6)));
       final keys = {for (final layer in frame.backdrops) layer.backdropKey};
       expect(keys, hasLength(1));
       expect(keys.single, isNotNull);
     }
     expect(settings.last.offscreen, isEmpty);
-    list.jumpTo(list.minScrollExtent);
-    await tester.pumpAndSettle();
-    expect(_costOf(tester).backdrops, isEmpty);
-    expect(_costOf(tester).offscreen, isEmpty);
+    expect(resting.offscreen, isEmpty);
+    expect(returned.offscreen, isEmpty);
 
     for (final MapEntry(key: tab, value: [moving, still]) in costs.entries) {
       expect(moving.backdrops, isEmpty, reason: tab);
@@ -287,7 +287,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     final cost = _costOf(tester);
-    final [bar, plus] = cost.backdrops;
+    final [...head, bar, plus] = cost.backdrops;
+    expect(head, hasLength(inInclusiveRange(1, 6)));
+    final keys = {for (final layer in head) layer.backdropKey};
+    expect(keys, hasLength(1));
+    expect(keys.single, isNotNull);
+    expect(keys.single, isNot(bar.backdropKey));
     expect(bar.backdropKey, isNotNull);
     expect(plus.backdropKey, bar.backdropKey);
     bool insideFade(Layer layer) {

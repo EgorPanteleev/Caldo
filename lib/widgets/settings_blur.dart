@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/effects.dart';
 
-/// The Settings header is pinned to the top of the screen. Every pixel
+/// The frosted header is pinned to the top of the screen. Every pixel
 /// samples the same scrolling backdrop, with the radius varying by height.
 class SettingsBlur extends StatefulWidget {
   const SettingsBlur._({
@@ -13,12 +13,14 @@ class SettingsBlur extends StatefulWidget {
     required this.ramp,
     required this.add,
     required this.gain,
+    required this.fill,
   });
 
   final double radius;
   final double ramp;
   final Color add;
   final double gain;
+  final Color fill;
 
   static FragmentProgram? _program;
   static Future<void>? _loading;
@@ -35,7 +37,11 @@ class SettingsBlur extends StatefulWidget {
 
   // On the opaque tab backdrop, flat tints and brightness reduce to a
   // gain and an offset. Fade both with the blur, including on Midnight Glass.
-  static SettingsBlur? fromEffects(List<Effect> effects, double ramp) {
+  static SettingsBlur? fromEffects(
+    List<Effect> effects,
+    double ramp,
+    Color fill,
+  ) {
     if (_program == null) return null;
     double radius = 0;
     var gain = 1.0;
@@ -64,6 +70,7 @@ class SettingsBlur extends StatefulWidget {
       ramp: ramp,
       add: Color.from(alpha: 1, red: r, green: g, blue: b),
       gain: gain,
+      fill: fill,
     );
   }
 
@@ -89,34 +96,34 @@ class _SettingsBlurState extends State<SettingsBlur> {
   Widget build(BuildContext context) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
     // Keep sample spacing below the width covered by the prefilter, even
-    // with the 25pt glass preset. Smaller radii still respond to scroll.
+    // with the 25pt glass preset.
     final limit = math.min(12.0 * ratio, 32.0);
     final radius = limit * (1 - math.exp(-widget.radius * ratio / limit));
     return ClipRect(
       child: LayoutBuilder(
         builder: (_, bounds) {
-          ImageFilter pass(
-            FragmentShader shader,
-            double x,
-            double y, {
-            bool last = false,
-          }) => ImageFilter.shader(
-            shader
-              ..setFloat(2, bounds.maxHeight * ratio)
-              ..setFloat(3, widget.ramp * ratio)
-              ..setFloat(4, radius)
-              ..setFloat(5, x)
-              ..setFloat(6, y)
-              ..setFloat(7, last ? widget.add.r : 0)
-              ..setFloat(8, last ? widget.add.g : 0)
-              ..setFloat(9, last ? widget.add.b : 0)
-              ..setFloat(10, last ? widget.gain : 1),
-          );
+          ImageFilter pass(FragmentShader shader, double x, double y) =>
+              ImageFilter.shader(
+                shader
+                  ..setFloat(2, bounds.maxHeight * ratio)
+                  ..setFloat(3, widget.ramp * ratio)
+                  ..setFloat(4, radius)
+                  ..setFloat(5, x)
+                  ..setFloat(6, y)
+                  ..setFloat(7, widget.add.r)
+                  ..setFloat(8, widget.add.g)
+                  ..setFloat(9, widget.add.b)
+                  ..setFloat(10, widget.gain)
+                  ..setFloat(11, widget.fill.r)
+                  ..setFloat(12, widget.fill.g)
+                  ..setFloat(13, widget.fill.b)
+                  ..setFloat(14, widget.fill.a),
+              );
           // Filter vertically first. The horizontal pass then reads a row
           // whose samples all have the same radius.
           final prefilter = pass(_passes[0], 0, 0);
           final vertical = pass(_passes[1], 0, 1);
-          final horizontal = pass(_passes[2], 1, 0, last: true);
+          final horizontal = pass(_passes[2], 1, 0);
           return BackdropFilter.grouped(
             filter: ImageFilter.compose(
               outer: horizontal,

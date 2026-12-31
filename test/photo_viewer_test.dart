@@ -1,15 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show ImageFilter;
 import 'dart:io';
 
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/widgets/attachments_field.dart';
 import 'package:caldo/widgets/photo_viewer.dart';
+import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/settings_blur.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUpAll(SettingsBlur.load);
+  final frost = find.byType(
+    ImageFilter.isShaderFilterSupported ? SettingsBlur : GradedBlur,
+  );
+
   final pixels = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR4nGMICW8YEMQwavGo'
     'xaMWj1o8avGoxaMWj1o8ciwGAOR0po4n7NN/AAAAAElFTkSuQmCC',
@@ -180,6 +188,14 @@ void main() {
     });
 
     expect(find.text('1 / 2'), findsOneWidget);
+    expect(frost, findsOneWidget);
+    final header = tester.getRect(frost);
+    expect(header.top, 0);
+    expect(
+      header.bottom,
+      greaterThan(tester.getBottomLeft(find.text('1 / 2')).dy),
+    );
+    expect(header.bottom, lessThan(tester.getCenter(viewport).dy));
     await tester.fling(viewport, const Offset(-320, 0), 1200);
     final pager = tester.widget<PageView>(find.byType(PageView)).controller!;
     for (var i = 0; i < 30 && pager.position.isScrollingNotifier.value; i++) {
@@ -187,6 +203,7 @@ void main() {
     }
     expect(pager.position.isScrollingNotifier.value, isFalse);
     expect(find.text('2 / 2'), findsOneWidget);
+    expect(tester.getRect(frost), header);
 
     await tester.drag(viewport, const Offset(0, 180));
     await tester.pumpAndSettle();
