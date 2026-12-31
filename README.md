@@ -172,6 +172,10 @@ Apply `20270102027000_start_agent_subchat.sql` before updating either worker. Th
 
 Apply `20270102029000_delete_agent_subchat.sql` before updating workers for subchat deletion. Only children started through `start_agent_subchat` after this migration are marked as agent-created. The `delete_agent_subchat` RPC permits any direct child in Full and only marked direct children in other modes. Deletion cascades to all descendants.
 
+### Pending message edits
+
+Apply `20270102030000_chat_live_queued_edits.sql` before enabling edits to messages awaiting delivery in active chats. `edit_live_queued_message` updates the inbox and automatic title together. Existing clients keep using `edit_queued_message` before Start.
+
 ### Cloud attachment retention
 
 Older connected Caldo clients track attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.
