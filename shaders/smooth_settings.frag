@@ -10,6 +10,7 @@ uniform float uRadius;
 uniform vec2 uAxis;
 uniform vec3 uAdd;
 uniform float uGain;
+uniform vec4 uFill;
 uniform sampler2D uTexture;
 out vec4 fragColor;
 
@@ -61,5 +62,13 @@ void main() {
   // Normalize at the screen edge. A partly transparent result would
   // reveal the original sharp text through the blur.
   vec3 rgb = c.rgb / max(c.a, 0.0001);
-  fragColor = vec4(mix(rgb, rgb * uGain + uAdd, fade), 1.0);
+  if (uAxis.x == 1.0) {
+    // Composite the surface before rounding to the output texture. A
+    // fixed sub-level dither breaks up bands without flickering on scroll.
+    rgb = mix(rgb, rgb * uGain + uAdd, fade);
+    rgb = mix(rgb, uFill.rgb, uFill.a * t);
+    float noise = fract(52.982 * fract(dot(floor(p), vec2(0.06711056, 0.00583715))));
+    rgb += (noise - 0.5) / 255.0;
+  }
+  fragColor = vec4(rgb, 1.0);
 }
