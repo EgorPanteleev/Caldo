@@ -11,6 +11,7 @@ import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'desk.dart';
+import 'settings_blur.dart';
 import 'surface_box.dart';
 import 'probe_rows.dart';
 import 'scroll_glass.dart';
@@ -371,6 +372,16 @@ class _GlassTopState extends State<GlassTop> {
   final _strength = ValueNotifier(0.0);
   BuildContext? _list;
   var _pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.frosted) {
+      SettingsBlur.load().then((_) {
+        if (mounted && _strength.value > 0) setState(() {});
+      });
+    }
+  }
 
   void _readScroll() {
     _pending = false;
@@ -763,6 +774,24 @@ class _Glass extends StatelessWidget {
   ) {
     if (strength < 1) {
       effects = [for (final effect in effects) effect.atStrength(strength)];
+    }
+    if (frosted && lead > 0) {
+      final smooth = SettingsBlur.fromEffects(effects, lead);
+      if (smooth != null) return [Positioned.fill(child: smooth)];
+      // Without shader filters, keep a plain header within the six
+      // native filters available for the whole fade.
+      if (EffectComposition.plainBlur(effects)) {
+        return [
+          Positioned.fill(
+            child: GradedBlur(
+              most: effects.single.number('radius'),
+              steps: 5,
+              hold: full,
+              downwards: false,
+            ),
+          ),
+        ];
+      }
     }
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final most = EffectComposition.mostBlur(effects);
