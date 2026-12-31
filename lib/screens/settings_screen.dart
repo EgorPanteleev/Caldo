@@ -207,6 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     final list = GlassTop.tall(
+      frosted: !onDesktop,
       head: // A long press on the title puts the keyboard's numbers on screen,
           // above the add field. Four attempts at one keyboard bug went by
           // on a phone that cannot be plugged into the machine the app is
@@ -227,38 +228,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               );
             },
-            child: ScreenHeader(title: s.settings, menu: true),
-          ),
-      body: Builder(
-        builder: (context) => ListView(
-          // Room to scroll the last row clear of the tab bar it runs on under.
-          padding: EdgeInsets.only(
-            top: HeadRoom.of(context),
-            bottom: 24 + BarRoom.of(context),
-          ),
-          children: [
-            _Group(children: [for (var i = 0; i < 6; i++) row(i)]),
-            _Group(children: [row(6), row(7)]),
-            if (Account.instance.admin.value)
-              _Group(children: [row(entries.length - 1)]),
-            ValueListenableBuilder<Update?>(
-              valueListenable: Updates.instance.available,
-              builder: (context, update, _) => _Group(
-                label: s.sectionAbout,
-                footnote:
-                    !Account.syncEnabled || Account.instance.email.value == null
-                    ? s.about
-                    : s.aboutSynced,
-                children: [
-                  const _Version(),
-                  if (Updates.instance.usesGithub)
-                    _CheckUpdates(hasUpdate: update != null),
-                  if (update != null) _UpdateRow(update: update),
-                ],
-              ),
+            child: ScreenHeader(
+              title: s.settings,
+              menu: true,
+              centerTitle: !onDesktop,
             ),
-          ],
-        ),
+          ),
+      body: _SettingsList(
+        children: [
+          _Group(children: [for (var i = 0; i < 6; i++) row(i)]),
+          _Group(children: [row(6), row(7)]),
+          if (Account.instance.admin.value)
+            _Group(children: [row(entries.length - 1)]),
+          ValueListenableBuilder<Update?>(
+            valueListenable: Updates.instance.available,
+            builder: (context, update, _) => _Group(
+              label: s.sectionAbout,
+              footnote:
+                  !Account.syncEnabled || Account.instance.email.value == null
+                  ? s.about
+                  : s.aboutSynced,
+              children: [
+                const _Version(),
+                if (Updates.instance.usesGithub)
+                  _CheckUpdates(hasUpdate: update != null),
+                if (update != null) _UpdateRow(update: update),
+              ],
+            ),
+          ),
+        ],
       ),
     );
     if (!wide) return AppScaffold(body: list);
@@ -301,6 +299,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// the other.
   static const _listWidth = 340.0;
   static const _pageWidth = 620.0;
+}
+
+class _SettingsList extends StatelessWidget {
+  final List<Widget> children;
+
+  const _SettingsList({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = EdgeInsets.only(
+      top: HeadRoom.of(context),
+      bottom: 24 + BarRoom.of(context),
+    );
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: padding,
+          sliver: SliverList.list(children: children),
+        ),
+        // Even when every setting fits, let the first row pass under the title.
+        if (!onDesktop)
+          SliverLayoutBuilder(
+            builder: (context, box) {
+              final used =
+                  box.precedingScrollExtent - box.viewportMainAxisExtent;
+              return SliverToBoxAdapter(
+                child: SizedBox(
+                  height: (72 - used).clamp(0.0, double.infinity),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
 }
 
 /// What one page of settings draws, from the settings as they stand.
